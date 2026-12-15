@@ -14632,6 +14632,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!renewedClipPin->views()&&!serial->review_pin_current(*tap,renewedClipPin));
         QVERIFY(!renewedClipEvidence->structurally_live()&&!serial->review_preflight_current(*tap,renewedClipEvidence));
         qInfo("AH_NATIVE_CLIP_STOPPED_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
+        qInfo("AH_NATIVE_CLIP_ACTIVE_SIM_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         qInfo("AH_NATIVE_CLIP_PREFLIGHT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         qInfo("AH_NATIVE_CLIP_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         qInfo("AH_DECLIP_PRIVATE_REVIEW_PAIR_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
@@ -14947,6 +14948,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!clickPin->views()&&!serial->review_pin_current(*tap,clickPin));
         QVERIFY(!clickEvidence->structurally_live()&&!serial->review_preflight_current(*tap,clickEvidence));
         qInfo("AH_NATIVE_CLICK_STOPPED_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
+        qInfo("AH_NATIVE_CLICK_ACTIVE_SIM_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
         qInfo("AH_NATIVE_CLICK_PREFLIGHT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
         qInfo("AH_NATIVE_CLICK_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
         qInfo("AH_NATIVE_CLICK_REVIEW_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
@@ -15162,6 +15164,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(!noisePin->views()&&!serial->review_pin_current(*noiseTap,noisePin));
             QVERIFY(!noiseEvidence->structurally_live()&&!serial->review_preflight_current(*noiseTap,noiseEvidence));
             qInfo("AH_NATIVE_NOISE_STOPPED_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
+            qInfo("AH_NATIVE_NOISE_ACTIVE_SIM_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
             qInfo("AH_NATIVE_NOISE_PREFLIGHT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
             qInfo("AH_NATIVE_NOISE_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
             qInfo("AH_NATIVE_NOISE_REVIEW_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
@@ -15388,6 +15391,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(!cracklePin->views()&&!serial->review_pin_current(*crackleTap,cracklePin));
                 QVERIFY(!crackleEvidence->structurally_live()&&!serial->review_preflight_current(*crackleTap,crackleEvidence));
                 qInfo("AH_NATIVE_CRACKLE_STOPPED_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
+                qInfo("AH_NATIVE_CRACKLE_ACTIVE_SIM_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
                 qInfo("AH_NATIVE_CRACKLE_PREFLIGHT_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
                 qInfo("AH_NATIVE_CRACKLE_PIN_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
                 qInfo("AH_NATIVE_CRACKLE_REVIEW_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,noiseMode);
