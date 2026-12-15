@@ -102,6 +102,31 @@ public:
             return true;
         }catch(...){return false;}
     }
+    // Private qualification of an explicit no-op disposition only.
+    // The independently supplied evidence owner and callback must bind
+    // the exact prior prefix, actual residual and terminal policy. No
+    // automatic unchanged on reject, defer, missing work or failure.
+    using UnchangedAuthority=std::function<bool(const Intent&,const PrefixPin&,const Intent&)>;
+    [[nodiscard]] bool append_authorized_noop(const PrefixPin& prior,const Intent& intent,
+        bool explicitTerminalNoop,const Intent& residualEvidence,UnchangedAuthority authority,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||revoked_||!explicitTerminalNoop||!residualEvidence||!authority||
+           !matches_prefix(prior)||!next_intent(intent)||stopped(cancel))return false;
+        Scope guard{checking_};
+        try{
+            if(!validate(cancel)){revoked_=true;return false;}
+            const auto live=[intent,prior,residualEvidence,authority=std::move(authority)](){
+                return authority(intent,prior,residualEvidence);
+            };
+            // Same PCM owner/digest, but a distinct serial derivation.
+            // No subsequent real correction can skip the exact prefix.
+            if(!live()||!validate(cancel)||revoked_)return false;
+            entries_.push_back(Entry{intent,prior.carrier(),prior.carrier(),prior.digest(),prior.digest(),
+                false,std::make_shared<const int>(0),live,[]{return true;}});
+            return true;
+        }catch(...){return false;}
+    }
     [[nodiscard]] std::optional<PrefixPin> complete(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||revoked_||entries_.size()!=plan_->size())return {};
         return prefix(cancel);
