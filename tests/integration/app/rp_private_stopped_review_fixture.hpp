@@ -3,7 +3,7 @@
 #include "../../unit/platform/fake_playback_service.hpp"
 
 namespace rgsml::tests {
-// Isolated simulated service. No OS endpoint, conversion or PLAY route.
+// Isolated simulated service. No OS endpoint or PCM conversion.
 class RpPrivateStoppedReviewFixture final {
 public:
     using Request=platform::windows::InterventionTransportRequest;
@@ -15,6 +15,9 @@ public:
     std::uint64_t token{},serial{};
     int installs{},retires{},otherCommands{};
     bool refuseInstall{},refuseRetire{},wrongRate{},wrongGain{},deviceLost{},injectConsumed{};
+    bool automaticMode{},pendingMode{},wrongPostcondition{},refuseCommand{};
+    Arm selected{Arm::without_intervention};
+    std::optional<Arm> consumed;
     double gain{};
     int rate{},channels{};
     std::optional<app::internal::RpNativePcmDigest> a_native,b_native;
@@ -35,6 +38,7 @@ public:
         b_native=app::internal::rp_native_view_digest(with);
         if(!a_native||!b_native)return R::failure(core::Error{core::ErrorCode::InvalidState,"fixture digest"});
         token=++serial;++installs;first=std::move(a);second=std::move(b);
+        automaticMode=automatic;pendingMode=false;selected=arm;consumed.reset();
         gain=commonGain;rate=static_cast<int>(with.format().sample_rate().value());
         channels=static_cast<int>(with.format().channel_count());
         ordinary.state=core::PlaybackState::STOPPED;ordinary.position=core::FrameIndex{0};
@@ -48,8 +52,8 @@ public:
             platform::windows::InterventionDeviceEncoding::ieee_f32,wrongGain?1.:gain};
         const bool loop=ordinary.loop.has_value();
         return R::success(Snapshot{*ordinary.snapshot().value(),
-            injectConsumed?std::optional<Arm>{Arm::without_intervention}:std::nullopt,loop,false,
-            false,false,loop?std::nullopt:std::optional<Arm>{Arm::without_intervention},
+            injectConsumed?std::optional<Arm>{Arm::without_intervention}:consumed,automaticMode,pendingMode,
+            false,false,loop?std::nullopt:std::optional<Arm>{selected},
             loop?std::nullopt:std::optional<Device>{device},
             loop?std::optional<Device>{device}:std::nullopt});
     }
