@@ -14223,8 +14223,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(noiseRequest);
             QCOMPARE(resources.outstanding(),noiseBase+1U);
             QVERIFY(!noiseRequest->build());
+            QVERIFY(!prepareNoise(noiseStudy,admitNoise,channels*frames,5U));
+            const auto blockedObservation=sample();
+            QVERIFY(!serial->prepare_impulse(*noiseTap,study,resources,channels*frames,1U,
+                blockedObservation,now,Stage::Profile::balanced,inputAuthority));
             auto noiseWorker=std::async(std::launch::async,[noiseRequest]{return noiseRequest->build();});
             const auto noiseResult=noiseWorker.get();
+            auto noiseDuplicate=std::async(std::launch::async,[noiseRequest]{return noiseRequest->build();});
+            QVERIFY(!noiseDuplicate.get());
             QVERIFY(noiseResult&&noiseResult->candidate()!=two->carrier()&&noiseResult->digest()!=two->digest());
             QVERIFY(noiseResult->input().predecessor==two->carrier()&&noiseResult->input().digest==two->digest());
             QVERIFY(rp_native_view_digest(noiseResult->candidate()->view())==noiseResult->digest());
