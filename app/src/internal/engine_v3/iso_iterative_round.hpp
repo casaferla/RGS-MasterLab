@@ -20,6 +20,7 @@ struct IsoIterativeRound final {
     std::vector<IsoIterativeTrial> trials;
     std::optional<double> target_lufs,anchor_tds,best_tds,fresh_tds,fresh_lufs,gain_slope;
     std::size_t claims{},receipts{},fresh_attempts{};
+    std::optional<double> iso_gain_radius;
     std::array<std::optional<double>,4> fresh_domains{};
     std::optional<std::size_t> selected;
     std::optional<canonical::FreshNativeReplay> fresh;
@@ -44,14 +45,14 @@ struct IsoIterativeRound final {
 
 [[nodiscard]] inline std::optional<IsoIterativeRound> run_iso_iterative_round(
     const canonical::Baseline& baseline,const canonical::CandidateDraft& center,
-    const canonical::CoordinateInventory& inventory,const std::vector<double>& radii,
+    const canonical::CoordinateInventory& inventory,std::vector<double> radii,
     const std::vector<std::size_t>& axes,const std::vector<int>& signs,
     const canonical::SeedPermissions& permissions,
     const m10_frozen::P2NativeProductWorkerScope& owners,const OriginalPreparedReferenceNativeFacts& originals,
     const m11_frozen::NativeFixedPopulation& fixed,const ProductNativeOnePassSpec& spec,
     const std::string& generation,const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,double ceiling,std::size_t cap,
-    const std::atomic<bool>* cancellation=nullptr,bool residual_priority=false) {
+    const std::atomic<bool>* cancellation=nullptr,bool residual_priority=false,bool iso_headroom=false) {
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=inventory.bindings.size();
@@ -118,6 +119,11 @@ struct IsoIterativeRound final {
     out.anchor_tds=iso_tds_cost(fixedCost.domain_loss,anchor->target.domain_loss);
     if(!out.target_lufs||!std::isfinite(*out.target_lufs)||!out.anchor_tds)return {};
     out.best_tds=out.anchor_tds;out.trials[0].eligible=true;
+    if(iso_headroom){
+        out.iso_gain_radius=iso_headroom_gain_radius(radii[*gain],anchor->full_m16_peak,ceiling);
+        if(!out.iso_gain_radius)return {};
+        radii[*gain]=*out.iso_gain_radius;
+    }
     const c::EngineFinalProposal initial{{center,anchor->ticket},{center,anchor->ticket},inventory};
     if(!c::assess_host_final_proposal(initial,baseline,owners,fixed,*context,allowed,receipts))return {};
     std::vector<double> incumbent(n,0.0);
