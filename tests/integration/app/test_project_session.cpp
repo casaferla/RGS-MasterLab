@@ -14190,6 +14190,27 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             return fail("loop stop and retirement");
         if(fixture->otherCommands!=11||fixture->ordinary.playCalls!=3)
             return fail("loop command accounting");
+        if(evidence->pin().family()==RpPrivateReviewPin::Family::declip&&fs==48000&&channels==2U){
+            auto faultInput=serial.prepare_review_transport(tap,evidence,true,admit);
+            if(!faultInput||!transport.begin(tap,faultInput,true,false,protect)||
+               !transport.admit_simulated_commands(true,commandAdmit))return fail("fault install");
+            commandAllowed=false;
+            const auto sent=fixture->otherCommands;
+            command.action=Action::PLAY;
+            if(transport.command(command)||transport.active()||fixture->otherCommands!=sent||
+               faultInput->structurally_live())return fail("command authority loss");
+            commandAllowed=true;
+            for(const auto flag:{&StoppedFixture::wrongPostcondition,&StoppedFixture::refuseCommand}){
+                faultInput=serial.prepare_review_transport(tap,evidence,true,admit);
+                if(!faultInput||!transport.begin(tap,faultInput,true,false,protect)||
+                   !transport.admit_simulated_commands(true,commandAdmit))return fail("command fault install");
+                fixture.get()->*flag=true;
+                const auto result=transport.command(command);
+                fixture.get()->*flag=false;
+                if(result||transport.active()||fixture->first||faultInput->structurally_live())
+                    return fail("command fault not retired");
+            }
+        }
         return resources.outstanding()==charges&&serial.review_preflight_current(tap,evidence);
     };
 
