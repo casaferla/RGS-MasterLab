@@ -218,6 +218,16 @@ void ParametricEqTest::noiseTransferCandidateReference()
     QVERIFY(!noise_nt1_reference({0.,0.,0.},{0.,0.,0.},true,false));
     QVERIFY(!noise_nt1_reference({.5,1.,0.},{1.,.5,0.},true,true));
     QVERIFY(!noise_nt1_reference({.5,1.,0.},{0.,1.,-.25},true,true));
+    // Identity transfer reduces exactly to NB2 in different integer units.
+    const NoiseNormPremise known{.25,.75,.125};
+    const auto nb2=noise_nb2_energy_reference(known,true);
+    const auto nt1=noise_nt1_reference(known,{1.,1.,0.},true,true);
+    impact::Energy unity{};
+    unity[2148/32]=std::uint32_t{1}<<(2148%32);
+    NoiseTransferEnergy loProjection{},hiProjection{};
+    QVERIFY(nb2&&nt1&&impact::add_product(loProjection,nb2->lower,unity)&&
+        impact::add_product(hiProjection,nb2->upper,unity));
+    QVERIFY(loProjection==nt1->lower&&hiProjection==nt1->upper);
     const std::array<NoiseNormPremise,3> norms{{{0.,0.,0.},{.125,.25,.125},{.5,.75,.125}}};
     const std::array<NoiseTransferPremise,3> transfer{{{1.,1.,0.},{.5,2.,.125},{1.,1.,0.}}};
     const std::array<std::uint8_t,3> yes{1,1,1},missing{1,0,1};
@@ -296,6 +306,20 @@ void ParametricEqTest::noiseTransferCandidateReference()
     QVERIFY(!noise_nt2_plan(*bank,NoiseCandidateMode::denoise,duplicate,floors,{},caps));
     QVERIFY(!noise_nt2_plan(*bank,NoiseCandidateMode::denoise,alpha,floors,hissBands,caps));
     QVERIFY(!noise_nt2_plan(*bank,NoiseCandidateMode::dehiss,alpha,floors,{},caps));
+    const std::array<NoiseReferenceBand,2> orderedBands{{{1000.,2000.},{2000.,3000.}}};
+    const NoiseCandidateCaps twoBandCaps{192,576,6144};
+    const auto multi=noise_nt2_plan(*bank,NoiseCandidateMode::dehiss,alpha,floors,orderedBands,twoBandCaps);
+    QVERIFY(multi&&multi->coordinates.size()==192U);
+    for(std::size_t j=0;j<multi->coordinates.size();j+=2){
+        const auto& first=multi->coordinates[j];
+        const auto& second=multi->coordinates[j+1];
+        QVERIFY(first.band==0U&&second.band==1U&&first.profile==second.profile&&
+            first.alpha==second.alpha&&first.floor==second.floor);
+    }
+    const std::array<NoiseReferenceBand,2> reversedBands{{orderedBands[1],orderedBands[0]}};
+    QVERIFY(!noise_nt2_plan(*bank,NoiseCandidateMode::dehiss,alpha,floors,reversedBands,twoBandCaps));
+    auto wrongMetadata=*bank;wrongMetadata.plan.counts.contributions++;
+    QVERIFY(!noise_nt2_plan(wrongMetadata,NoiseCandidateMode::denoise,alpha,floors,{},caps));
     QVERIFY(!noise_nt2_reference(planes,44100.,4,*bank,NoiseCandidateMode::denoise,alpha,floors,{},caps,4,32));
     auto invalidBank=*bank;invalidBank.profiles.back().back()=std::numeric_limits<double>::quiet_NaN();
     QVERIFY(!noise_nt2_plan(invalidBank,NoiseCandidateMode::denoise,alpha,floors,{},caps));
