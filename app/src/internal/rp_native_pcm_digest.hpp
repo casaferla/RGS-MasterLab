@@ -76,4 +76,21 @@ using RpNativePcmDigest=std::array<std::uint8_t,32>;
         return out;
     }catch(...){return {};}
 }
+// Binary digest of a complete native SOURCE view, using the existing
+// canonical planar representation. Geometry remains an independent gate.
+[[nodiscard]] inline std::optional<RpNativePcmDigest> rp_native_view_digest(
+    audio::AudioBufferView view,const std::atomic<bool>* cancellation=nullptr)
+{
+    const auto count=view.format().channel_count();
+    if(view.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+       view.absolute_start_frame().value()!=0||view.frame_count().value()<=0||
+       (count!=1&&count!=2))return {};
+    std::array<std::span<const double>,2> planes{};
+    for(std::size_t ch=0;ch<count;++ch){
+        const auto channel=view.channel(ch);
+        if(!channel||channel.value()->size()!=static_cast<std::size_t>(view.frame_count().value()))return {};
+        planes[ch]=*channel.value();
+    }
+    return rp_native_planar_pcm_sha256_v1(std::span<const std::span<const double>>(planes).first(count),cancellation);
+}
 } // namespace rgsml::app::internal
