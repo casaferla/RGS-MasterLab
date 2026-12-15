@@ -14087,6 +14087,29 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                dry.value()->binding.family!=evidence->pin().family())
                 return fail("Windows dry exact receipt");
         }else if(dry)return fail("foreign playback service admitted");
+        if(windowsOwner){
+            if(WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,false)||
+               WindowsProbe::inspect(serial,tap,input,static_cast<WindowsProbe::Mode>(99),true)||
+               WindowsProbe::inspect(serial,tap,obsolete,WindowsProbe::Mode::finite,true))
+                return fail("Windows dry implicit, malformed or superseded admission");
+            const auto foreignDry=std::async(std::launch::async,[&]{
+                return !WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
+            }).get();
+            if(!foreignDry)return fail("Windows dry foreign thread");
+            std::atomic<bool> cancelledDry{true};
+            if(WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true,&cancelledDry))
+                return fail("Windows dry cancelled admission");
+            session.transport.set_source_derived_active(true);
+            const auto ordinaryRoute=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
+            if(!selector.park_stopped_restore_audition()||ordinaryRoute)
+                return fail("Windows dry ordinary route");
+            const auto protectedLoop=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::protected_loop,true);
+            if(protectedLoop||protectedLoop.error()->message()!="AH_PAIR_PROTECTED_LOOP_REQUIRES_UNITY_GAIN")
+                return fail("Windows dry protected-loop gain constraint");
+            const auto repeated=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
+            if(!repeated||repeated.value()->worker!=dry.value()->worker)
+                return fail("Windows dry repeated worker readback");
+        }
         const auto parkedAfter=session.transport.playback_snapshot();
         const auto epochAfter=fanout.current_owner_snapshot();
         if(!parkedAfter||*parkedAfter.value()!=*parkedBefore.value()||
