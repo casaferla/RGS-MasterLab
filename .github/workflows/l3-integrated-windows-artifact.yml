@@ -777,10 +777,11 @@ jobs:
           $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/generated/rgsml/fir'
           $previewReport=Join-Path $env:RUNNER_TEMP 'l3-unit-rgsml_mastering_preview_controller_tests.txt'
           if (!(Select-String -LiteralPath $previewReport -Pattern 'PASS\s+:.*::testRpRetiresPreviousPreparedPreviewOnly\(' -Quiet)) { throw 'RP_PREVIEW_RETIREMENT_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $previewReport -SimpleMatch 'AH_SERIAL_PREVIEW_OWNER_PASS idle=1 pending_refused=1 stale_refused=1' -Quiet)) { throw 'AH_SERIAL_PREVIEW_OWNER_WITNESS_MISSING' }
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_project_session_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'RP_PROJECT_TEST_EXECUTABLE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-project-owner.txt'
-          $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpDcO2P1FullTapPrivateQualification','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation')
+          $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpDcO2P1FullTapPrivateQualification','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation','rpDehumSerialProjectPreflight')
           & $exe[0].FullName @cases -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
@@ -788,6 +789,7 @@ jobs:
           foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
             foreach ($channels in @(1,2)) {
               if (!(Select-String -LiteralPath $report -SimpleMatch "rpDcO2P1FullTapPrivateQualification($rate-$channels)" -Quiet)) { throw "RP_O2_NATIVE_ROW_MISSING=$rate-$channels" }
+              if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_SERIAL_PROJECT_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_DEHUM_SERIAL_PROJECT_WITNESS_MISSING=$rate/$channels" }
             }
           }
           if (!(Select-String -LiteralPath $report -SimpleMatch 'rpDcO2P1FullTapPrivateQualification(48000-stereo-long)' -Quiet)) { throw 'RP_O2_LONG_TAP_MISSING' }
