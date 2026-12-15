@@ -33,16 +33,7 @@ public:
     }
     void invalidate()noexcept{if(owner())revoked_=true;}
     [[nodiscard]] std::optional<Choice> current(){
-        if(!owner()||checking_||revoked_||!choice_||!offer_||!authority_)return {};
-        Scope scope{checking_};
-        try{
-            const auto before=pin_retired(*offer_);
-            if(before&&authority_(before->binding(),*choice_)&&!revoked_){
-                const auto after=pin_retired(*offer_);
-                if(after&&after->lifetime()==before->lifetime()&&!revoked_)return choice_;
-            }
-        }catch(...){}
-        revoked_=true;return {};
+        return current_for_stage({});
     }
     // A copy of the exact bound study metadata, not a render/commit ticket.
     // Rejected or deferred review is not an authorized unchanged stage.
@@ -72,11 +63,11 @@ private:
         AP2::TransportInput pin;
         std::shared_ptr<const RpDehumAP2Request> request;
     };
-    [[nodiscard]] std::optional<StageOrigin> stage_origin(){
-        if(current()!=Choice::accept||!offer_||checking_||revoked_)return {};
+    [[nodiscard]] std::optional<StageOrigin> stage_origin(const std::shared_ptr<const void>& exclusion={}){
+        if(current_for_stage(exclusion)!=Choice::accept||!offer_||checking_||revoked_)return {};
         Scope scope{checking_};
         try{
-            const auto pin=pin_retired(*offer_);
+            const auto pin=pin_retired(*offer_,exclusion);
             if(pin&&ap_->request_&&!revoked_)return StageOrigin{*pin,ap_->request_};
         }catch(...){}
         revoked_=true;return {};
@@ -90,10 +81,27 @@ private:
     Authority authority_;
     bool checking_{false},revoked_{false};
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==owner_;}
-    [[nodiscard]] bool retired()const{
+    // Only the already-admitted stage coordinator can supply a live
+    // downstream readback reservation. record() and public current()
+    // continue to require the ordinary retired/unreserved route.
+    [[nodiscard]] std::optional<Choice> current_for_stage(const std::shared_ptr<const void>& exclusion){
+        if(!owner()||checking_||revoked_||!choice_||!offer_||!authority_)return {};
+        if(exclusion&&(choice_!=Choice::accept||stageClaim_.expired()))return {};
+        Scope scope{checking_};
+        try{
+            const auto before=pin_retired(*offer_,exclusion);
+            if(before&&authority_(before->binding(),*choice_)&&!revoked_){
+                const auto after=pin_retired(*offer_,exclusion);
+                if(after&&after->lifetime()==before->lifetime()&&!revoked_)return choice_;
+            }
+        }catch(...){}
+        revoked_=true;return {};
+    }
+    [[nodiscard]] bool retired(const std::shared_ptr<const void>& exclusion={})const{
         if(!owner()||revoked_||apLifetime_.expired()||!ap_->owner()||
            ap_->selector_.active_target()||ap_->selector_.private_transfer_audition_active()||
-           !ap_->fanout_.can_install_full_product_guards())return false;
+           !(exclusion?ap_->fanout_.private_audition_readback_current(exclusion):
+               ap_->fanout_.can_install_full_product_guards()))return false;
         auto* playback=ap_->selector_.playback_;
         if(!playback||playback->thread()!=owner_||playback->paired_audition_active())return false;
         const auto state=playback->playback_snapshot();
@@ -102,10 +110,11 @@ private:
             state.value()->audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE&&
             !state.value()->audibleRealization.realizationId;
     }
-    [[nodiscard]] std::optional<AP2::TransportInput> pin_retired(const AP2::Offer& offer)const{
-        if(!retired())return {};
+    [[nodiscard]] std::optional<AP2::TransportInput> pin_retired(const AP2::Offer& offer,
+        const std::shared_ptr<const void>& exclusion={})const{
+        if(!retired(exclusion))return {};
         const auto pin=ap_->pin_transport_input(offer);
-        if(!pin||!pin->binding().review.full||!pin->binding().review.monitoring||!retired())return {};
+        if(!pin||!pin->binding().review.full||!pin->binding().review.monitoring||!retired(exclusion))return {};
         return pin;
     }
 };
