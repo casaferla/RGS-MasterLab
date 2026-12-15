@@ -14364,6 +14364,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         observation,now,Stage::Profile::balanced,admit);
                 };
                 const auto crackleBase=resources.outstanding();
+                QVERIFY(!prepareCrackle(crackleStudy,admitCrackle,channels*frames-1U,3U));
+                QVERIFY(!prepareCrackle(crackleStudy,admitCrackle,channels*frames,2U));
+                QVERIFY(!prepareCrackle(crackleStudy,{},channels*frames,3U));
+                QVERIFY(!prepareCrackle(crackleStudy,[](const auto&)->std::weak_ptr<const void>{return {};},
+                    channels*frames,3U));
+                QCOMPARE(resources.outstanding(),crackleBase);
                 auto crackleRequest=prepareCrackle(crackleStudy,admitCrackle,channels*frames,3U);
                 QVERIFY(crackleRequest);
                 QCOMPARE(resources.outstanding(),crackleBase+1U);
