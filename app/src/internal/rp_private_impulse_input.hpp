@@ -48,6 +48,11 @@ struct RpPrivateImpulseInput final {
         if(flag>1U||(cancel&&cancel->load(std::memory_order_acquire)))return false;
         selected=selected||flag!=0U;
     }
-    return selected;
+    if(!selected)return false;
+    const auto& p=study.parameters;
+    if(p.order<1||p.min_training_rows<p.order||p.min_flank<p.order||
+       p.max_record<1||p.max_component<p.max_record||
+       p.order>=frames||p.max_component>frames)return false;
+    return !(cancel&&cancel->load(std::memory_order_acquire));
 }
 }
