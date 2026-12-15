@@ -2,13 +2,14 @@
 #include "rp_product_raw_session.hpp"
 #include "rp_native_pcm_digest.hpp"
 #include <rgsml/audio/audio_buffer.hpp>
+#include <rgsml/render/render_result.hpp>
 #include <cmath>
 #include <limits>
 
 namespace rgsml::app::internal {
 // Common leased immutable full-native payload constructor. No owner
 // publication, render recipe, policy, canonical stage ID or consent.
-[[nodiscard]] inline std::shared_ptr<const audio::AudioBuffer> rp_private_stage_pcm(
+[[nodiscard]] inline std::optional<audio::AudioBuffer> rp_private_stage_buffer(
     const RpProductRawSession::StageScratch& scratch,audio::AudioBufferView predecessor,
     std::span<const std::span<const double>> planes,const RpNativePcmDigest& expected,
     const std::atomic<bool>* cancel=nullptr)
@@ -41,7 +42,23 @@ namespace rgsml::app::internal {
         }
         const auto copied=rp_native_view_digest(buffer.value()->view(),cancel);
         if(stopped()||!copied||*copied!=expected)return {};
-        return attach_rp_pcm_lease(std::move(*buffer.value()),scratch.lease());
+        return std::move(*buffer.value());
+    }catch(...){return {};}
+}
+// Wrap the already materialized native payload, not a second render or
+// copy. The lease follows the immutable carrier and any aliasing PCM pin.
+[[nodiscard]] inline std::shared_ptr<const render::RenderResult> rp_private_stage_carrier(
+    const RpProductRawSession::StageScratch& scratch,const render::RenderResult& predecessor,
+    std::span<const std::span<const double>> planes,const RpNativePcmDigest& expected,
+    const std::atomic<bool>* cancel=nullptr)
+{
+    auto buffer=rp_private_stage_buffer(scratch,predecessor.view(),planes,expected,cancel);
+    if(!buffer||(cancel&&cancel->load(std::memory_order_acquire)))return {};
+    try{
+        auto carrier=render::RenderResult::wrap_native_prepared_candidate(std::move(*buffer),
+            predecessor.view().format(),predecessor.view().absolute_range(),predecessor.chain_revision());
+        if(!carrier||(cancel&&cancel->load(std::memory_order_acquire)))return {};
+        return attach_rp_pcm_lease(std::move(*carrier.value()),scratch.lease());
     }catch(...){return {};}
 }
 }
