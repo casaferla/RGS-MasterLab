@@ -32,6 +32,9 @@ Item {
         && !endpointMeasured && endpointGlyph.length > 0
     // Static identity is not a measured arc or processing state.
     readonly property bool identityGlowVisible: indicatorMode || endpointGlyphVisible
+    // Fixed lower identity segment, never part of the measured 270° sweep.
+    readonly property bool identityGapVisible: directEndpoint
+    readonly property color identityGapColor: Qt.alpha(accentColor, 0.48)
     readonly property real identityGlowStrength: breathingEnabled
         ? 0.40 + 0.35 * breathingPhase : 0.24
     property string indicatorGlyph: ""
@@ -301,6 +304,16 @@ Item {
             ctx.lineWidth = Math.max(2.0, size * 0.085)
             ctx.strokeStyle = "#294153"
             ctx.stroke()
+
+            // Static 90-degree identity gap: same tint for every direct
+            // endpoint, including measured 0/100 and inactive AH. No glow.
+            if (root.identityGapVisible) {
+                ctx.beginPath()
+                ctx.arc(cx, cy, r, start + sweep + 0.12, start + 2*Math.PI - 0.12, false)
+                ctx.lineWidth = Math.max(1.0, size * 0.035)
+                ctx.strokeStyle = root.identityGapColor
+                ctx.stroke()
+            }
 
             // Paint exact angular subintervals, with the same global
             // intensity law on both sides of the achieved boundary.
