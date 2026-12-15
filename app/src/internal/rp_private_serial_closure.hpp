@@ -823,6 +823,7 @@ public:
     }
 private:
     friend class RpOrdinaryProjectCommit;
+    friend class RpPrivateWindowsReviewPreflight;
     [[nodiscard]] bool structural_closure_current(const PrefixPin& pin)const{
         if(!owner()||checking_||unrelated_during_transport()||revoked_||entries_.size()!=plan_->size()||
            !matches_prefix(pin)||!root_current())return false;
