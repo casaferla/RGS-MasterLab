@@ -14197,16 +14197,22 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     // fixture study, not a detector, certified benefit or Product order.
     // Test both separate noise modes as third correction, as well as
     // the previously qualified two-correction closure.
-    for(const int noiseMode:{0,1,2,3}){
+    for(const int noiseMode:{0,1,2,3,4}){
         // Prior mode's immutable carriers have left scope; retire their
         // deferred ledger charges before measuring the next admission.
         const auto retired=resources.collect();
-        QCOMPARE(retired,static_cast<std::size_t>(noiseMode==0?0:noiseMode==1?1:2));
+        QCOMPARE(retired,static_cast<std::size_t>(noiseMode==0?0:noiseMode==1?1:noiseMode==4?3:2));
         QCOMPARE(resources.outstanding(),liveCharges);
         const Serial::Intent impulseIntent=std::make_shared<const int>(2);
         const Serial::Intent noiseIntent=std::make_shared<const int>(5);
         const Serial::Intent crackleIntent=std::make_shared<const int>(8);
-        const auto serialPlan=noiseMode==0?Serial::Plan::make({intent,impulseIntent},2):
+        const bool withClip=noiseMode==4;
+        const std::size_t offset=withClip?1U:0U;
+        const Serial::Intent clipIntent=std::make_shared<const int>(20);
+        std::shared_ptr<const void> clipRenderGrant=std::make_shared<const int>(21);
+        std::shared_ptr<const void> clipStageGrant=std::make_shared<const int>(22);
+        const auto serialPlan=withClip?Serial::Plan::make({intent,clipIntent,impulseIntent,noiseIntent,crackleIntent},5):
+            noiseMode==0?Serial::Plan::make({intent,impulseIntent},2):
             noiseMode==3?Serial::Plan::make({intent,impulseIntent,noiseIntent,crackleIntent},4):
             Serial::Plan::make({intent,impulseIntent,noiseIntent},3);
         auto serial=Serial::capture(selector,source,fanout,gq.revision(),serialPlan,
@@ -14219,10 +14225,77 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             [&](const Serial::Intent& i,const Stage::StagePin& receipt){
                 return Serial::Plan::same_intent(i,intent)&&receipt.carrier()==staged->carrier();
             }));
+        if(withClip){
+            const auto clipPrior=serial->prefix();
+            QVERIFY(clipPrior&&clipPrior->count()==1U);
+            const auto clipTap=serial->capture_downstream_tap(*clipPrior,clipIntent);
+            QVERIFY(clipTap&&clipTap->carrier()==staged->carrier());
+            constexpr std::size_t clipIndex=20;
+            constexpr double clipRail=1024./32768.,clipLatent=2048./32768.;
+            using Gate=DeclipEvidenceGate;
+            DeclipPrerequisiteInput clipPre{};
+            clipPre.preflight.fill(Gate::pass);
+            clipPre.authorization=clipPre.duration=clipPre.policy=clipPre.independent_evidence=clipPre.policy_assessment=Gate::pass;
+            const DeclipPostfitPremises clipReview{true,true,true,false,true,true,true,
+                Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,
+                DeclipPostfitRisk::bounded,Gate::pass,false,true};
+            const auto clipStudy=std::make_shared<const RpPrivateDeclipStudy>(RpPrivateDeclipStudy{
+                {{0,20,21,dsp::DeclipH10Polarity::positive}},{{clipLatent,clipLatent}},{0.},
+                0,1,2,2,1,{clipIndex,clipIndex+1},100.,2.,4.,{clipRail,clipRail},
+                {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},
+                clipPre,{1.,1.,1.},clipReview,{},{},1000000U});
+            // Capture local inputs by value: live authority remains
+            // callable after this block and throughout the longer chain.
+            const RpPrivateDeclipInputAuthority clipAdmit=[&,clipPrior,clipStudy](const RpPrivateDeclipInput& input)
+                ->std::weak_ptr<const void>{
+                if(input.plan!=serialPlan||input.ordinal!=1U||
+                   !Serial::Plan::same_intent(input.intent,clipIntent)||
+                   input.predecessor!=clipPrior->carrier()||input.digest!=clipPrior->digest()||
+                   !input.study||input.study.get()==clipStudy.get()||
+                   input.study->records.size()!=1U||input.study->records[0].begin!=20)return {};
+                return clipRenderGrant;
+            };
+            const auto clipObservation=sample();
+            const auto clipBase=resources.outstanding();
+            const auto clipRequest=serial->prepare_declip(*clipTap,clipStudy,resources,
+                channels*frames,1U,clipObservation,now,Stage::Profile::balanced,clipAdmit);
+            QVERIFY(clipRequest);
+            QCOMPARE(resources.outstanding(),clipBase+1U);
+            const auto clipBlockedObservation=sample();
+            const auto clipBlockedNoise=std::make_shared<const RpPrivateNoiseStudy>(RpPrivateNoiseStudy{
+                RpPrivateNoiseMode::denoise,16,16,0,32,{0,4,8,12,16},.5,{},1000000U});
+            QVERIFY(!serial->prepare_noise(*clipTap,clipBlockedNoise,resources,channels*frames,5U,
+                clipBlockedObservation,now,Stage::Profile::balanced,
+                [&](const RpPrivateNoiseInput&)->std::weak_ptr<const void>{return clipRenderGrant;}));
+            QVERIFY(!serial->append_authorized_noop(*clipPrior,clipIntent,true,intent,
+                [](const auto&,const auto&,const auto&){return true;}));
+            auto clipWork=std::async(std::launch::async,[clipRequest]{return clipRequest->build();});
+            const auto clipResult=clipWork.get();
+            QVERIFY(clipResult&&clipResult->route()==DeclipPrivateRoute::hermite_support);
+            QVERIFY(clipResult->postfit().impact_pass&&clipResult->postfit().numerical_changes==1U);
+            for(std::size_t ch=0;ch<channels;++ch){
+                const auto x=clipPrior->carrier()->view().channel(ch),y=clipResult->candidate()->view().channel(ch);
+                QVERIFY(x&&y);
+                for(std::size_t i=0;i<frames;++i){
+                    const auto want=ch==0&&i==clipIndex?clipLatent:(*x.value())[i];
+                    QCOMPARE(std::bit_cast<std::uint64_t>((*y.value())[i]),std::bit_cast<std::uint64_t>(want));
+                }
+            }
+            const RpPrivateDeclipStageAuthority clipAccept=[&,clipResult,clipReview](const auto& actual)
+                ->std::optional<RpPrivateDeclipApproval>{
+                if(actual!=clipResult)return {};
+                return RpPrivateDeclipApproval{actual,clipStageGrant,clipReview,RpPrivateDeclipDecision::accept};
+            };
+            QVERIFY(serial->append_declip(*clipTap,clipRequest,clipResult,clipAccept));
+            const auto clipPrefix=serial->prefix();
+            QVERIFY(clipPrefix&&clipPrefix->count()==2U&&clipPrefix->carrier()==clipResult->candidate());
+            QVERIFY(!serial->complete()&&!serial->downstream_tap_current(*clipTap));
+            QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*clipPrefix));
+        }
         const auto intermediate=serial->prefix();
-        QVERIFY(intermediate&&intermediate->count()==1U&&!serial->complete());
+        QVERIFY(intermediate&&intermediate->count()==1U+offset&&!serial->complete());
         const auto tap=serial->capture_downstream_tap(*intermediate,impulseIntent);
-        QVERIFY(tap&&tap->carrier()==staged->carrier());
+        QVERIFY(tap&&tap->carrier()==intermediate->carrier());
         const auto study=std::make_shared<const RpPrivateImpulseStudy>(RpPrivateImpulseStudy{
             {{0,n/2,n/2+1}},{{0,n/2-16,n/2+17}},{1U},
             {2,12,2,4,8,1e-4,1e-10,128,10000,true}});
@@ -14230,7 +14303,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         std::shared_ptr<const void> reviewGrant=std::make_shared<const int>(4);
         const RpPrivateImpulseInputAuthority inputAuthority=[&](const RpPrivateImpulseInput& input)
             ->std::weak_ptr<const void>{
-            if(input.plan!=serialPlan||input.ordinal!=1U||
+            if(input.plan!=serialPlan||input.ordinal!=1U+offset||
                !Serial::Plan::same_intent(input.intent,impulseIntent)||
                input.predecessor!=intermediate->carrier()||input.digest!=intermediate->digest()||
                !input.study||input.study.get()==study.get()||
@@ -14330,7 +14403,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!serial->complete()&&serial->downstream_tap_current(*tap));
         QVERIFY(serial->append_impulse(*tap,request,result,acceptImpulse));
         const auto two=serial->prefix();
-        QVERIFY(two&&two->count()==2U&&two->carrier()==result->candidate()&&
+        QVERIFY(two&&two->count()==2U+offset&&two->carrier()==result->candidate()&&
             two->digest()==result->digest()&&!serial->downstream_tap_current(*tap));
         if(noiseMode==0)QVERIFY(Commit::preflight_serial_project(session.project,*serial,*two));
         else QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*two));
@@ -14346,7 +14419,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(previewSignals.count(),0);
         if(noiseMode!=0){
             const auto noiseTap=serial->capture_downstream_tap(*two,noiseIntent);
-            QVERIFY(noiseTap&&noiseTap->carrier()==result->candidate()&&noiseTap->ordinal()==2U);
+            QVERIFY(noiseTap&&noiseTap->carrier()==result->candidate()&&noiseTap->ordinal()==2U+offset);
             const auto mode=noiseMode==2?RpPrivateNoiseMode::dehiss:RpPrivateNoiseMode::denoise;
             const auto band=noiseMode!=2?std::optional<NoiseReferenceBand>{}:
                 std::optional<NoiseReferenceBand>{NoiseReferenceBand{static_cast<double>(fs)/32.,
@@ -14357,7 +14430,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             std::shared_ptr<const void> noiseStageGrant=std::make_shared<const int>(7);
             const RpPrivateNoiseInputAuthority admitNoise=[&](const RpPrivateNoiseInput& input)
                 ->std::weak_ptr<const void>{
-                if(input.plan!=serialPlan||input.ordinal!=2U||
+                if(input.plan!=serialPlan||input.ordinal!=2U+offset||
                    !Serial::Plan::same_intent(input.intent,noiseIntent)||
                    input.predecessor!=two->carrier()||input.digest!=two->digest()||
                    !input.study||input.study.get()==noiseStudy.get()||input.study->mode!=mode||
@@ -14459,9 +14532,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(!serial->complete()&&serial->downstream_tap_current(*noiseTap));
             QVERIFY(serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
             const auto three=serial->prefix();
-            QVERIFY(three&&three->count()==3U&&three->carrier()==noiseResult->candidate()&&
+            QVERIFY(three&&three->count()==3U+offset&&three->carrier()==noiseResult->candidate()&&
                 three->digest()==noiseResult->digest()&&!serial->downstream_tap_current(*noiseTap));
-            if(noiseMode==3)QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*three));
+            if(noiseMode>=3)QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*three));
             else QVERIFY(Commit::preflight_serial_project(session.project,*serial,*three));
             QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*two));
             QVERIFY(selector.prepared_realization_snapshot()==prepared&&
@@ -14473,9 +14546,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QCOMPARE(projectSignals.count(),0);
             QCOMPARE(selectorSignals.count(),0);
             QCOMPARE(previewSignals.count(),0);
-            if(noiseMode==3){
+            if(noiseMode>=3){
                 const auto crackleTap=serial->capture_downstream_tap(*three,crackleIntent);
-                QVERIFY(crackleTap&&crackleTap->ordinal()==3U&&crackleTap->carrier()==noiseResult->candidate());
+                QVERIFY(crackleTap&&crackleTap->ordinal()==3U+offset&&crackleTap->carrier()==noiseResult->candidate());
                 const auto k=n/2+32;
                 const auto crackleStudy=std::make_shared<const RpPrivateImpulseStudy>(RpPrivateImpulseStudy{
                     {{0,k,k+1},{0,k+2,k+3},{0,k+4,k+5}},
@@ -14492,7 +14565,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 std::shared_ptr<const void> crackleStageGrant=std::make_shared<const int>(10);
                 const RpPrivateImpulseInputAuthority admitCrackle=[&](const RpPrivateImpulseInput& input)
                     ->std::weak_ptr<const void>{
-                    if(input.plan!=serialPlan||input.ordinal!=3U||
+                    if(input.plan!=serialPlan||input.ordinal!=3U+offset||
                        !Serial::Plan::same_intent(input.intent,crackleIntent)||
                        input.predecessor!=three->carrier()||input.digest!=three->digest()||
                        !input.study||input.study.get()==crackleStudy.get()||
@@ -14619,7 +14692,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(serial->downstream_tap_current(*crackleTap)&&!serial->complete());
                 QVERIFY(serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
                 const auto four=serial->complete();
-                QVERIFY(four&&four->count()==4U&&four->carrier()==crackleResult->candidate()&&
+                QVERIFY(four&&four->count()==4U+offset&&four->carrier()==crackleResult->candidate()&&
                     four->digest()==crackleResult->digest()&&!serial->downstream_tap_current(*crackleTap));
                 QVERIFY(Commit::preflight_serial_project(session.project,*serial,*four));
                 QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*three));
@@ -14633,15 +14706,19 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QCOMPARE(selectorSignals.count(),0);
                 QCOMPARE(previewSignals.count(),0);
                 QCOMPARE(resources.outstanding(),crackleBase+1U);
-                crackleStageGrant.reset();
+                if(withClip)clipStageGrant.reset();
+                else crackleStageGrant.reset();
                 QVERIFY(!serial->complete_current(*four)&&
                     !Commit::preflight_serial_project(session.project,*serial,*four));
-                crackleStageGrant=std::make_shared<const int>(10);
+                if(withClip)clipStageGrant=std::make_shared<const int>(22);
+                else crackleStageGrant=std::make_shared<const int>(10);
                 QVERIFY(!serial->complete_current(*four)); // observed loss is sticky
                 QCOMPARE(projectSignals.count(),0);
                 QCOMPARE(selectorSignals.count(),0);
                 QCOMPARE(previewSignals.count(),0);
-                qInfo("AH_DEHUM_IMPULSE_NOISE_CRACKLE_SERIAL_PROJECT_PASS rate=%d channels=%d",
+                if(withClip)qInfo("AH_DEHUM_DECLIP_IMPULSE_NOISE_CRACKLE_SERIAL_PROJECT_PASS rate=%d channels=%d",
+                    nativeRate,nativeChannels);
+                else qInfo("AH_DEHUM_IMPULSE_NOISE_CRACKLE_SERIAL_PROJECT_PASS rate=%d channels=%d",
                     nativeRate,nativeChannels);
             }else{
             noiseStageGrant.reset();
@@ -14665,7 +14742,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(selectorSignals.count(),0);
         QCOMPARE(previewSignals.count(),0);
     }
-    QCOMPARE(resources.collect(),std::size_t{3});
+    QCOMPARE(resources.collect(),std::size_t{4});
     QCOMPARE(resources.outstanding(),liveCharges);
     qInfo("AH_DEHUM_IMPULSE_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
     // The full Project preflight may not dispatch from a worker thread.
