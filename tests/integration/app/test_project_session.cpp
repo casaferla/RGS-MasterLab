@@ -13879,6 +13879,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     // Known fixture-only impulse in the Dehum affected region. Its
     // selected coordinate is supplied independently, not inferred.
     samples[128U*channels]+=4096;
+    // Independent Declip rail fixture outside Dehum write scope.
+    samples[19U*channels]=2048;
+    samples[20U*channels]=1024;
+    samples[21U*channels]=2048;
     // Separate joint-component fixture: two selected impulses and one
     // adjacent known nuisance. Outside singleton Declick training support.
     samples[160U*channels]+=4096;
@@ -14048,6 +14052,146 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QCOMPARE(session.previewController->preview_generation(),previewGeneration);
     QCOMPARE(session.previewController->preview_status(),priorStatus);
     QCOMPARE(session.project.status_text(),projectStatus);
+    QCOMPARE(resources.outstanding(),liveCharges);
+    // Dedicated fixture-only Declip study on the exact changed native
+    // Dehum carrier. The known clip rail and latent hypothesis are supplied
+    // independently below; no detection or policy inference.
+    {
+        const Serial::Intent clipIntent=std::make_shared<const int>(20);
+        const auto clipPlan=Serial::Plan::make({intent,clipIntent},2);
+        auto serial=Serial::capture(selector,source,fanout,gq.revision(),clipPlan,
+            [&](const Serial::Plan& p,const Serial::Root& r){
+                return &p==clipPlan.get()&&r.predecessor()==prepared;
+            });
+        QVERIFY(serial);
+        const auto first=serial->prefix();
+        QVERIFY(first&&serial->append_dehum(*first,intent,stage,
+            [&](const Serial::Intent& i,const Stage::StagePin& receipt){
+                return Serial::Plan::same_intent(i,intent)&&receipt.carrier()==staged->carrier();
+            }));
+        const auto prior=serial->prefix();
+        QVERIFY(prior&&prior->count()==1U);
+        const auto tap=serial->capture_downstream_tap(*prior,clipIntent);
+        QVERIFY(tap&&tap->carrier()==staged->carrier());
+        // Frame 20 is an explicitly constructed rail sample outside
+        // the Dehum affected interval. Context and latent are known
+        // fixture constants from the original integer PCM construction.
+        const std::size_t k=20;
+        const double rail=1024./32768.;
+        const double latent=2048./32768.;
+        const auto plane=tap->native_view().channel(0);
+        QVERIFY(plane);
+        QCOMPARE((*plane.value())[k],rail);
+        using Gate=DeclipEvidenceGate;
+        DeclipPrerequisiteInput pre{};
+        pre.preflight.fill(Gate::pass);
+        pre.authorization=pre.duration=pre.policy=pre.independent_evidence=pre.policy_assessment=Gate::pass;
+        const DeclipPostfitPremises review{true,true,true,false,true,true,true,
+            Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass,
+            DeclipPostfitRisk::bounded,Gate::pass,false,true};
+        const auto study=std::make_shared<const RpPrivateDeclipStudy>(RpPrivateDeclipStudy{
+            {{0,20,21,DeclipH10Polarity::positive}},{{latent,latent}},{0.},
+            0,1,2,2,1,{k,k+1},100.,2.,4.,{rail,rail},
+            {Gate::pass,Gate::pass,Gate::pass,Gate::pass,Gate::pass},
+            pre,{1.,1.,1.},review,{},{},1000000U});
+        std::shared_ptr<const void> renderGrant=std::make_shared<const int>(21);
+        std::shared_ptr<const void> stageGrant=std::make_shared<const int>(22);
+        const RpPrivateDeclipInputAuthority admit=[&](const RpPrivateDeclipInput& input)
+            ->std::weak_ptr<const void>{
+            if(input.plan!=clipPlan||input.ordinal!=1U||
+                !Serial::Plan::same_intent(input.intent,clipIntent)||
+                input.predecessor!=prior->carrier()||input.digest!=prior->digest()||
+                !input.study||input.study.get()==study.get()||input.study->records.size()!=1U||
+                input.study->records[0].begin!=20||input.study->latent.size()!=1U||
+                input.study->latent[0].lower!=latent)return {};
+            return renderGrant;
+        };
+        const auto prepare=[&](std::shared_ptr<const RpPrivateDeclipStudy> spec,
+            std::size_t samplesCap,std::size_t recordsCap,const RpPrivateDeclipInputAuthority& auth){
+            const auto observation=sample();
+            return serial->prepare_declip(*tap,std::move(spec),resources,samplesCap,recordsCap,
+                observation,now,Stage::Profile::balanced,auth);
+        };
+        const auto baseline=resources.outstanding();
+        QVERIFY(!prepare(study,channels*frames-1U,1U,admit));
+        QVERIFY(!prepare(study,channels*frames,0U,admit));
+        QVERIFY(!prepare(study,channels*frames,1U,{}));
+        QVERIFY(!prepare(study,channels*frames,1U,[](const auto&)->std::weak_ptr<const void>{return {};}));
+        auto denied=*study;denied.preflight.policy=Gate::unknown;
+        QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
+        denied=*study;denied.review.actual_prefit_positive=false;
+        QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
+        denied=*study;denied.work_cap=1;
+        QVERIFY(!prepare(std::make_shared<const RpPrivateDeclipStudy>(denied),channels*frames,1U,admit));
+        QCOMPARE(resources.outstanding(),baseline);
+        auto request=prepare(study,channels*frames,1U,admit);
+        QVERIFY(request);
+        QCOMPARE(resources.outstanding(),baseline+1U);
+        QVERIFY(!prepare(study,channels*frames,1U,admit));
+        QVERIFY(!serial->append_authorized_noop(*prior,clipIntent,true,intent,
+            [](const auto&,const auto&,const auto&){return true;}));
+        QVERIFY(!request->build());
+        auto work=std::async(std::launch::async,[request]{return request->build();});
+        const auto result=work.get();
+        QVERIFY(result&&result->route()==DeclipPrivateRoute::hermite_support);
+        QVERIFY(result->postfit().impact_pass&&result->postfit().numerical_changes==1U);
+        auto duplicate=std::async(std::launch::async,[request]{return request->build();});
+        QVERIFY(!duplicate.get());
+        QVERIFY(result->input().predecessor==prior->carrier()&&result->input().digest==prior->digest());
+        const auto output=result->candidate()->view();
+        QVERIFY(rp_native_view_digest(output)==result->digest()&&result->digest()!=prior->digest());
+        for(std::size_t ch=0;ch<channels;++ch){
+            const auto x=prior->carrier()->view().channel(ch),y=output.channel(ch);
+            QVERIFY(x&&y);
+            for(std::size_t i=0;i<frames;++i){
+                const auto expected=ch==0&&i==k?latent:(*x.value())[i];
+                QCOMPARE(std::bit_cast<std::uint64_t>((*y.value())[i]),
+                    std::bit_cast<std::uint64_t>(expected));
+            }
+        }
+        auto decision=RpPrivateDeclipDecision::accept;
+        auto reviewNow=review;
+        const RpPrivateDeclipStageAuthority accept=[&](const auto& actual)
+            ->std::optional<RpPrivateDeclipApproval>{
+            if(actual!=result)return {};
+            return RpPrivateDeclipApproval{actual,stageGrant,reviewNow,decision};
+        };
+        std::atomic<bool> cancel{true};
+        QVERIFY(!serial->append_declip(*tap,request,result,accept,&cancel));
+        QVERIFY(!serial->append_declip(*tap,request,result,[&](const auto& actual)
+            ->std::optional<RpPrivateDeclipApproval>{
+                return RpPrivateDeclipApproval{actual,renderGrant,reviewNow,decision};
+            }));
+        decision=RpPrivateDeclipDecision::reject;
+        QVERIFY(!serial->append_declip(*tap,request,result,accept));
+        decision=RpPrivateDeclipDecision::defer;
+        QVERIFY(!serial->append_declip(*tap,request,result,accept));
+        decision=RpPrivateDeclipDecision::accept;
+        reviewNow.local_risk=Gate::unknown;
+        QVERIFY(!serial->append_declip(*tap,request,result,accept));
+        reviewNow.local_risk=Gate::pass;
+        QVERIFY(!serial->complete()&&serial->downstream_tap_current(*tap));
+        QVERIFY(serial->append_declip(*tap,request,result,accept));
+        const auto final=serial->complete();
+        QVERIFY(final&&final->count()==2U&&final->carrier()==result->candidate());
+        QVERIFY(!serial->downstream_tap_current(*tap));
+        QVERIFY(Commit::preflight_serial_project(session.project,*serial,*final));
+        QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*prior));
+        QVERIFY(selector.prepared_realization_snapshot()==prepared&&selector.processed_realization_snapshot()==processed);
+        QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+        QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
+        QCOMPARE(session.previewController->preview_generation(),previewGeneration);
+        QCOMPARE(projectSignals.count(),0);
+        QCOMPARE(selectorSignals.count(),0);
+        QCOMPARE(previewSignals.count(),0);
+        stageGrant.reset();
+        QVERIFY(!serial->complete_current(*final)&&!Commit::preflight_serial_project(session.project,*serial,*final));
+        stageGrant=std::make_shared<const int>(23);
+        QVERIFY(!serial->complete_current(*final));
+        qInfo("AH_DEHUM_DECLIP_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+    }
+    QCOMPARE(resources.collect(),std::size_t{1});
     QCOMPARE(resources.outstanding(),liveCharges);
     // Independently admitted second actual module. This is a private
     // fixture study, not a detector, certified benefit or Product order.
