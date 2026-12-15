@@ -14454,6 +14454,16 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     return RpPrivateImpulseApproval{actual,crackleStageGrant,
                         ImpulseReviewRoute::explicit_intent,crackleReview,crackleStage};
                 };
+                QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle,&impulseCancel));
+                QVERIFY(!serial->append_impulse(*crackleTap,request,result,acceptCrackle));
+                QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,result,acceptCrackle));
+                QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,crackleResult,
+                    [&](const auto& actual)->std::optional<RpPrivateImpulseApproval>{
+                        auto denied=acceptCrackle(actual);
+                        denied->grant=crackleRenderGrant;
+                        return denied;
+                    }));
+                QVERIFY(serial->downstream_tap_current(*crackleTap)&&!serial->complete());
                 QVERIFY(serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
                 const auto four=serial->complete();
                 QVERIFY(four&&four->count()==4U&&four->carrier()==crackleResult->candidate()&&
