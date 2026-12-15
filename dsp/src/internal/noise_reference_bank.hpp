@@ -171,4 +171,27 @@ struct NoiseEnergyInterval final {
     if(!square(*upper,out.upper))return {};
     return out;
 }
+// An explicit per-bin enclosure on one fixed NK grid. Missing or
+// rejected independent evidence in any bin withholds the entire result.
+// No nominal profile substitution, transfer or coefficient selection.
+[[nodiscard]] inline std::optional<std::vector<NoiseEnergyInterval>>
+noise_nb2_profile_reference(std::int64_t window,
+    std::span<const NoiseNormPremise> premises,std::span<const std::uint8_t> justified,
+    std::size_t bin_cap,const std::atomic<bool>* cancellation=nullptr){
+    if(noise_bank_detail::stopped(cancellation)||window<4||window%4||
+       premises.size()!=static_cast<std::uint64_t>(window/2)+1||
+       premises.size()!=justified.size()||premises.size()>bin_cap)return {};
+    try{
+        std::vector<NoiseEnergyInterval> out;
+        out.reserve(premises.size());
+        for(std::size_t j=0;j<premises.size();++j){
+            if(noise_bank_detail::stopped(cancellation)||justified[j]!=1U)return {};
+            auto interval=noise_nb2_energy_reference(premises[j],true);
+            if(!interval)return {};
+            out.push_back(std::move(*interval));
+        }
+        if(noise_bank_detail::stopped(cancellation))return {};
+        return out;
+    }catch(...){return {};}
+}
 } // namespace rgsml::dsp::internal
