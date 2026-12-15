@@ -193,6 +193,50 @@ public:
         if(!lease)return {};
         return DehumAP2Scratch{std::move(lease),frames,channels,listeningFrames,total,otherScratch};
     }
+    // Common private stage reservation: canonical output, temporary
+    // render payload and copy/construct peak, charged before dispatch.
+    // Conservative retained charge, not measured RSS or stage authority.
+    class StageScratch final {
+    public:
+        StageScratch(const StageScratch&)=delete;
+        StageScratch& operator=(const StageScratch&)=delete;
+        StageScratch(StageScratch&&) noexcept=default;
+        StageScratch& operator=(StageScratch&&)=delete;
+        [[nodiscard]] bool covers(std::size_t frames,std::size_t channels)const noexcept{
+            return lease_&&frames==frames_&&channels==channels_;
+        }
+        [[nodiscard]] Ledger::Bytes bytes()const noexcept{return bytes_;}
+        [[nodiscard]] const RpPcmLease& lease()const noexcept{return lease_;}
+    private:
+        friend class RpProductRawSession;
+        StageScratch(RpPcmLease lease,std::size_t frames,std::size_t channels,Ledger::Bytes bytes)
+            :lease_(std::move(lease)),frames_(frames),channels_(channels),bytes_(bytes){}
+        RpPcmLease lease_;
+        std::size_t frames_,channels_;
+        Ledger::Bytes bytes_;
+    };
+    [[nodiscard]] static std::optional<Ledger::Bytes> stage_scratch_bytes(
+        std::size_t frames,std::size_t channels,Ledger::Bytes extra)noexcept{
+        using B=Ledger::Bytes;
+        constexpr B max=(std::numeric_limits<B>::max)();
+        if(!frames||(channels!=1&&channels!=2)||extra>max-phase_extra_margin)return {};
+        const B perFrame=3*sizeof(double)*static_cast<B>(channels);
+        const B reserve=extra+phase_extra_margin;
+        if(frames>(max-reserve)/perFrame)return {};
+        return static_cast<B>(frames)*perFrame+reserve;
+    }
+    [[nodiscard]] std::optional<StageScratch> acquire_stage_scratch(
+        std::size_t frames,std::size_t channels,Ledger::Bytes extra,
+        std::optional<Ledger::Sample> observation,Ledger::Clock::time_point now)
+    {
+        if(std::this_thread::get_id()!=owner_||!ready_)return {};
+        const auto bytes=stage_scratch_bytes(frames,channels,extra);
+        if(!bytes)return {};
+        auto lease=coordinator_.acquire_diagnostic_scratch({*bytes,*bytes},observation,now);
+        publish();
+        if(!lease)return {};
+        return StageScratch{std::move(lease),frames,channels,*bytes};
+    }
     struct ReopenPair final {
         RpPcmLease raw,prepared;
     };
