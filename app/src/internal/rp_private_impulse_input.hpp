@@ -60,6 +60,20 @@ struct RpPrivateImpulseInput final {
        p.max_record<1||p.max_component<p.max_record||
        p.order>=frames||p.max_component>frames||!std::isfinite(p.ridge_relative)||
        p.ridge_relative<=0.||!std::isfinite(p.rcond)||p.rcond<=0.||p.rcond>=1.)return false;
+    // Cheap allocation-free geometry screening before resource charge.
+    const auto ordered=[&](const auto& items){
+        for(std::size_t i=0;i<items.size();++i){
+            if(cancel&&cancel->load(std::memory_order_acquire))return false;
+            const auto& item=items[i];
+            if(item.channel>=channels||item.begin<0||item.begin>=item.end||item.end>frames)return false;
+            if(i){
+                const auto& prev=items[i-1];
+                if(item.channel<prev.channel||(item.channel==prev.channel&&item.begin<prev.end))return false;
+            }
+        }
+        return true;
+    };
+    if(!ordered(study.records)||!ordered(study.domains))return false;
     return !(cancel&&cancel->load(std::memory_order_acquire));
 }
 }
