@@ -362,6 +362,33 @@ void MasteringPreviewController::invalidate_preview_for_ticket_change()
     previewError_.clear();
 }
 
+bool MasteringPreviewController::private_rp_serial_owner_state(
+    const std::shared_ptr<const render::RenderResult>& predecessor) const
+{
+    if(QThread::currentThread()!=thread()||!predecessor||!snapshotProvider_||
+       m12ReplayTicket_||transferTicket_||native_work_outstanding()||
+       previewGeneration_==(std::numeric_limits<std::uint64_t>::max)()||
+       rpSnapshotProviderRevision_==(std::numeric_limits<std::uint64_t>::max)())return false;
+    const auto pending=pendingPreviewPreparedOwner_.lock();
+    const auto accepted=acceptedPreviewPreparedOwner_.lock();
+    return (!pending||pending==predecessor)&&(!accepted||accepted==predecessor);
+}
+
+bool MasteringPreviewController::private_rp_serial_can_replace_prepared(
+    const std::shared_ptr<const render::RenderResult>& predecessor) const
+{
+    if(!private_rp_serial_owner_state(predecessor))return false;
+    const auto generation=previewGeneration_;
+    const auto revision=rpSnapshotProviderRevision_;
+    try{
+        // Copy before invocation: a callback can replace the provider.
+        const auto provider=snapshotProvider_;
+        return provider&&provider()==predecessor&&
+            generation==previewGeneration_&&revision==rpSnapshotProviderRevision_&&
+            private_rp_serial_owner_state(predecessor);
+    }catch(...){return false;}
+}
+
 bool MasteringPreviewController::private_rp_can_replace_prepared(
     const std::shared_ptr<const render::RenderResult>& predecessor) const
 {
