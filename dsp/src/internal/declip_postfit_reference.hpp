@@ -45,10 +45,12 @@ struct Accumulator final {
     }
 };
 struct Score final {
-    SignedEnergy lower,upper; // exact units 2^-2148
+    SignedEnergy lower,upper; // exact units 2^-2148 / denominator
+    std::uint64_t denominator{1};
 };
 struct ScoreAccumulator final {
     Accumulator lower,upper;
+    std::uint64_t denominator{1};
     [[nodiscard]] bool add(double x,double z,const Interval& latent,DeclipH10Polarity polarity)noexcept{
         using namespace declip_context_detail;
         auto u=sum(x),v=sum(z);
@@ -59,13 +61,15 @@ struct ScoreAccumulator final {
         if(!d||!center)return false;
         const auto twice_lo=scale(latent.lo,2),twice_hi=scale(latent.hi,2);
         if(!twice_lo||!twice_hi)return false;
-        const auto at_lo=declip_context_detail::add(*center,negate(*twice_lo));
-        const auto at_hi=declip_context_detail::add(*center,negate(*twice_hi));
+        const auto scaled_center=scale(*center,denominator);
+        if(!scaled_center)return false;
+        const auto at_lo=declip_context_detail::add(*scaled_center,negate(*twice_lo));
+        const auto at_hi=declip_context_detail::add(*scaled_center,negate(*twice_hi));
         if(!at_lo||!at_hi)return false;
         return lower.product(*d,d->negative?*at_lo:*at_hi)&&
             upper.product(*d,d->negative?*at_hi:*at_lo);
     }
-    [[nodiscard]] Score finish()const noexcept{return {lower.finish(),upper.finish()};}
+    [[nodiscard]] Score finish()const noexcept{return {lower.finish(),upper.finish(),denominator};}
 };
 [[nodiscard]] inline bool finite_pcm(double x)noexcept{
     return ((std::bit_cast<std::uint64_t>(x)>>52)&0x7ffU)!=0x7ffU;
@@ -97,10 +101,12 @@ struct DeclipPostfitResult final {
 // Full tap bitwise verification, including both channels and samples
 // outside R. S is supplied canonical maximal disjoint components within
 // R; actual S=R intersect processing scope and authorization are external.
-[[nodiscard]] inline std::optional<DeclipPostfitResult> declip_cb1_cb2_reference(
+template<class Bounds>
+[[nodiscard]] inline std::optional<DeclipPostfitResult> declip_cb1_cb2_exact_reference(
     std::span<const std::span<const double>> x,std::span<const std::span<const double>> y,
     std::uint64_t fs,DeclipH10Region region,std::span<const double> z,
-    std::span<const DeclipEvidenceInterval> latent,std::span<const DeclipReferenceInterval> scope,
+    std::size_t latent_size,std::uint64_t denominator,Bounds bounds_at,
+    std::span<const DeclipReferenceInterval> scope,
     DeclipPostfitImpactLimits limits,std::size_t region_cap,std::size_t tap_pair_sample_cap,
     std::size_t component_cap,const std::atomic<bool>* cancellation=nullptr){
     using namespace declip_postfit_detail;
@@ -115,7 +121,8 @@ struct DeclipPostfitResult final {
        static_cast<std::uint64_t>(region.end)>frames)return {};
     const auto begin=static_cast<std::size_t>(region.begin),end=static_cast<std::size_t>(region.end);
     const auto length=end-begin;
-    if(length>region_cap||z.size()!=length||latent.size()!=length||scope.size()>component_cap)return {};
+    if(length>region_cap||z.size()!=length||latent_size!=length||scope.size()>component_cap||
+       !denominator||denominator>(std::uint64_t{1}<<21))return {};
     for(std::size_t j=0;j<scope.size();++j){
         if(stopped(cancellation)||scope[j].start<begin||scope[j].start>=scope[j].end||
            scope[j].end>end||(j&&scope[j-1].end>=scope[j].start))return {};
@@ -137,11 +144,12 @@ struct DeclipPostfitResult final {
     try{
         DeclipPostfitResult out{};
         ScoreAccumulator full,actual;
+        full.denominator=denominator;actual.denominator=denominator;
         out.components.reserve(scope.size());
         for(std::size_t i=0;i<length;++i){
             if(stopped(cancellation)||!finite_pcm(z[i]))return {};
-            const auto bounds=declip_evidence_detail::exact(latent[i]);
-            if(!bounds||!full.add(x[region.channel][begin+i],z[i],*bounds,region.polarity))return {};
+            const auto bounds=bounds_at(i);
+            if(!bounds||declip_evidence_detail::compare(bounds->lo,bounds->hi)>0||!full.add(x[region.channel][begin+i],z[i],*bounds,region.polarity))return {};
         }
         out.full=full.finish();
         out.impact_pass=true;
@@ -149,12 +157,13 @@ struct DeclipPostfitResult final {
             if(stopped(cancellation))return {};
             DeclipPostfitComponent row{part,{},{},{},false,false};
             ScoreAccumulator score;
+            score.denominator=denominator;
             const auto mbound=impact::mean_square_bound(limits.component_ms,part.end-part.start);
             if(!mbound)return {};
             for(std::size_t i=part.start;i<part.end;++i){
                 if(stopped(cancellation))return {};
                 const auto a=x[region.channel][i],b=y[region.channel][i];
-                const auto bounds=declip_evidence_detail::exact(latent[i-begin]);
+                const auto bounds=bounds_at(i-begin);
                 if(!bounds||!actual.add(a,b,*bounds,region.polarity)||!score.add(a,b,*bounds,region.polarity))return {};
                 const auto d=impact::delta(a,b);
                 if(!d||!impact::add_product(row.square_sum,*d,*d))return {};
@@ -175,6 +184,33 @@ struct DeclipPostfitResult final {
         if(stopped(cancellation))return {};
         return out;
     }catch(...){return {};}
+}
+// Binary64 endpoint API retains its original exact dyadic units.
+[[nodiscard]] inline std::optional<DeclipPostfitResult> declip_cb1_cb2_reference(
+    std::span<const std::span<const double>> x,std::span<const std::span<const double>> y,
+    std::uint64_t fs,DeclipH10Region region,std::span<const double> z,
+    std::span<const DeclipEvidenceInterval> latent,std::span<const DeclipReferenceInterval> scope,
+    DeclipPostfitImpactLimits limits,std::size_t region_cap,std::size_t tap_pair_sample_cap,
+    std::size_t component_cap,const std::atomic<bool>* cancellation=nullptr){
+    return declip_cb1_cb2_exact_reference(x,y,fs,region,z,latent.size(),1,
+        [&](std::size_t i){return declip_evidence_detail::exact(latent[i]);},
+        scope,limits,region_cap,tap_pair_sample_cap,component_cap,cancellation);
+}
+// CC1 exact outer-box endpoints retain their common denominator all the
+// way through CB1. This is still supplied conditional evidence, not an
+// authenticated statement that the prefit and postfit taps are identical.
+[[nodiscard]] inline std::optional<DeclipPostfitResult> declip_cb1_cb2_context_reference(
+    std::span<const std::span<const double>> x,std::span<const std::span<const double>> y,
+    std::uint64_t fs,DeclipH10Region region,std::span<const double> z,
+    const DeclipContextEnvelope& latent,std::span<const DeclipReferenceInterval> scope,
+    DeclipPostfitImpactLimits limits,std::size_t region_cap,std::size_t tap_pair_sample_cap,
+    std::size_t component_cap,const std::atomic<bool>* cancellation=nullptr){
+    if(latent.bounds.empty()||latent.bounds.size()>((std::size_t{1}<<20)-1)||
+       latent.denominator!=2*(latent.bounds.size()+1))return {};
+    return declip_cb1_cb2_exact_reference(x,y,fs,region,z,latent.bounds.size(),latent.denominator,
+        [&](std::size_t i)->std::optional<declip_postfit_detail::Interval>{
+            return declip_postfit_detail::Interval{latent.bounds[i].first,latent.bounds[i].second};},
+        scope,limits,region_cap,tap_pair_sample_cap,component_cap,cancellation);
 }
 // CB2 prospective review: the caller independently supplies actual
 // positive prefit R11/H11a authority and actual current policy. CC2
