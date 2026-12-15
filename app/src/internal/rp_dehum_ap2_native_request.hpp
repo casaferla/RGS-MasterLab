@@ -61,7 +61,6 @@ private:
     std::shared_ptr<const std::atomic<bool>> live_;
     DehumAP2LeasedPair pair_;
     std::optional<dsp::internal::DehumReferenceReviewRoute> route_;
-    std::optional<DehumAP2ImpactPolicy> impact_policy_;
     std::optional<MonitoringIdentity> identity_;
 };
 // Captured on the owner thread; owns the exact already-admitted study
@@ -167,5 +166,6 @@ private:
     // Set only by the coordinator after exact prospective classification.
     // Diagnostic scratch requests deliberately retain no classified route.
     std::optional<dsp::internal::DehumReferenceReviewRoute> route_;
+    std::optional<DehumAP2ImpactPolicy> impact_policy_;
 };
 }
