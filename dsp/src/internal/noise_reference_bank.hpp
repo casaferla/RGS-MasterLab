@@ -97,6 +97,9 @@ struct RunGeometry final {std::int64_t first;std::size_t count;};
 struct NoiseBankResult final {
     NoiseBankPlan plan;
     std::vector<std::vector<double>> profiles;
+    double native_rate{};
+    std::int64_t window{},frames{};
+    std::size_t channels{};
 };
 // Existing NK2 estimator is reused exactly, including its canonical
 // floating reduction. No partial bank on numerical failure/cancellation.
@@ -121,7 +124,7 @@ struct NoiseBankResult final {
         supports,lengths,caps,cancellation);
     if(!plan)return {};
     try{
-        NoiseBankResult out{std::move(*plan),{}};
+        NoiseBankResult out{std::move(*plan),{},fs,window,static_cast<std::int64_t>(input.front().size()),input.size()};
         out.profiles.reserve(out.plan.coordinates.size());
         for(const auto& coordinate:out.plan.coordinates){
             if(stopped(cancellation))return {};
