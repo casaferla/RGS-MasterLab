@@ -366,14 +366,19 @@ core::Status PlaybackTransportViewModel::paired_command(PairedAuditionTransportP
 {
     using Action=PairedAuditionTransportPort::Action;
     if(QThread::currentThread()!=thread()||!pairGate_||pairLease_.expired()||
-       pairCommandActive_||pairRefreshActive_||!service_||!pairGate_->owns_playback(*service_)||
-       (request.action!=Action::stop&&!pairGate_->navigation_allowed()))
+       pairCommandActive_||pairRefreshActive_||!service_||!pairGate_->owns_playback(*service_))
         return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_COMMAND_REFUSED"});
-    // Stop may synchronously detach the port and restore an ordinary
-    // sink. Never dereference the old port after issuing the command.
+    // Navigation revalidation itself can revoke a port or emit Qt signals.
+    // Guard before that callback; never issue a command to a successor.
     pairCommandActive_=true;
     struct Reset final {bool& flag;~Reset(){flag=false;}} reset{pairCommandActive_};
-    const auto result=pairGate_->command(request);
+    auto* const expected=pairGate_;
+    const auto lifetime=pairLease_;
+    if((request.action!=Action::stop&&!expected->navigation_allowed())||
+       lifetime.expired()||pairGate_!=expected||pairLease_.expired()||
+       !service_||!expected->owns_playback(*service_))
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_COMMAND_STALE"});
+    const auto result=expected->command(request);
     if(!result)publish_failure(*result.error());
     else if(!errorMessage_.isEmpty()){errorMessage_.clear();emit playbackChanged();}
     refresh();
@@ -384,12 +389,15 @@ bool PlaybackTransportViewModel::paired_selector_command(const QString& owner,co
     const QString& arm,std::optional<bool> automatic)
 {
     if(QThread::currentThread()!=thread()||!pairGate_||pairLease_.expired()||
-       pairCommandActive_||pairRefreshActive_||!service_||!pairGate_->owns_playback(*service_)||
-       !pairGate_->navigation_allowed())return false;
+       pairCommandActive_||pairRefreshActive_||!service_||!pairGate_->owns_playback(*service_))return false;
     pairCommandActive_=true;
     struct Reset final {bool& flag;~Reset(){flag=false;}} reset{pairCommandActive_};
-    const auto result=automatic?pairGate_->request_automatic(owner,session,*automatic):
-        pairGate_->request_toggle(owner,session,arm);
+    auto* const expected=pairGate_;
+    const auto lifetime=pairLease_;
+    if(!expected->navigation_allowed()||lifetime.expired()||pairGate_!=expected||
+       pairLease_.expired()||!service_||!expected->owns_playback(*service_))return false;
+    const auto result=automatic?expected->request_automatic(owner,session,*automatic):
+        expected->request_toggle(owner,session,arm);
     if(!result)publish_failure(*result.error());
     else if(!errorMessage_.isEmpty()){errorMessage_.clear();emit playbackChanged();}
     refresh();
