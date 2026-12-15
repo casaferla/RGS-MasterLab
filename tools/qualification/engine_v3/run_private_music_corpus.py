@@ -497,12 +497,31 @@ def iso_fresh_domains(report,case,arm,verified,tds):
     return {k:finite(evidence[0],k) for k in "TDSL"}
 
 
+def verify_iso_gain_radius(report,case):
+    evidence=rows(report,"V3_ISO_GAIN_RADIUS",case)
+    require(len(evidence)==4 and {r.get("arm") for r in evidence}==
+            {"predictive","control","iterative","guided"},"missing matched headroom policy")
+    reference=None
+    for row in evidence:
+        original,peak,ceiling,radius=(finite(row,k) for k in
+            ("original_db","anchor_peak","ceiling_db","radius_db"))
+        require(original>0 and peak>0,"invalid headroom inputs")
+        expected=min(original,max(0.05,0.5*(ceiling-20*math.log10(peak))))
+        require(math.isclose(radius,expected,rel_tol=1e-12,abs_tol=1e-12),
+                "headroom radius arithmetic")
+        measured=(original,peak,ceiling,radius)
+        require(reference is None or measured==reference,"different headroom policies across arms")
+        reference=measured
+    return dict(zip(("original_db","anchor_peak","ceiling_db","radius_db"),reference))
+
+
 def verify_iso_research(report, case, cap):
     def one(marker):
         records = native_rows(report, marker, case)
         require(len(records) == 1, "missing or duplicate iso record")
         return records[0]
     policy, end = one("V3_ISO_POLICY"), one("V3_ISO_END")
+    headroom=verify_iso_gain_radius(report,case)
     target, anchor, tolerance = (finite(policy, k) for k in ("target_lufs", "anchor_tds", "tolerance_lu"))
     require(tolerance == 0.05 and anchor >= 0.0, "iso policy")
     native = parse_v3_trace(report, case, cap)
@@ -551,6 +570,7 @@ def verify_iso_research(report, case, cap):
             "fresh_tds":finite(end,"fresh_tds") if verified else None,
             "fresh_domains":iso_fresh_domains(report,case,"predictive",verified,
                                                finite(end,"fresh_tds") if verified else None),
+            "headroom":headroom,
             "scope":"iso_anchor_predictive_research_v2_baseline_unconstrained"}
 
 
@@ -678,9 +698,9 @@ def parse_private_iso(report, case, cap, result, expected):
     require(len(mode)==int(expected), "private iso mode mismatch")
     if not expected:
         return None
-    require(mode[0].get("policy")=="anchor_tds_v1" and mode[0].get("development_only")=="1",
+    require(mode[0].get("policy")=="anchor_tds_headroom_v2" and mode[0].get("development_only")=="1",
             "unknown private iso policy")
-    out = {"policy":"anchor_tds_v1", "scope":"development_only_matched_refinement",
+    out = {"policy":"anchor_tds_headroom_v2", "scope":"development_only_matched_refinement",
            "canonical_v2":"unconstrained_baseline_not_equal_loudness"}
     refused = rows(report,"V3_ISO_COHORT_REFUSAL",case)
     if refused:
