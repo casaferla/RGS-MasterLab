@@ -14370,6 +14370,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(!prepareCrackle(crackleStudy,[](const auto&)->std::weak_ptr<const void>{return {};},
                     channels*frames,3U));
                 QCOMPARE(resources.outstanding(),crackleBase);
+                // Use a permissive fixture callback to demonstrate the
+                // actual geometric gate, not merely a denied policy.
+                const RpPrivateImpulseInputAuthority geometryGrant=[&](const auto&)
+                    ->std::weak_ptr<const void>{return crackleRenderGrant;};
+                auto malformed=*crackleStudy;
+                malformed.parameters.singleton_record=true;
+                QVERIFY(!prepareCrackle(std::make_shared<const RpPrivateImpulseStudy>(malformed),
+                    geometryGrant,channels*frames,3U));
+                malformed=*crackleStudy;malformed.parameters.max_component=4;
+                QVERIFY(!prepareCrackle(std::make_shared<const RpPrivateImpulseStudy>(malformed),
+                    geometryGrant,channels*frames,3U));
+                malformed=*crackleStudy;malformed.domains[0].begin=k-1;
+                QVERIFY(!prepareCrackle(std::make_shared<const RpPrivateImpulseStudy>(malformed),
+                    geometryGrant,channels*frames,3U));
+                QCOMPARE(resources.outstanding(),crackleBase);
                 auto crackleRequest=prepareCrackle(crackleStudy,admitCrackle,channels*frames,3U);
                 QVERIFY(crackleRequest);
                 QCOMPARE(resources.outstanding(),crackleBase+1U);
