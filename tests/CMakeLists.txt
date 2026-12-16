@@ -179,7 +179,8 @@ target_compile_definitions(rgsml_project_session_tests PRIVATE
     RGSML_M22_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
 )
 target_link_libraries(rgsml_project_session_tests PRIVATE
-    rgsml_project rgsml_render rgsml_platform rgsml_ui Qt6::Core Qt6::Gui Qt6::Test)
+    rgsml_project rgsml_render rgsml_platform rgsml_ui rgsml_uiplugin
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
 # Native integration is a large template-heavy translation unit.
 # MSVC's ordinary COFF section limit is insufficient (CI #49 C1128).
 # This is a test-only object format switch, not a DSP or FP option.
