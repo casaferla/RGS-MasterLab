@@ -14662,6 +14662,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     const auto foreignGui=std::async(std::launch::async,[&]{
                         return !gui.attached()&&!gui.available()&&!gui.refresh()&&
                             !gui.start_observation()&&!gui.stop_observation()&&!gui.observation_active()&&
+                            !gui.attach_observed(windowsStopped,true)&&
                             !gui.submit(Gui::Play,initialRevision,0,false,true)&&
                             !gui.closeReview(bindingId,true);
                     }).get();
@@ -14676,6 +14677,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    gui.submit(Gui::Play,0,0,false,true)||
                    gui.submit(-1,initialRevision,0,false,true)||
                    gui.closeReview(0,true)||gui.closeReview(bindingId,false)||
+                   gui.attach_observed(windowsStopped,true)||gui.observation_active()!=observe||
                    commands!=beforePresentedCommands)
                     return fail("Windows active ProjectSession GUI invalid gestures");
                 auto foreignPresentation=*shown;
