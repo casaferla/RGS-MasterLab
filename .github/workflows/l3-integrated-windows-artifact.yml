@@ -840,8 +840,18 @@ jobs:
                 if ($presentationRows.Count -ne 15) { throw "AH_WINDOWS_PRESENTATION_COUNT=$rate/$channels/$loop/$($presentationRows.Count)" }
                 $privateGuiRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_PRIVATE_GUI_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
                 if ($privateGuiRows.Count -ne 15) { throw "AH_WINDOWS_PRIVATE_GUI_COUNT=$rate/$channels/$loop/$($privateGuiRows.Count)" }
-                $qmlWorkerRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_WORKER_PASS rate=$rate channels=$channels loop=$loop\s*$")
-                if ($qmlWorkerRows.Count -ne 1) { throw "AH_WINDOWS_QML_WORKER_COUNT=$rate/$channels/$loop/$($qmlWorkerRows.Count)" }
+                $qmlWorkerRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_WORKER_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
+                if ($qmlWorkerRows.Count -ne 15) { throw "AH_WINDOWS_QML_WORKER_COUNT=$rate/$channels/$loop/$($qmlWorkerRows.Count)" }
+                $nativeFamilies=@($activeRows | ForEach-Object { if ($_.Line -match 'family=(\d+)') { $Matches[1] } } | Sort-Object)
+                $qmlFamilies=@($qmlWorkerRows | ForEach-Object { if ($_.Line -match 'family=(\d+)') { $Matches[1] } } | Sort-Object)
+                if (($nativeFamilies -join ',') -ne ($qmlFamilies -join ',')) { throw "AH_WINDOWS_QML_WORKER_FAMILY_MATRIX=$rate/$channels/$loop" }
+                if ($loop -eq 1) {
+                  foreach ($kind in @('SEEK','MANUAL','POLICY')) {
+                    $rows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_WORKER_${kind}_PASS rate=$rate channels=$channels family=\d+\s*$")
+                    $families=@($rows | ForEach-Object { if ($_.Line -match 'family=(\d+)') { $Matches[1] } } | Sort-Object)
+                    if ($rows.Count -ne 15 -or ($families -join ',') -ne ($nativeFamilies -join ',')) { throw "AH_WINDOWS_QML_WORKER_${kind}_MATRIX=$rate/$channels/$($rows.Count)" }
+                  }
+                }
                 $qmlRecoveryRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_WORKER_RECOVERY_PASS rate=$rate channels=$channels endpointLoss=$loop\s*$")
                 if ($qmlRecoveryRows.Count -ne 1) { throw "AH_WINDOWS_QML_WORKER_RECOVERY_COUNT=$rate/$channels/$loop/$($qmlRecoveryRows.Count)" }
                 $qmlKeyRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_KEY_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
