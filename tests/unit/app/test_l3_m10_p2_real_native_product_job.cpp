@@ -2732,7 +2732,7 @@ private slots:
                             const auto correction=dsp::GainParameters::create(*restore);QVERIFY(correction);
                             std::optional<canonical::CandidateDraft> finalDraft;
                             if(mode=="upstream"){
-                                stageEdits[0].parameters=*correction.value();
+                                stageEdits[0].payload=*correction.value();
                                 finalDraft=canonical::draft(*base,stageEdits);
                             }else{
                                 const canonical::OrdinaryAddition add{staged->chain.instances().size(),
