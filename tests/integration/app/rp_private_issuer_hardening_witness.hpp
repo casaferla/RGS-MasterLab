@@ -120,4 +120,22 @@ inline bool composer_lifetime(const Observation& exact,const Observation& other,
     return !next->identities().independent()&&!fresh(exact)&&
         next->identities().protection_validity->live()&&next->identities().audition_validity->live();
 }
+
+inline bool latch_substitution(const Observation& exact,
+    const std::weak_ptr<const void>& protection,const std::weak_ptr<const void>& audition){
+    Session p(Purpose::physical_protection,protection,[](const auto&){return true;});
+    Session a(Purpose::audition_permission,audition,[](const auto&){return true;});
+    if(!p.approve(exact,true)||!a.approve(exact,true))return false;
+    const auto composed=Review::compose_native_admission(p.source(),a.source());
+    const auto grants=composed(exact);
+    if(!grants)return false;
+    const auto ids=grants->identities();
+    auto stripped=ids;stripped.protection_validity.reset();
+    auto changed=ids;
+    auto latch=std::make_shared<platform::windows::internal::NativeRevocationLatch>();
+    changed.composition_validity=latch;
+    if(!ids.matches(ids)||ids.matches(stripped)||ids.matches(changed)||!changed.independent())return false;
+    latch->revoke();
+    return !changed.independent()&&!ids.matches(changed)&&ids.independent();
+}
 }
