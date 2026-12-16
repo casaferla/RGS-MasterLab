@@ -4285,7 +4285,9 @@ ApplicationWindow {
                         breath: root.autoHealBreath
                         dcModel: root.appRpDcModel
                         h1Model: root.appRpH1Readout
-                        auditionSnapshot: root.pairedAuditionActive ? playbackTransport.pairedAuditionSelector : null
+                        privateReviewModel: root.privateAutoHealReviewModel
+                        auditionSnapshot: !root.privateAutoHealReviewAttached && root.pairedAuditionActive
+                            ? playbackTransport.pairedAuditionSelector : null
                         onAuditionToggleRequested: function(ownerKey,sessionKey,arm) {
                             playbackTransport.requestPairedAuditionToggle(ownerKey,sessionKey,arm)
                         }
