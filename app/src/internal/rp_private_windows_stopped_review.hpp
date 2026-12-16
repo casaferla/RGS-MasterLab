@@ -74,12 +74,22 @@ public:
                 *terminal=true;
                 return {};
             };
-            const auto current=[&]{
-                return !*terminal&&(!boundary||boundary())&&!*terminal&&protection.query&&audition.query&&
+            const auto eligible=[&]{
+                const std::weak_ptr<const void> inputIdentity=exact.input_identity;
+                return !*terminal&&protection.query&&audition.query&&
                     NativePermit::independent(protection.identity,audition.identity)&&
+                    NativePermit::independent(protection.identity,exact.owner_identity)&&
+                    NativePermit::independent(audition.identity,exact.owner_identity)&&
+                    NativePermit::independent(protection.identity,inputIdentity)&&
+                    NativePermit::independent(audition.identity,inputIdentity)&&
                     (exact.parked.mode==Mode::finite||exact.parked.mode==Mode::protected_loop)&&
                     !exact.endpoint.qualification_only&&exact.endpoint.well_formed()&&
                     exact.endpoint.parked==exact.parked.worker&&Probe::exact_native_observation(exact,exact);
+            };
+            const auto current=[&]{
+                // No external policy callback on malformed, aliased or stale
+                // input. Recheck all software prerequisites after the callback.
+                return eligible()&&(!boundary||boundary())&&eligible();
             };
             const auto matches=[&](const NativeGrant& g,const NativeIssuer& issuer,NativeGrantPurpose purpose){
                 return g.purpose==purpose&&NativePermit::independent(g.lifetime,issuer.identity)&&
