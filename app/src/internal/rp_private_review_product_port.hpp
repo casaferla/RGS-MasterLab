@@ -20,13 +20,21 @@ public:
         root_=&root;return true;
     }
     [[nodiscard]] bool ready()const{
-        return owner()&&!retained()&&root_&&root_->thread()==thread()&&
+        return owner()&&!retained()&&root_ready();
+    }
+private:
+    // Recheck after the synchronous changed() notification at transaction
+    // entry. Exclusion is already held, but the root may have disappeared
+    // or its presentation admission may have changed.
+    [[nodiscard]] bool root_ready()const{
+        return root_&&root_->thread()==thread()&&
             root_->property("masteringWorkspace").isValid()&&
             root_->property("monitorExclusive").isValid()&&root_->property("pairedAuditionActive").isValid()&&
             !root_->property("masteringWorkspace").toBool()&&
             !root_->property("monitorExclusive").toBool()&&
             !root_->property("pairedAuditionActive").toBool()&&Host::current(*root_)==nullptr;
     }
+public:
     // Transfer exact shared lifetimes for an already admitted STOPPED
     // observed view. No new transport authority is obtained here.
     [[nodiscard]] bool present_admitted(std::shared_ptr<Review> review,
@@ -36,6 +44,9 @@ public:
            binding->state_text()!=QStringLiteral("Stopped")||
            binding->cursor_frame()!=binding->crop_begin()||binding->a_consumed()||binding->b_consumed())return false;
         Busy hold{*this};
+        if(!root_ready()||!binding->bound_to(*review)||!binding->available()||
+           !binding->observation_active()||binding->state_text()!=QStringLiteral("Stopped")||
+           binding->cursor_frame()!=binding->crop_begin()||binding->a_consumed()||binding->b_consumed())return false;
         retain(std::move(review),std::move(binding));
         return root_&&Host::present(*root_,*binding_,true);
     }
@@ -67,7 +78,7 @@ public:
         if(!explicitChoice||!ready()||!input||!admission||!protection||!endpoint||!grants||!commands||
            !observed.current_for(chain,input)||observed.endpoint.qualification_only)return false;
         Busy hold{*this};
-        if(!root_)return false;
+        if(!root_ready()||!observed.current_for(chain,input))return false;
         retain(std::make_shared<Review>(chain),std::make_shared<Binding>());
         if(!review_->begin_native_active_review(tap,std::move(input),mode,true,observed,
             std::move(admission),std::move(protection),std::move(endpoint),std::move(grants),
