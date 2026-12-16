@@ -95,6 +95,15 @@ public:
         return QMetaObject::invokeMethod(panel_.data(),"dispatchClose",Q_RETURN_ARG(QVariant,result),
             Q_ARG(QVariant,gesture))&&result.toBool();
     }
+    bool release(Binding& owner){
+        if(!matches(owner)||owner.attached()||owner.available()||
+           !Host::release(*root_,owner,true)||Host::current(*root_)!=nullptr)return false;
+        return workspace(QStringLiteral("GOLD_AUTOMATCH"))&&await([&]{
+            const auto* source=root_->findChild<QQuickItem*>(QStringLiteral("sourceOpenButton"));
+            return root_->property("masteringWorkspace").toBool()&&panel_&&!panel_->isVisible()&&
+                !root_->property("privateAutoHealReviewAttached").toBool()&&source&&source->isEnabled();
+        });
+    }
     template<class Session> bool initialize(Session& session){
         engine_.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
         auto* ctx=engine_.rootContext();
