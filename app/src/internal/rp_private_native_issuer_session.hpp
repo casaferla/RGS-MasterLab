@@ -92,7 +92,8 @@ private:
         const auto input=exact.input_identity.lock();
         return input&&Review::Probe::exact_receipt(exact.parked,
                 Review::Probe::Receipt{input->binding(),exact.parked.mode,exact.parked.worker})&&
-            s.decision&&!s.issuer.expired()&&
+            s.decision&&Review::NativePermit::independent(s.issuer,exact.owner_identity)&&
+            Review::NativePermit::independent(s.issuer,std::weak_ptr<const void>{exact.input_identity})&&
             (s.purpose==Purpose::physical_protection||s.purpose==Purpose::audition_permission)&&
             (exact.parked.mode==Review::Mode::finite||exact.parked.mode==Review::Mode::protected_loop)&&
             exact.endpoint.well_formed()&&!exact.endpoint.qualification_only&&
