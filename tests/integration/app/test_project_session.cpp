@@ -14874,6 +14874,26 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_LIFETIME_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                // Only invalid attestations reach the actual native entry.
+                // With a real endpoint the external callback must be reached
+                // but device/command policies and PCM installation must not.
+                for(const auto& refusedScope:{swappedPurpose,wrongGrantEndpoint,wrongGrantRevision,
+                    wrongGrantMode,foreignGrantInput,foreignGrantOwner,labGrant,expiredScope}){
+                    unsigned scopeCalls=0;
+                    if(tryNative(observed,true,[&](const WindowsProbe::NativeEndpointReceipt&)
+                        ->std::optional<WindowsStopped::NativeGrants>{++scopeCalls;return refusedScope;},
+                        nativeCommandPolicy)||scopeCalls!=(native?1U:0U)||windowsStopped.active()||
+                        nativeProtectionCalls||nativeCommandCalls||!fanout.can_install_full_product_guards()||
+                        resources.outstanding()!=nativeCharges)
+                        return fail("Windows native invalid scoped grant crossed admission boundary");
+                }
+                const auto scopeParked=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
+                if(!scopeParked||scopeParked.value()->worker!=originalReceipt.worker||
+                    (controlled&&controlled->candidates.load()!=nativeCandidates))
+                    return fail("Windows native invalid scoped grant changed parked worker");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_REFUSED_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
