@@ -999,6 +999,23 @@ public:
                 interventionProtectedLoop_?interventionDevice_:std::nullopt});
     }
 
+    [[nodiscard]] core::Status verify_stopped_intervention_owner(std::uint64_t expected){
+        // No endpoint query: a disconnected endpoint cannot invalidate
+        // the already accepted upstream PCM stage. Exact retirement is
+        // still required; no physical protection is asserted here.
+        if(!expected||expected!=interventionOwner_||!interventionStoppedOnly_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_OWNER_REQUIRED");
+        const auto snap=engine_.snapshot();
+        const auto policy=engine_.intervention_policy_readback();
+        if(!snap||snap.value()->state!=core::PlaybackState::STOPPED||
+           snap.value()->position.value()!=0||!snap.value()->duration||
+           snap.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+           snap.value()->audibleRealization.realizationId||policy.consumedArm||
+           policy.withConsumed||policy.withoutConsumed||policy.pending)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_OWNER_READBACK_REFUSED");
+        return core::Status::success();
+    }
+
     [[nodiscard]] core::Status revalidate_retired_intervention_device(
         const InterventionDeviceBinding& expected){
         refresh_retired_intervention_device();
@@ -1615,6 +1632,12 @@ public:
         if(!invoked||!result)return failure<InterventionTransportSnapshot>(core::ErrorCode::IoFailure,
             "AH_PAIR_SNAPSHOT_INVOKE_FAILED");
         return std::move(*result);
+    }
+
+    [[nodiscard]] core::Status verify_stopped_intervention_owner(std::uint64_t expected){
+        return invoke_status([expected](PlaybackWorker& worker){
+            return worker.verify_stopped_intervention_owner(expected);
+        });
     }
 
     [[nodiscard]] core::Status revalidate_retired_intervention_device(
@@ -2294,6 +2317,11 @@ core::Result<InterventionTransportSnapshot>
 WindowsAudioPlaybackService::intervention_snapshot_if_owned(std::uint64_t expected)const
 {
     return impl_->intervention_snapshot_if_owned(expected);
+}
+
+core::Status WindowsAudioPlaybackService::verify_stopped_intervention_owner(std::uint64_t expected)
+{
+    return impl_->verify_stopped_intervention_owner(expected);
 }
 
 core::Status WindowsAudioPlaybackService::revalidate_retired_intervention_device(

@@ -132,6 +132,9 @@ public:
         std::uint64_t expected,InterventionTransportRequest request);
     [[nodiscard]] core::Result<InterventionTransportSnapshot>
     intervention_snapshot_if_owned(std::uint64_t expected) const;
+    // Private upstream-stage liveness: exact non-audible STOPPED owner,
+    // independent of endpoint health. Never a device or consent witness.
+    [[nodiscard]] core::Status verify_stopped_intervention_owner(std::uint64_t expected);
     // Read-only qualification of the last successfully retired finite
     // installation, with no PCM or ordinary transport authority.
     [[nodiscard]] core::Status revalidate_retired_intervention_device(
