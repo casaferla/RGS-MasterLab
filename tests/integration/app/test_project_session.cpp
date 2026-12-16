@@ -14455,7 +14455,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     return fail("Windows stopped controlled install");
                 }
                 const auto read=windowsStopped.poll();
-                if(!read||!windowsStopped.active()||windowsStopped.revoked()||
+                if(!read||windowsStopped.presentation()||!windowsStopped.active()||windowsStopped.revoked()||
                    session.transport.playback_snapshot()||fanout.can_install_full_product_guards()||
                    resources.outstanding()!=charges||!input->structurally_live()||
                    read->transport.state!=core::PlaybackState::STOPPED||read->consumed_arm)
@@ -14588,8 +14588,29 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    session.transport.playback_snapshot()||fanout.can_install_full_product_guards()||
                    resources.outstanding()!=charges)
                     return fail("Windows active ProjectSession initial owner");
+                using Presented=RpPrivateReviewPresentationCommand;
+                using Intent=Presented::Action;
+                const auto shown=windowsStopped.presentation();
+                const auto& g=evidence->receipt().geometry;
+                if(!shown||shown->family!=evidence->pin().family()||shown->ordinal!=evidence->pin().ordinal()||
+                   shown->source!=g.source||shown->crop!=g.crop||shown->source_position!=g.crop.begin()||
+                   shown->state!=core::PlaybackState::STOPPED||!shown->qualification_only||
+                   shown->protected_loop!=(mode==WindowsProbe::Mode::protected_loop)||shown->consumed_arm||
+                   shown->with_consumed||shown->without_consumed)
+                    return fail("Windows active ProjectSession presentation initial");
+                const auto beforePresentedCommands=commands;
+                auto foreignPresentation=*shown;
+                const auto foreignEpoch=std::make_shared<const int>(0);
+                foreignPresentation.epoch=foreignEpoch;
+                auto wrongCrop=*shown;wrongCrop.ordinal+=1U;
+                if(windowsStopped.command_presented(*shown,Presented{Intent::play},false)||
+                   windowsStopped.command_presented(foreignPresentation,Presented{Intent::play},true)||
+                   windowsStopped.command_presented(wrongCrop,Presented{Intent::play},true)||
+                   windowsStopped.command_presented(*shown,Presented{Intent::seek_source,g.crop.end()},true)||
+                   windowsStopped.command_presented(*shown,Presented{Intent::pause},true)||
+                   commands!=beforePresentedCommands)
+                    return fail("Windows active ProjectSession presentation invalid intent");
                 WindowsStopped::Command play;play.action=Action::PLAY;
-                WindowsStopped::Command pause;pause.action=Action::PAUSE;
                 WindowsStopped::Command stop;stop.action=Action::STOP;
                 const auto previousCommands=commands;
                 if(windowsStopped.command_native_active_review(play,true)||
@@ -14601,15 +14622,24 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    windowsStopped.revoked()||commands!=previousCommands+1U)
                     return fail("Windows active ProjectSession independent command refusal");
                 commandAllowed=true;
-                if(!windowsStopped.command_active_qualification(play,true)||
+                if(!windowsStopped.command_presented(*shown,Presented{Intent::play},true)||
                    !windowsStopped.advance_active_qualification(1U))
                     return fail("Windows active ProjectSession play and consume");
                 const auto first=windowsStopped.poll();
+                const auto playingView=windowsStopped.presentation();
+                const auto beforeStale=commands;
+                if(!first||!playingView||playingView->consumed_arm!=Arm::without_intervention||
+                   playingView->source_position.value()!=g.crop.begin().value()+first->transport.position.value()||
+                   windowsStopped.command_presented(*shown,Presented{Intent::pause},true)||commands!=beforeStale)
+                    return fail("Windows active ProjectSession presented cursor and stale state");
                 if(!first||first->consumed_arm!=Arm::without_intervention||
-                   !windowsStopped.command_active_qualification(pause,true)||
-                   windowsStopped.advance_active_qualification(1U)||
-                   !windowsStopped.command_active_qualification(play,true))
-                    return fail("Windows active ProjectSession pause and resume");
+                   !windowsStopped.command_presented(*playingView,Presented{Intent::pause},true)||
+                   windowsStopped.advance_active_qualification(1U))
+                    return fail("Windows active ProjectSession pause");
+                const auto pausedView=windowsStopped.presentation();
+                if(!pausedView||pausedView->state!=core::PlaybackState::PAUSED||
+                   !windowsStopped.command_presented(*pausedView,Presented{Intent::play},true))
+                    return fail("Windows active ProjectSession presented resume");
                 const auto length=static_cast<std::uint64_t>(evidence->receipt().geometry.local.end().value());
                 if(length<2U)return fail("Windows active ProjectSession fixture too short");
                 if(mode==WindowsProbe::Mode::protected_loop){
