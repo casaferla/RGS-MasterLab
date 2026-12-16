@@ -14687,6 +14687,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(windowsStopped.command_active_qualification(play,true)||!windowsStopped.active()||
                    windowsStopped.revoked()||commands!=previousCommands+1U)
                     return fail("Windows active ProjectSession independent command refusal");
+                if(qml){
+                    const auto deniedCommands=commands;
+                    if(qml->replay()||commands!=deniedCommands+1U||
+                       !gui.available()||gui.revision()!=initialRevision||!qml->matches(gui))
+                        return fail("Windows actual QML independent command policy denial");
+                }
                 commandAllowed=true;
                 bool invoked=false;
                 const auto metaCalled=qml ? (invoked=qml->replay(),true) :
