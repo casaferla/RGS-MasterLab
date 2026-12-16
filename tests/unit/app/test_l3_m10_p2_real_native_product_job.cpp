@@ -2827,7 +2827,7 @@ private slots:
                         qInfo("V3_TERMINAL_HOST_END case=%d placement=%s engine=predictive cap=8 claims=%zu receipts=%zu fresh=%zu verified=%d anchor_tds=%.17g target_lufs=%.17g final_tds=%.17g final_lufs=%.17g",
                             nonlinear,placement,er.claims,er.receipts,er.fresh_attempts,er.verified()?1:0,
                             *expandedRun->iso_anchor_tds,*expandedRun->iso_anchor_lufs,
-                            expandedRun->iso_fresh_tds.value_or(-1.0),expandedRun->iso_fresh_lufs.value_or(0.0));
+                            er.verified()?expandedRun->iso_fresh_tds.value_or(-1.0):-1.0,er.verified()?expandedRun->iso_fresh_lufs.value_or(0.0):0.0);
                         const auto iterative=v3::run_iso_iterative_round(*expanded,*expandedCenter,*expandedInv,radii,
                             probeAxes,initialSigns,expandedAllow,expandedOwners,*pair.value(),*expandedFixed,spec,expandedGeneration,
                             amount,requested,0.0,8U,nullptr,false,true);
