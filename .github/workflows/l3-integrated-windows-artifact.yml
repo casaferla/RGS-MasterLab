@@ -378,13 +378,18 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_pcm_playback_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'RP_PAIRED_WORKER_EXE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-paired-worker.txt'
-          & $exe[0].FullName interventionWorkerRejectsUnownedCommandsWithoutDevice interventionStoppedOnlyPositive interventionStoppedOnlyRetirementRecovery interventionStoppedEndpointPlanIdentity interventionActualStoppedEndpointObservation interventionActiveQualificationCapability interventionActiveQualificationMatrix interventionActiveQualificationRevocation interventionActiveQualificationPolicyBoundary -maxwarnings 0 -o "$report,txt"
+          & $exe[0].FullName interventionWorkerRejectsUnownedCommandsWithoutDevice interventionStoppedOnlyPositive interventionStoppedOnlyRetirementRecovery interventionStoppedEndpointPlanIdentity interventionActualStoppedEndpointObservation interventionNativeLifetimePrerequisites interventionNativeLifetimeExternalIdentity interventionActiveQualificationCapability interventionActiveQualificationMatrix interventionActiveQualificationRevocation interventionActiveQualificationPolicyBoundary -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed, 0 skipped,' -Quiet)) { throw "RP_PAIRED_WORKER_FAILURE=$code" }
-          foreach ($marker in @('interventionWorkerRejectsUnownedCommandsWithoutDevice','interventionStoppedOnlyPositive','interventionStoppedOnlyRetirementRecovery','interventionStoppedEndpointPlanIdentity','interventionActualStoppedEndpointObservation','interventionActiveQualificationCapability','interventionActiveQualificationMatrix','interventionActiveQualificationRevocation','interventionActiveQualificationPolicyBoundary')) {
+          foreach ($marker in @('interventionWorkerRejectsUnownedCommandsWithoutDevice','interventionStoppedOnlyPositive','interventionStoppedOnlyRetirementRecovery','interventionStoppedEndpointPlanIdentity','interventionActualStoppedEndpointObservation','interventionNativeLifetimePrerequisites','interventionNativeLifetimeExternalIdentity','interventionActiveQualificationCapability','interventionActiveQualificationMatrix','interventionActiveQualificationRevocation','interventionActiveQualificationPolicyBoundary')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_PAIRED_WORKER_WITNESS_MISSING=$marker" }
           }
+          foreach ($index in (0..7)) {
+            $lifetime=@(Select-String -LiteralPath $report -Pattern "AH_NATIVE_LIFETIME_PREREQUISITE_PASS index=$index\s*$")
+            if ($lifetime.Count -ne 1) { throw "AH_NATIVE_LIFETIME_PREREQUISITE_MISSING_OR_DUPLICATED=$index" }
+          }
+          if (!(Select-String -LiteralPath $report -SimpleMatch 'AH_NATIVE_LIFETIME_EXTERNAL_PASS exact=1 alias=1 expiry=1 sticky=1' -Quiet)) { throw 'AH_NATIVE_LIFETIME_EXTERNAL_MISSING' }
           foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
             foreach ($channels in @(1,2)) {
               $observations=@(Select-String -LiteralPath $report -Pattern "AH_ACTUAL_NATIVE_ENDPOINT_(OBSERVED|UNAVAILABLE) rate=$rate channels=$channels\s*$")
@@ -820,7 +825,7 @@ jobs:
               foreach ($loop in @(0,1)) {
                 $activeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_ACTIVE_PROJECT_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
                 if ($activeRows.Count -ne 15) { throw "AH_WINDOWS_ACTIVE_PROJECT_COUNT=$rate/$channels/$loop/$($activeRows.Count)" }
-                foreach ($nativeKind in @('ENDPOINT','AUTHORITY_PASS')) {
+                foreach ($nativeKind in @('ENDPOINT','AUTHORITY_PASS','IDENTITY_PASS')) {
                   $nativeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PROJECT_$nativeKind rate=$rate channels=$channels family=\d+ loop=$loop kind=(OBSERVED|UNAVAILABLE)\s*$")
                   if ($nativeRows.Count -ne 15) { throw "AH_WINDOWS_NATIVE_PROJECT_${nativeKind}_COUNT=$rate/$channels/$loop/$($nativeRows.Count)" }
                   $nativeLabRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PROJECT_$nativeKind rate=$rate channels=$channels family=\d+ loop=$loop kind=LAB_REFUSED\s*$")
