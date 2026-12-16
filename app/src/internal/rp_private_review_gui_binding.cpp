@@ -96,8 +96,21 @@ bool RpPrivateReviewGuiBinding::attach_impl(RpPrivateWindowsStoppedReview& revie
     if(!shown||lifetime.expired())return false;
     state_->review=&review;state_->ownerLifetime=lifetime;state_->lease=lease;
     state_->shown=shown;state_->bindingId=id;state_->revision=rev;
+    if(observe){
+        state_->observer->start();
+        if(!state_->observer->isActive()||!available()){
+            // Do not publish a half-open active view. Preserve an exact
+            // unavailable lease if safe retirement cannot complete.
+            state_->observer->stop();
+            if(state_->current())(void)state_->review->retire_gui_binding(state_->lease);
+            state_->shown.reset();state_->revision=0;
+            if(!state_->current())clear_locked();
+            emit changed();
+            return false;
+        }
+    }
     emit changed();
-    return available();
+    return available()&&(!observe||state_->observer->isActive());
 }
 bool RpPrivateReviewGuiBinding::refresh_locked(){
     if(!state_->current()){
