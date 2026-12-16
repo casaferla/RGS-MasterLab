@@ -15348,6 +15348,22 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     parkCalls=endpointCalls=grantCalls=protectCalls=commandCalls=0;
                     qInfo("AH_WINDOWS_NATIVE_PORT_ISSUER_PASS family=%d loop=%d kind=%s",
                         static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    // Actual Product must refuse the retired second
+                    // session; no valid synthetic pair enters installation.
+                    unsigned retiredSessionCalls=0;
+                    IssuerSession stoppedIssuer(GrantPurpose::audition_permission,auditionIssuer,
+                        [&](const auto&){++retiredSessionCalls;return true;});
+                    if(!stoppedIssuer.approve(observed,true)||!stoppedIssuer.revoke())
+                        return fail("Windows native Product retired session setup");
+                    if(port.open_native_from_issuers(serial,tap,input,nativeMode,true,observed,parkPolicy,
+                        protectPolicy,endpointPolicy,pSession.source(),stoppedIssuer.source(),commandPolicy)||
+                       retiredSessionCalls!=1U||parkCalls!=1U||endpointCalls!=(native?1U:0U)||
+                       grantCalls||protectCalls||commandCalls||port.retained()||!port.ready()||
+                       !port.recovery_key().isEmpty())
+                        return fail("Windows native Product retired session crossed installation boundary");
+                    parkCalls=endpointCalls=grantCalls=protectCalls=commandCalls=0;
+                    qInfo("AH_WINDOWS_NATIVE_PORT_SESSION_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                     const auto afterPort=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
                     if(!afterPort||afterPort.value()->worker!=originalReceipt.worker||
                        !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
