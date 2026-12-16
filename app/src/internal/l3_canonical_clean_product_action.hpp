@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_clean_product_review.hpp"
 #include "l3_canonical_actual_verification_job.hpp"
+#include "l3_canonical_stale_status.hpp"
 #include <chrono>
 #include <future>
 #include <thread>
@@ -160,7 +161,17 @@ public:
             return fail(Phase::stale,"L3_CANONICAL_REVIEW_STALE");
         }
         const auto applied=review_->apply_for_qualification(project_owner(),true);
-        if(!applied)return fail(Phase::failed,applied.error()->message());
+        if(!applied){
+            const auto code=applied.error()->message();
+            // The final owner preflight is still authoritative. A stale
+            // refusal is recoverable only by a new explicit search.
+            if(is_stale_apply_refusal(code)){
+                terminal_diagnostic_=review_->result_owner();
+                review_.reset();session_.reset();
+                return fail(Phase::stale,code);
+            }
+            return fail(Phase::failed,code);
+        }
         phase_=Phase::awaiting_publication;
         publication_started_=std::chrono::steady_clock::now();
         if(!internal::M18ProductCompleteBinding::reconcile_after_product_mutation(product_,fanout_))
