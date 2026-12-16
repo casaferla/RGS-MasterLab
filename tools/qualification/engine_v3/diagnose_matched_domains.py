@@ -394,6 +394,39 @@ def verify_staging_search(report,case,predictive):
             "shared_anchor_already_measured":True,"scope":"observed_grid_not_host_selection"}
 
 
+def verify_terminal_host(report,case,predictive):
+    fixed=native_rows(report,"V3_NEAR_NEUTRAL_FIXED",case)
+    expanded=native_rows(report,"V3_TERMINAL_HOST_FIXED",case)
+    require(len(fixed)==len(expanded)==1 and expanded[0]["equivalent"]=="1",
+            "terminal host Fixed identity witness")
+    for k in DOMAINS:
+        require(math.isclose(number(fixed[0],k),number(expanded[0],k),
+                    rel_tol=1e-10,abs_tol=1e-10),"terminal host Fixed numerical drift")
+    rows=native_rows(report,"V3_TERMINAL_HOST_END",case)
+    require(len(rows)==4,"terminal host comparison incomplete")
+    arms={}
+    for row in rows:
+        mode,engine=row["placement"],row["engine"]
+        require(mode in ("upstream","terminal") and engine in ("predictive","iterative"),
+                "unknown terminal host arm")
+        key=mode+"_"+engine
+        require(key not in arms,"duplicate terminal host arm")
+        claims,receipts,fresh,verified=(int(row[k]) for k in ("claims","receipts","fresh","verified"))
+        require(int(row["cap"])==8 and 1<=claims<=8 and 1<=receipts<=claims and
+                0<=fresh<=1 and verified in (0,1) and verified<=fresh,"terminal host accounting")
+        anchor,target=number(row,"anchor_tds"),number(row,"target_lufs")
+        require(math.isclose(anchor,predictive["anchor_tds"],rel_tol=0,abs_tol=1e-10) and
+                math.isclose(target,predictive["target_lufs"],rel_tol=0,abs_tol=1e-10),
+                "terminal host anchor drift")
+        tds,lufs=number(row,"final_tds"),number(row,"final_lufs")
+        require((verified and 0<=tds<anchor-1e-12 and abs(lufs-target)<=0.05) or
+                (not verified and tds==-1.0),"terminal host final evidence")
+        arms[key]={"claims":claims,"receipts":receipts,"fresh":fresh,"verified":bool(verified),
+                   "tds":tds if verified else None,"lufs":lufs if verified else None}
+    return {"case":case,"anchor_tds":predictive["anchor_tds"],"target_lufs":predictive["target_lufs"],
+            "scope":"native_host_expanded_neutral_fixture_not_apply","arms":arms}
+
+
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
@@ -441,6 +474,8 @@ def main():
                 print("V3_STAGE_SEARCH_DIAGNOSTIC " + json.dumps(
                     verify_staging_search(report,case,predictive),
                     sort_keys=True,allow_nan=False))
+                print("V3_TERMINAL_HOST_DIAGNOSTIC " + json.dumps(
+                    verify_terminal_host(report,case,predictive),sort_keys=True,allow_nan=False))
             print("V3_ISO_RESEARCH_DIAGNOSTIC " + json.dumps(
                 predictive, sort_keys=True, allow_nan=False))
             control = verify_iso_control(report, case, cap, predictive)
