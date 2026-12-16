@@ -164,6 +164,8 @@ qt_add_executable(rgsml_project_session_tests
 # M19–M21 real Product owners use the original M20 canonical spectral
 # geometry through the private, non-GUI implementation adapter.
 target_include_directories(rgsml_project_session_tests PRIVATE
+    # Internal isolated worker factory is test-only; no Product registration.
+    ${CMAKE_SOURCE_DIR}/platform/windows/src/internal
     # Match the actual Product target's canonical M12 readback dependency.
     ${CMAKE_SOURCE_DIR}/project/src/internal
     ${CMAKE_SOURCE_DIR}/app/src

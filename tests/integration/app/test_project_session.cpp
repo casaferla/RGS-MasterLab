@@ -5,6 +5,7 @@
 #include "rp_private_stopped_review_fixture.hpp"
 #include "internal/rp_private_windows_review_preflight.hpp"
 #include "internal/rp_private_windows_stopped_review.hpp"
+#include "stopped_pair_qualification.hpp"
 #include "internal/rp_dc_review_candidate.hpp"
 #include "internal/rp_dc_review_coordinator.hpp"
 #include "internal/rp_dc_audition_entry.hpp"
@@ -274,9 +275,11 @@ struct Session final {
     app::ProjectSessionViewModel project;
 
     explicit Session(app::ProjectSessionViewModel::UuidFactory uuidFactory = {}, bool nativeManualEditors = false,
-                     bool optionalMbeq = false,bool windowsOwner = false)
+                     bool optionalMbeq = false,bool windowsOwner = false,
+                     std::shared_ptr<platform::windows::internal::StoppedPairQualification> qualification={})
         : observed(windowsOwner?nullptr:new FakePlaybackService()),
           transport(windowsOwner?std::unique_ptr<core::IAudioPlaybackService>{
+              qualification?platform::windows::internal::StoppedPairQualificationAccess::make(std::move(qualification)):
               std::make_unique<platform::windows::WindowsAudioPlaybackService>()}:
               std::unique_ptr<core::IAudioPlaybackService>{observed}),
           source(), selector(&transport), gold(&selector), region(&transport),
@@ -13859,10 +13862,13 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight_data()
     QTest::addColumn<int>("nativeRate");
     QTest::addColumn<int>("nativeChannels");
     QTest::addColumn<bool>("windowsOwner");
+    QTest::addColumn<bool>("controlledOwner");
     for(const int rate:{44100,48000,88200,96000,176400,192000})
         for(const int count:{1,2}){
-            QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(rate).arg(count)))<<rate<<count<<false;
-            QTest::newRow(qPrintable(QStringLiteral("%1-%2-windows-dry").arg(rate).arg(count)))<<rate<<count<<true;
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2").arg(rate).arg(count)))<<rate<<count<<false<<false;
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2-windows-dry").arg(rate).arg(count)))<<rate<<count<<true<<false;
+            QTest::newRow(qPrintable(QStringLiteral("%1-%2-windows-stopped-controlled").arg(rate).arg(count)))
+                <<rate<<count<<true<<true;
         }
 }
 
@@ -13877,6 +13883,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QFETCH(int,nativeRate);
     QFETCH(int,nativeChannels);
     QFETCH(bool,windowsOwner);
+    QFETCH(bool,controlledOwner);
     const auto fs=static_cast<std::uint32_t>(nativeRate);
     const auto channels=static_cast<std::size_t>(nativeChannels);
     const auto layout=channels==1?audio::ChannelLayout::MONO_C:audio::ChannelLayout::STEREO_LR;
@@ -13914,7 +13921,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
     M18OwnerMutationFanout fanout{authority,150U,identity};
     RpProductRawSession resources;
-    Session session({},false,false,windowsOwner);
+    const auto controlled=controlledOwner?std::make_shared<StoppedPairQualification>(
+        channels==1?platform::windows::InterventionDeviceEncoding::pcm_s16:
+            platform::windows::InterventionDeviceEncoding::ieee_f32):nullptr;
+    Session session({},false,false,windowsOwner,controlled);
     auto& selector=session.selector;
     auto& source=session.source;
     auto now=L::Clock::now();
@@ -14079,7 +14089,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 return fail("Windows dry finite");
             }
             if(dry.value()->worker.transport!=*parkedBefore.value()||
-               dry.value()->worker.last_installation!=0||
+               (!controlledOwner&&dry.value()->worker.last_installation!=0)||
                dry.value()->mode!=WindowsProbe::Mode::finite||
                dry.value()->binding.receipt!=evidence->receipt()||
                dry.value()->binding.predecessor!=tap.digest()||
