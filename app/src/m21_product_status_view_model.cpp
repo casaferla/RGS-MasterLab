@@ -155,7 +155,8 @@ QVariantMap M21ProductStatusViewModel::analysis_readouts() const
     const std::array<const char*,3> roleKeys{{"PREPARED","REFERENCE","PROCESSED"}};
     for(std::size_t role=0;role<roleKeys.size();++role)
         spectra.insert(QString::fromLatin1(roleKeys[role]),spectrumFor(role));
-    const auto spectrum=spectra.value(QString::fromLatin1(roleKeys[m20Role])).toList();
+    const auto spectrum=m20Role<roleKeys.size()
+        ?spectra.value(QString::fromLatin1(roleKeys[m20Role])).toList():QVariantList{};
     released.insert(QStringLiteral("m20PsdByRole"),spectra);
     // Reuse only genuinely measured M20 primary 1/12-octave band
     // energies on the same current Product/source owner. No additional
@@ -193,7 +194,7 @@ QVariantMap M21ProductStatusViewModel::analysis_readouts() const
     }
     QVariantMap differences;
     if(evidence.columns[1]){
-        for(const std::size_t role:{0U,2U}){
+        for(const auto role:std::array<std::size_t,2>{0U,2U}){
             QVariantList points;
             if(evidence.columns[role]){
                 for(const auto& p:m21_private::development_band_difference(
