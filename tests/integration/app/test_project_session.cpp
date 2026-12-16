@@ -6,6 +6,7 @@
 #include "internal/rp_private_windows_review_preflight.hpp"
 #include "internal/rp_private_windows_stopped_review.hpp"
 #include "internal/rp_private_native_issuer_session.hpp"
+#include "rp_private_issuer_hardening_witness.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
 #include "rp_private_full_main_witness.hpp"
@@ -15168,6 +15169,26 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(!dyingGrant->lifetime.expired()||dyingSource.query(observed))
                     return fail("Windows native issuer destruction retained grant");
                 qInfo("AH_WINDOWS_NATIVE_GRANT_SESSION_OWNER_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::reentry(observed,protectionIssuer))
+                    return fail("Windows native issuer hardening REENTRY");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_HARDEN_REENTRY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::stale_scope(observed,wrongEndpoint))
+                    return fail("Windows native issuer hardening STALE_SCOPE");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_HARDEN_STALE_SCOPE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::aliases(observed,protectionIssuer))
+                    return fail("Windows native issuer hardening ALIASES");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_HARDEN_ALIASES_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::boundary(observed,wrongEndpoint,protectionIssuer,auditionIssuer))
+                    return fail("Windows native issuer hardening BOUNDARY");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_HARDEN_BOUNDARY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
