@@ -18,6 +18,24 @@ struct StoppedPairQualification final {
 };
 class StoppedPairQualificationAccess final {
 public:
+    [[nodiscard]] static core::Result<std::uint64_t> install_active(
+        WindowsAudioPlaybackService& service,const std::shared_ptr<StoppedPairQualification>& permit,
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,const InterventionStoppedEndpointPlan& expected){
+        return service.prepare_active_qualification(permit,withIntervention,withoutIntervention,
+            std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,expected);
+    }
+    [[nodiscard]] static core::Status command(WindowsAudioPlaybackService& service,
+        const std::shared_ptr<StoppedPairQualification>& permit,std::uint64_t token,
+        InterventionTransportRequest request){
+        return service.control_active_qualification(permit,token,request);
+    }
+    [[nodiscard]] static core::Status advance(WindowsAudioPlaybackService& service,
+        const std::shared_ptr<StoppedPairQualification>& permit,std::uint64_t token,std::uint64_t frames){
+        return service.advance_active_qualification(permit,token,frames);
+    }
     [[nodiscard]] static std::unique_ptr<WindowsAudioPlaybackService> make(
         std::shared_ptr<StoppedPairQualification> state){
         if(!state)return {};
