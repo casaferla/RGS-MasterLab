@@ -14257,6 +14257,16 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         if(controlledOwner){
             const auto priorCandidates=controlled->candidates.load();
             auto previousSerial=dry.value()->worker.last_installation;
+            unsigned endpointAdmissions=0;
+            const auto admitEndpoint=[&](const Input::Binding& b,const WindowsStopped::EndpointPlan& p){
+                ++endpointAdmissions;
+                return p.well_formed()&&p.qualification_only&&
+                    p.opaque_endpoint_id=="qualification-only/stopped"&&
+                    p.parked.last_installation==previousSerial&&p.encoding==controlled->encoding&&
+                    p.native_rate_hz==nativeRate&&p.preferred_rate_hz==nativeRate&&p.channels==nativeChannels&&
+                    p.common_gain==b.receipt.geometry.common_gain&&b.receipt==evidence->receipt()&&
+                    !fanout.can_install_full_product_guards();
+            };
             for(const auto mode:{WindowsProbe::Mode::finite,WindowsProbe::Mode::protected_loop}){
                 const auto admitted=[&](const WindowsProbe::Receipt& receipt){
                     return receipt.mode==mode&&receipt.worker.last_installation==previousSerial&&
@@ -14272,7 +14282,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         d.common_gain==b.receipt.geometry.common_gain&&b.receipt==evidence->receipt()&&
                         !fanout.can_install_full_product_guards();
                 };
-                const auto installed=windowsStopped.begin(tap,input,mode,true,admitted,protectedBinding);
+                const auto installed=windowsStopped.begin(tap,input,mode,true,admitted,protectedBinding,nullptr,admitEndpoint);
                 if(!installed){
                     qWarning("AH_WINDOWS_STOPPED_CONTROLLED: %s",installed.error()->message().c_str());
                     return fail("Windows stopped controlled install");
@@ -14306,7 +14316,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     sawRejectedDevice=d.qualification_only&&d.installation==previousSerial+1U;
                     return false;
                 };
-                if(windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,admitted,rejectedBinding)||
+                if(windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,admitted,rejectedBinding,nullptr,admitEndpoint)||
                    !sawRejectedDevice||windowsStopped.active()||input->structurally_live()||
                    !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
                     return fail("Windows stopped controlled post-install refusal");
@@ -14317,7 +14327,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     return d.qualification_only&&d.installation==previousSerial+1U&&
                         d.common_gain==b.receipt.geometry.common_gain;
                 };
-                if(!windowsStopped.begin(tap,input,WindowsProbe::Mode::protected_loop,true,admitted,qualifiedBinding))
+                if(!windowsStopped.begin(tap,input,WindowsProbe::Mode::protected_loop,true,admitted,qualifiedBinding,nullptr,admitEndpoint))
                     return fail("Windows stopped controlled recovery install");
                 controlled->refuse_stop=true;
                 controlled->endpoint_current=false;
@@ -14338,7 +14348,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             }
             const auto parked=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
             if(!parked||parked.value()->worker.last_installation!=previousSerial||
-               controlled->candidates.load()!=priorCandidates+2U+extraCandidates||controlled->starts.load()!=0U||
+               controlled->candidates.load()!=priorCandidates+2U+extraCandidates||
+               endpointAdmissions!=2U+extraCandidates||controlled->starts.load()!=0U||
                controlled->enqueues.load()!=0U||!fanout.can_install_full_product_guards())
                 return fail("Windows stopped controlled post-retirement evidence");
             qInfo("AH_WINDOWS_STOPPED_CONTROLLED_PASS rate=%d channels=%d family=%d",
