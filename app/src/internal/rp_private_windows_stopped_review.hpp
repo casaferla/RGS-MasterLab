@@ -97,7 +97,7 @@ public:
                     Probe::exact_native_observation(g.observation,exact);
             };
             try{
-                if(!current()||(*sealed&&!(*sealed)->scoped_for(exact)))return refuse();
+                if((*sealed&&!(*sealed)->scoped_for(exact))||!current())return refuse();
                 const auto p=protection.query(exact);
                 if(!current()||!p||!matches(*p,protection,NativeGrantPurpose::physical_protection)||
                     !NativePermit::independent(p->lifetime,audition.identity))return refuse();
