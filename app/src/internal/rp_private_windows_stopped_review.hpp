@@ -59,15 +59,17 @@ public:
         std::weak_ptr<const void> identity;
         std::function<std::optional<NativeGrant>(const Probe::NativeEndpointReceipt&)> query;
     };
-    [[nodiscard]] static NativeAdmission compose_native_admission(NativeIssuer protection,NativeIssuer audition){
+    [[nodiscard]] static NativeAdmission compose_native_admission(NativeIssuer protection,NativeIssuer audition,
+        std::function<bool()> boundary={}){
         const auto ownerThread=std::this_thread::get_id();
         const auto busy=std::make_shared<bool>(false);
-        return [protection=std::move(protection),audition=std::move(audition),ownerThread,busy]
+        return [protection=std::move(protection),audition=std::move(audition),boundary=std::move(boundary),ownerThread,busy]
             (const Probe::NativeEndpointReceipt& exact)->std::optional<NativeGrants>{
             if(std::this_thread::get_id()!=ownerThread||*busy)return {};
             Scope guard{*busy};
             const auto current=[&]{
-                return protection.query&&audition.query&&NativePermit::independent(protection.identity,audition.identity)&&
+                return (!boundary||boundary())&&protection.query&&audition.query&&
+                    NativePermit::independent(protection.identity,audition.identity)&&
                     (exact.parked.mode==Mode::finite||exact.parked.mode==Mode::protected_loop)&&
                     !exact.endpoint.qualification_only&&exact.endpoint.well_formed()&&
                     exact.endpoint.parked==exact.parked.worker&&Probe::exact_native_observation(exact,exact);

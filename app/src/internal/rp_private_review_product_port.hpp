@@ -86,6 +86,30 @@ public:
         Busy hold{*this};
         return retire_retained();
     }
+    // Separate external source entry; no issuer is registered here and
+    // this is not a QML method. Recheck the exact retained host between
+    // issuer queries, not just around the combined callback.
+    [[nodiscard]] bool open_native_from_issuers(Review::Chain& chain,const Review::Chain::DownstreamTap& tap,
+        std::shared_ptr<const Review::Input> input,Review::Mode mode,bool explicitChoice,
+        Review::Probe::NativeEndpointReceipt observed,Review::Admission admission,
+        Review::Protection protection,Review::EndpointAdmission endpoint,
+        Review::NativeIssuer protectionIssuer,Review::NativeIssuer auditionIssuer,
+        Review::CommandAdmission commands,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||!ready()||!protectionIssuer.query||!auditionIssuer.query||
+           !Review::NativePermit::independent(protectionIssuer.identity,auditionIssuer.identity))return false;
+        const QPointer<RpPrivateReviewProductPort> self(this);
+        const QPointer<QObject> exactRoot(root_);
+        const auto sequence=retentionSequence_+1;
+        auto boundary=[self,exactRoot,sequence]{
+            return self&&exactRoot&&self->owner()&&self->root_==exactRoot&&
+                self->review_&&self->binding_&&self->retentionSequence_==sequence&&self->root_admissible()&&
+                (self->presented_?Host::current(*exactRoot)==self->binding_.get()&&
+                    exactRoot->property("privateAutoHealReviewAttached").toBool():self->root_ready());
+        };
+        return open_native(chain,tap,std::move(input),mode,true,std::move(observed),std::move(admission),
+            std::move(protection),std::move(endpoint),Review::compose_native_admission(
+                std::move(protectionIssuer),std::move(auditionIssuer),std::move(boundary)),std::move(commands),cancel);
+    }
     // External endpoint observation and independent grants are mandatory.
     // The port does not issue them, infer consent, or expose this to QML.
     [[nodiscard]] bool open_native(Review::Chain& chain,const Review::Chain::DownstreamTap& tap,
