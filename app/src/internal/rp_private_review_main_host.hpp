@@ -2,6 +2,7 @@
 #include "rp_private_review_gui_binding.hpp"
 #include <QMetaObject>
 #include <QObject>
+#include <QPointer>
 #include <QThread>
 #include <QVariant>
 
@@ -20,17 +21,20 @@ public:
         if(!explicitChoice||!same_thread(root,binding)||!binding.attached()||
            !binding.available()||binding.binding_key().isEmpty())return false;
         const auto key=binding.binding_key();
-        if(!invoke(root,&binding))return false;
-        return current(root)==&binding&&root.property("privateAutoHealReviewAttached").toBool()&&
-            binding.attached()&&binding.available()&&binding.binding_key()==key;
+        const QPointer<QObject> guardedRoot(&root);
+        const QPointer<RpPrivateReviewGuiBinding> guardedBinding(&binding);
+        if(!invoke(root,&binding)||!guardedRoot||!guardedBinding)return false;
+        return current(*guardedRoot)==guardedBinding.data()&&guardedRoot->property("privateAutoHealReviewAttached").toBool()&&
+            guardedBinding->attached()&&guardedBinding->available()&&guardedBinding->binding_key()==key;
     }
     // A failed retirement is still an attached owner. Never clear it.
     [[nodiscard]] static bool release(QObject& root,RpPrivateReviewGuiBinding& binding,
         bool explicitChoice) {
         if(!explicitChoice||!same_thread(root,binding)||binding.attached()||
            current(root)!=&binding)return false;
-        return invoke(root,nullptr)&&current(root)==nullptr&&
-            !root.property("privateAutoHealReviewAttached").toBool();
+        const QPointer<QObject> guardedRoot(&root);
+        return invoke(root,nullptr)&&guardedRoot&&current(*guardedRoot)==nullptr&&
+            !guardedRoot->property("privateAutoHealReviewAttached").toBool();
     }
 private:
     [[nodiscard]] static bool same_thread(const QObject& root,const QObject& binding) {
