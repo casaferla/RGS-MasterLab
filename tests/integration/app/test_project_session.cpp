@@ -14152,6 +14152,39 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     return fail("Windows stopped exact negative admission");
             }
             if(admissions!=2||protections)return fail("Windows stopped callback count");
+            const auto foreignStopped=std::async(std::launch::async,[&]{
+                return !windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,denyInstall,denyProtection)&&
+                    !windowsStopped.retire();
+            }).get();
+            std::atomic<bool> cancelledInstall{true};
+            if(!foreignStopped||windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,
+                    denyInstall,denyProtection,&cancelledInstall)||admissions!=2||protections)
+                return fail("Windows stopped foreign or cancelled admission");
+            bool nestedRefused=false,retireRefused=false;
+            const auto reentrant=[&](const WindowsProbe::Receipt&){
+                nestedRefused=!windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,
+                    denyInstall,denyProtection);
+                retireRefused=!windowsStopped.retire();
+                return true; // must not proceed after reentrant revocation
+            };
+            if(windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,reentrant,denyProtection)||
+               !nestedRefused||!retireRefused||windowsStopped.active()||!windowsStopped.revoked()||
+               admissions!=2||protections||!fanout.can_install_full_product_guards())
+                return fail("Windows stopped reentrant revocation");
+            std::atomic<bool> lateCancel{false};
+            const auto cancelAtBoundary=[&](const WindowsProbe::Receipt&){
+                lateCancel.store(true,std::memory_order_release);return true;
+            };
+            if(windowsStopped.begin(tap,input,WindowsProbe::Mode::protected_loop,true,
+                    cancelAtBoundary,denyProtection,&lateCancel)||windowsStopped.active()||
+               protections||!fanout.can_install_full_product_guards())
+                return fail("Windows stopped late cancellation");
+            // Cancellation in the external admission callback must not
+            // revoke the original pair: the gate checks it before any
+            // further authority callback.
+            if(!serial.review_transport_current(tap,input))return fail("Windows stopped input preserved");
+            qInfo("AH_WINDOWS_STOPPED_DENIAL_PASS rate=%d channels=%d",
+                static_cast<int>(fs),static_cast<int>(channels));
             const auto repeated=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
             if(!repeated||repeated.value()->worker!=dry.value()->worker)
                 return fail("Windows dry repeated worker readback");
