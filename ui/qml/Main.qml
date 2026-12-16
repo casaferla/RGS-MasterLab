@@ -56,6 +56,15 @@ ApplicationWindow {
     readonly property bool privateAutoHealReviewBlocked: privateAutoHealReviewAttached
         || (typeof privateReviewProductPort !== "undefined" && !!privateReviewProductPort
             && privateReviewProductPort.retained === true)
+    readonly property string privateReviewRecoveryKey:
+        typeof privateReviewProductPort !== "undefined" && !!privateReviewProductPort
+            ? privateReviewProductPort.recoveryKey : ""
+    function closePrivateReviewRecovery(key) {
+        if (typeof privateReviewProductPort === "undefined" || !privateReviewProductPort
+            || typeof key !== "string" || key.length === 0
+            || key !== root.privateReviewRecoveryKey) return false
+        return privateReviewProductPort.closeRetainedKey(key,true)
+    }
     function setPrivateAutoHealReview(model) {
         return privateReviewHost.setReview(model)
     }
@@ -4344,6 +4353,10 @@ ApplicationWindow {
                         dcModel: root.appRpDcModel
                         h1Model: root.appRpH1Readout
                         privateReviewModel: root.privateAutoHealReviewModel
+                        privateRecoveryKey: root.privateReviewRecoveryKey
+                        onPrivateRecoveryCloseRequested: function(key) {
+                            root.closePrivateReviewRecovery(key)
+                        }
                         auditionSnapshot: !root.privateAutoHealReviewBlocked && root.pairedAuditionActive
                             ? playbackTransport.pairedAuditionSelector : null
                         onAuditionToggleRequested: function(ownerKey,sessionKey,arm) {
