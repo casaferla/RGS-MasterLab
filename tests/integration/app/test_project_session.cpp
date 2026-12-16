@@ -14950,6 +14950,20 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     qInfo("AH_WINDOWS_NATIVE_PORT_ROOT_LOSS_PASS family=%d loop=%d kind=%s",
                         static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
 
+                    const WindowsStopped::EndpointAdmission changedEndpoint=[&](const auto&,const auto&){
+                        ++endpointCalls;host.setProperty("masteringWorkspace",true);return true;
+                    };
+                    if(port.open_native(serial,tap,input,nativeMode,true,observed,parkPolicy,
+                        protectPolicy,changedEndpoint,grantPolicy,commandPolicy))
+                        return fail("Windows native Product port changed endpoint policy opened");
+                    host.setProperty("masteringWorkspace",false);
+                    if(parkCalls!=1U||endpointCalls!=(native?1U:0U)||grantCalls||protectCalls||commandCalls||
+                       port.retained()||!port.ready()||!port.recovery_key().isEmpty())
+                        return fail("Windows native Product port changed endpoint crossed grant boundary");
+                    parkCalls=endpointCalls=grantCalls=protectCalls=commandCalls=0;
+                    qInfo("AH_WINDOWS_NATIVE_PORT_ENDPOINT_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+
                     const auto afterPort=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
                     if(!afterPort||afterPort.value()->worker!=originalReceipt.worker||
                        !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
