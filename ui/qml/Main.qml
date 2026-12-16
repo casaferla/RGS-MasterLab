@@ -950,7 +950,7 @@ ApplicationWindow {
         fileMode: FileDialog.OpenFile
         nameFilters: ["WAV audio (*.wav *.wave)"]
         onAccepted: {
-            if (!root.monitorExclusive) {
+            if (!root.monitorExclusive && !root.privateAutoHealReviewAttached) {
                 sourceSelection.selectSource(selectedFile)
             }
         }
@@ -1794,7 +1794,7 @@ ApplicationWindow {
         objectName: "sourceLoadShortcut"
         sequence: "Ctrl+O"
         context: Qt.ApplicationShortcut
-        enabled: !root.monitorExclusive
+        enabled: !root.monitorExclusive && !root.privateAutoHealReviewAttached
         onActivated: sourceDialog.open()
     }
     Shortcut {
@@ -2371,7 +2371,7 @@ ApplicationWindow {
                         StudioMenuItem { text: "New Project"; enabled: false }
                         StudioMenuItem { objectName: "menuOpenProject"; text: "Open Project…"; enabled: !root.monitorExclusive; onTriggered: projectOpenDialog.open() }
                         MenuSeparator { }
-                        StudioMenuItem { objectName: "menuOpenSource"; text: (sourceSelection.hasSource ? "Replace Source" : "Open Source") + "\tCtrl+O"; enabled: !root.monitorExclusive; onTriggered: sourceDialog.open() }
+                        StudioMenuItem { objectName: "menuOpenSource"; text: (sourceSelection.hasSource ? "Replace Source" : "Open Source") + "\tCtrl+O"; enabled: !root.monitorExclusive && !root.privateAutoHealReviewAttached; onTriggered: sourceDialog.open() }
                         StudioMenuItem { objectName: "menuOpenGold"; text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"; enabled: root.masteringWorkspace && !root.monitorExclusive; onTriggered: goldDialog.open() }
                         StudioMenuItem { objectName: "menuClearGold"; text: "Clear Reference"; enabled: root.masteringWorkspace && !root.monitorExclusive && goldSelection.hasGold; onTriggered: goldSelection.clearGold() }
                         MenuSeparator { }
@@ -2676,6 +2676,7 @@ ApplicationWindow {
                         iconStrokeColor: enabled ? importBright : "#65717C"
                         contentPadding: 8
                         Layout.preferredWidth: 134
+                        enabled: !root.privateAutoHealReviewAttached
                         onClicked: sourceDialog.open()
                         Accessible.name: text
                     }
@@ -2854,7 +2855,7 @@ ApplicationWindow {
                         }
                         StudioButton {
                             id: sourceOpenButton; objectName: "sourceOpenButton"
-                            enabled: !root.monitorExclusive
+                            enabled: !root.monitorExclusive && !root.privateAutoHealReviewAttached
                             text: sourceSelection.hasSource ? "Replace Source" : "Open Source"
                             iconKind: "source-import"; tone: "primary"
                             illuminatedImport: true
