@@ -14940,10 +14940,19 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return fail("Windows active ProjectSession recovery play");
                     const auto recoveryView=windowsStopped.presentation();
                     if(!recoveryView)return fail("Windows active ProjectSession recovery presentation");
+                    if(recoveryQml&&(!recoveryGui.start_observation()||!recoveryGui.observation_active()))
+                        return fail("Windows actual QML recovery observer start");
+                    const auto recoveryCommands=commands;
                     controlled->refuse_stop=true;
                     if(endpointLoss)controlled->endpoint_current=false;
                     else activeAllowed=false;
-                    const bool retained=!recoveryGui.refresh()&&recoveryGui.attached()&&!recoveryGui.available()&&
+                    const bool projectedLoss=recoveryQml?
+                        recoveryQml->awaitProjection([&]{return !recoveryGui.observation_active()&&
+                            !recoveryGui.available()&&recoveryQml->matches(recoveryGui);}):
+                        !recoveryGui.refresh();
+                    const bool retained=projectedLoss&&commands==recoveryCommands&&
+                        recoveryGui.attached()&&!recoveryGui.available()&&
+                        !recoveryGui.observation_active()&&!recoveryGui.start_observation()&&
                         recoveryGui.binding_id()==recoveryId&&!recoveryGui.revision()&&
                         !recoveryGui.submit(RecoveryGui::Play,recoveryRevision,0,false,true)&&
                         windowsStopped.active()&&windowsStopped.revoked()&&
@@ -14966,8 +14975,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                        input->structurally_live()||!fanout.can_install_full_product_guards()||
                        resources.outstanding()!=charges)
                         return fail("Windows active ProjectSession revocation and retained exclusion");
-                    if(recoveryQml)qInfo("AH_WINDOWS_QML_WORKER_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
-                        nativeRate,nativeChannels,endpointLoss?1:0);
+                    if(recoveryQml){
+                        if(recoveryGui.observation_active()||recoveryGui.start_observation())
+                            return fail("Windows actual QML recovery observer retired");
+                        qInfo("AH_WINDOWS_QML_OBSERVER_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
+                            nativeRate,nativeChannels,endpointLoss?1:0);
+                        qInfo("AH_WINDOWS_QML_WORKER_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
+                            nativeRate,nativeChannels,endpointLoss?1:0);
+                    }
                     ++previousSerial;
                     input=serial.prepare_review_transport(tap,evidence,true,admit);
                     if(!input||!serial.review_transport_current(tap,input))
