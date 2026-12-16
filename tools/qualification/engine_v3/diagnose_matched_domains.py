@@ -273,6 +273,50 @@ def compare_selective_arm(report, full, selective):
             "v2_selective":records[selective,"V2"],"v3_selective":records[selective,"V3"]}
 
 
+def verify_preventive_staging(report,case,predictive):
+    plans=native_rows(report,"V3_STAGE_PLAN",case)
+    outcomes=native_rows(report,"V3_STAGE_RESULT",case)
+    expected={"unattenuated":(0.0,0.0),"attenuated":(-3.0,0.0),"translated":(-3.0,-3.0)}
+    require(len(plans)==len(outcomes)==3 and
+            {r["arm"] for r in plans}=={r["arm"] for r in outcomes}==set(expected),
+            "missing staging feasibility arms")
+    fixed=native_rows(report,"V3_NEAR_NEUTRAL_FIXED",case)
+    require(len(fixed)==1,"staging fixed evidence missing")
+    scales={k:max(1.0,number(fixed[0],k)) for k in "TDSL"}
+    arms={}
+    for plan in plans:
+        arm=plan["arm"]
+        row=next(r for r in outcomes if r["arm"]==arm)
+        pre,shift=expected[arm]
+        require(number(plan,"input_db")==pre and number(plan,"threshold_delta_db")==shift and
+                int(plan["renders"])==2 and number(plan,"intermediate_peak")>0,
+                "staging intervention or accounting mismatch")
+        restored=number(plan,"restore_db")
+        target=predictive["target_lufs"]
+        require(abs(restored)<=12 and math.isclose(restored,target-number(plan,"intermediate_lufs"),
+                rel_tol=1e-10,abs_tol=1e-10),"staging restoration arithmetic")
+        require(row.get("status")=="measured","staging terminal measurement unavailable")
+        require(number(row,"target_lufs")==target and number(row,"gain_db")==restored,
+                "staging target mismatch")
+        domains={k:number(row,k) for k in "TDSL"}
+        tds=sum(domains[k]/scales[k] for k in "TDS")*sum(scales.values())/16
+        require(min(domains.values())>=0 and math.isclose(tds,number(row,"Jtds"),
+                rel_tol=1e-10,abs_tol=1e-10),"staging TDS arithmetic")
+        level=number(row,"actual_lufs")
+        flags={k:int(row[k]) for k in ("peak","protected","stereo")}
+        require(all(v in (0,1) for v in flags.values()) and
+                int(row["eligible"])==int(all(flags.values()) and abs(level-target)<=0.05),
+                "staging terminal eligibility")
+        arms[arm]={"renders":2,"input_db":pre,"threshold_delta_db":shift,
+                   "intermediate_lufs":number(plan,"intermediate_lufs"),
+                   "intermediate_peak":number(plan,"intermediate_peak"),"restore_db":restored,
+                   "final_lufs":level,"final_peak":number(row,"linear_peak"),"tds":tds,
+                   "domains":domains,"protections":flags,"eligible":bool(int(row["eligible"]))}
+    return {"case":case,"target_lufs":predictive["target_lufs"],
+            "scope":"observational_full_chain_feasibility_not_host_selection",
+            "renders":6,"arms":arms}
+
+
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
@@ -312,6 +356,10 @@ def main():
                 profiles[profile] = {"case":case,"status":"unavailable_"+reason}
                 continue
             predictive = verify_iso_research(report, case, cap)
+            if profile=="wide":
+                print("V3_STAGE_DIAGNOSTIC " + json.dumps(
+                    verify_preventive_staging(report,case,predictive),
+                    sort_keys=True,allow_nan=False))
             print("V3_ISO_RESEARCH_DIAGNOSTIC " + json.dumps(
                 predictive, sort_keys=True, allow_nan=False))
             control = verify_iso_control(report, case, cap, predictive)
