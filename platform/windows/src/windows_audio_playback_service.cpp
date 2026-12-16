@@ -1941,22 +1941,45 @@ public:
         bool automatic,double commonGain,bool protectLoopDevice,
         std::optional<InterventionParkedReadback> expectedStoppedOnly,
         std::optional<InterventionStoppedEndpointPlan> expectedEndpoint,
-        std::shared_ptr<internal::StoppedPairQualification> activePermit={})
+        std::shared_ptr<internal::StoppedPairQualification> activePermit={},
+        std::shared_ptr<internal::NativePairAuthority> nativePermit={})
     {
         if(!ready_||!worker_)
             return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
         if(QThread::currentThread()==worker_->thread())
             return worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint,activePermit);
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint,activePermit,nativePermit);
         std::optional<core::Result<std::uint64_t>> result;
         const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
             result.emplace(worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint,activePermit));
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint,activePermit,nativePermit));
         },Qt::BlockingQueuedConnection);
         if(!invoked||!result)return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_INSTALL_INVOKE_FAILED");
         return std::move(*result);
     }
 
+    [[nodiscard]] core::Status verify_native_active_review_owner(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.verify_native_active_review_owner(permit,token);
+        });
+    }
+    [[nodiscard]] core::Status revoke_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.revoke_native_active_review(permit,token);
+        });
+    }
+    [[nodiscard]] core::Status control_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token,
+        InterventionTransportRequest request)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.control_native_active_review(permit,token,request);
+        });
+    }
     [[nodiscard]] core::Status revoke_active_qualification(
         const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
     {
@@ -2725,6 +2748,36 @@ core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_active_qualific
     return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
         std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,
         loop.has_value(),expected.parked,expected,permit);
+}
+
+core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_native_active_review(
+    const std::shared_ptr<internal::NativePairAuthority>& permit,
+    audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+    std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+    std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+    bool automatic,double commonGain,const InterventionStoppedEndpointPlan& expected)
+{
+    if(!permit||!permit->live()||expected.qualification_only||permit->plan()!=expected)
+        return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_INSTALL_REFUSED");
+    return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
+        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,
+        loop.has_value(),expected.parked,expected,{},permit);
+}
+core::Status WindowsAudioPlaybackService::verify_native_active_review_owner(
+    const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+{
+    return impl_->verify_native_active_review_owner(permit,token);
+}
+core::Status WindowsAudioPlaybackService::revoke_native_active_review(
+    const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+{
+    return impl_->revoke_native_active_review(permit,token);
+}
+core::Status WindowsAudioPlaybackService::control_native_active_review(
+    const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token,
+    InterventionTransportRequest request)
+{
+    return impl_->control_native_active_review(permit,token,request);
 }
 
 core::Status WindowsAudioPlaybackService::revoke_active_qualification(

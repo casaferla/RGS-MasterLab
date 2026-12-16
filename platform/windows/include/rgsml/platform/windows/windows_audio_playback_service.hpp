@@ -349,6 +349,21 @@ private:
     [[nodiscard]] core::Status advance_active_qualification(
         const std::shared_ptr<internal::StoppedPairQualification>& permit,
         std::uint64_t token,std::uint64_t frames);
+    // Private application adapter only: no ordinary transport port,
+    // manual laboratory clock, or retired physical comparison authority.
+    [[nodiscard]] core::Result<std::uint64_t> prepare_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,const InterventionStoppedEndpointPlan& expected);
+    [[nodiscard]] core::Status verify_native_active_review_owner(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token);
+    [[nodiscard]] core::Status revoke_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token);
+    [[nodiscard]] core::Status control_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token,
+        InterventionTransportRequest request);
     explicit WindowsAudioPlaybackService(std::shared_ptr<internal::StoppedPairQualification> qualification);
     class Impl;
     std::unique_ptr<Impl> impl_;
