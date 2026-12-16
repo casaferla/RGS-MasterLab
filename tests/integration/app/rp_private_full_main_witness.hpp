@@ -38,6 +38,21 @@ class PrivateFullMainWitness final {
             Q_RETURN_ARG(QVariant,result),Q_ARG(QVariant,QVariant{mode}))&&result.toBool();
     }
 public:
+    bool matches(const Binding& owner)const{
+        if(!root_||!editor_||!panel_||Host::current(*root_)!=&owner||
+           editor_->property("privateReviewModel").value<QObject*>()!=&owner||
+           root_->property("privateAutoHealReviewAttached").toBool()!=owner.attached()||
+           panel_->isVisible()!=owner.attached()||panel_->property("available").toBool()!=owner.available())return false;
+        if(!owner.attached())return true;
+        const auto* status=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewStatus"));
+        return status&&status->property("text").toString().contains(owner.available()?
+            QStringLiteral("LAB ONLY"):QStringLiteral("unavailable"),Qt::CaseInsensitive);
+    }
+    bool present(Binding& owner){
+        return root_&&owner.qualification_only()&&owner.observation_active()&&
+            !Host::present(*root_,owner,false)&&Host::present(*root_,owner,true)&&
+            await([&]{return matches(owner);});
+    }
     template<class Session> bool initialize(Session& session){
         engine_.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
         auto* ctx=engine_.rootContext();
