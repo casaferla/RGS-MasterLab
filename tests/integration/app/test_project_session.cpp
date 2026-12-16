@@ -14779,6 +14779,22 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                             return fail("Windows actual QML positive crop seek and consumption");
                         qInfo("AH_WINDOWS_QML_WORKER_SEEK_PASS rate=%d channels=%d family=%d",
                             nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()));
+                        if(observe){
+                            // A cursor-only update must not invalidate an
+                            // otherwise current user gesture or issue a command.
+                            const auto cursorBefore=gui.cursor_frame();
+                            const auto revisionBefore=gui.revision();
+                            const auto changesBefore=guiChanges.count();
+                            const auto commandsBefore=commands;
+                            if(length<=2U||!qml->cursorMatches(gui)||!gui.start_observation()||
+                               !windowsStopped.advance_active_qualification(1U)||
+                               !qml->awaitProjection([&]{return gui.cursor_frame()==cursorBefore+1&&
+                                   qml->cursorMatches(gui)&&qml->matches(gui);})||
+                               gui.revision()!=revisionBefore||guiChanges.count()!=changesBefore+1||
+                               commands!=commandsBefore||!gui.stop_observation())
+                                return fail("Windows actual QML cursor-only observer revision");
+                            qInfo("AH_WINDOWS_QML_OBSERVER_CURSOR_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+                        }
                         // Preserve the actual consumed watermark: changing policy
                         // must not flush or rewrite already accepted PCM.
                         const auto policyStep=[&](bool automatic,const QString& expectedArm,bool manualSwitch){
