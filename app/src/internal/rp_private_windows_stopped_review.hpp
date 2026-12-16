@@ -203,6 +203,23 @@ public:
         return rp_private_review_presentation(input_->binding(),token_,*exact,
             mode_==Mode::protected_loop,bool(qualificationPermit_),presentationEpoch_);
     }
+    [[nodiscard]] core::Status command_presented(const RpPrivateReviewPresentation& shown,
+        const RpPrivateReviewPresentationCommand& intent,bool explicitChoice){
+        if(!owner()||checking_||!explicitChoice||!presentationEpoch_||
+           !rp_private_review_same_epoch(shown.epoch,presentationEpoch_))
+            return fail("AH_WINDOWS_PRESENTATION_COMMAND_STALE");
+        // STOP never waits on the presentation's policy callbacks.
+        if(intent.action==RpPrivateReviewPresentationCommand::Action::stop){
+            Command stop;stop.action=platform::windows::InterventionTransportAction::STOP;
+            return nativePermit_?command_native_active_review(stop,true):command_active_qualification(stop,true);
+        }
+        const auto now=presentation();
+        if(!now||!rp_private_review_presentation_current(shown,*now))
+            return fail("AH_WINDOWS_PRESENTATION_COMMAND_CHANGED");
+        const auto request=rp_private_review_presentation_request(*now,intent);
+        if(!request)return fail("AH_WINDOWS_PRESENTATION_COMMAND_REFUSED");
+        return nativePermit_?command_native_active_review(*request,true):command_active_qualification(*request,true);
+    }
     // Separate active command admission, only for a newly installed
     // isolated laboratory pair. No token, GUI port or consent is exported.
     [[nodiscard]] core::Status command_active_qualification(Command command,bool explicitChoice){
