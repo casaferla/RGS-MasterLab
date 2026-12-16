@@ -7,6 +7,7 @@
 #include <rgsml/platform/windows/windows_audio_playback_service.hpp>
 
 #include "internal/playback_support.hpp"
+#include "internal/stopped_pair_qualification.hpp"
 #include "internal/c2_consumed_prefix_projection.hpp"
 
 #include <rgsml/analysis/live_spectrum_analyzer.hpp>
@@ -463,12 +464,69 @@ private:
     std::unique_ptr<QAudioSink> sink_;
 };
 
+// This backend cannot accept even one audio byte or start a sink.
+// Only STOP is meaningful, with controlled failure for retirement tests.
+class StoppedQualificationOutput final : public IPlaybackOutput {
+public:
+    explicit StoppedQualificationOutput(std::shared_ptr<internal::StoppedPairQualification> state)
+        :state_(std::move(state)){}
+    [[nodiscard]] std::size_t writable_bytes()const noexcept override{return 0;}
+    [[nodiscard]] std::size_t queued_bytes()const noexcept override{return 0;}
+    [[nodiscard]] core::Result<std::size_t> enqueue(std::span<const std::byte>)override{
+        ++state_->enqueues;
+        return failure<std::size_t>(core::ErrorCode::InvalidState,"AH_QUALIFICATION_NO_BYTES");
+    }
+    void clear_queue()noexcept override{}
+    [[nodiscard]] core::Status start()override{
+        ++state_->starts;return denied();
+    }
+    [[nodiscard]] core::Status suspend()override{return denied();}
+    [[nodiscard]] core::Status resume()override{return denied();}
+    [[nodiscard]] core::Status stop()override{
+        ++state_->stops;
+        return state_->refuse_stop.load(std::memory_order_acquire)?
+            status_failure(core::ErrorCode::IoFailure,"AH_QUALIFICATION_RETIRE_REFUSED"):
+            core::Status::success();
+    }
+    [[nodiscard]] std::int64_t processed_frames()const noexcept override{return 0;}
+    [[nodiscard]] OutputState state()const noexcept override{return OutputState::STOPPED;}
+    [[nodiscard]] std::optional<core::Error> error()const override{return std::nullopt;}
+private:
+    const std::shared_ptr<internal::StoppedPairQualification> state_;
+    [[nodiscard]] static core::Status denied(){
+        return status_failure(core::ErrorCode::InvalidState,"AH_QUALIFICATION_NO_PLAY");
+    }
+};
+
 struct OutputCandidate final {
     std::unique_ptr<IPlaybackOutput> output;
     DeviceSampleFormat sampleFormat;
     std::optional<audio::PlaybackSampleRateAdapter> rateAdapter;
     std::optional<InterventionDeviceBinding> finiteDevice{};
 };
+
+[[nodiscard]] core::Result<OutputCandidate> make_stopped_qualification_candidate(
+    const audio::AudioFormat& format,double gain,
+    const std::shared_ptr<internal::StoppedPairQualification>& state)
+{
+    if(!state||!state->endpoint_current.load(std::memory_order_acquire)||
+       (state->encoding!=InterventionDeviceEncoding::pcm_s16&&
+        state->encoding!=InterventionDeviceEncoding::ieee_f32))
+        return failure<OutputCandidate>(core::ErrorCode::InvalidState,"AH_QUALIFICATION_ENDPOINT_UNAVAILABLE");
+    const auto rate=static_cast<int>(format.sample_rate().value());
+    const auto channels=static_cast<int>(format.channel_count());
+    const auto encoding=state->encoding==InterventionDeviceEncoding::ieee_f32?
+        DeviceSampleFormat::IEEE_F32:DeviceSampleFormat::PCM_S16;
+    try{
+        auto output=std::make_unique<StoppedQualificationOutput>(state);
+        ++state->candidates;
+        return core::Result<OutputCandidate>::success(OutputCandidate{
+            std::move(output),encoding,std::nullopt,InterventionDeviceBinding{
+                0,"qualification-only/stopped",rate,rate,channels,state->encoding,gain,true}});
+    }catch(const std::bad_alloc&){
+        return failure<OutputCandidate>(core::ErrorCode::IoFailure,"AH_QUALIFICATION_ALLOCATION_FAILED");
+    }
+}
 
 [[nodiscard]] QAudioFormat make_format(
     const audio::AudioFormat& source,
