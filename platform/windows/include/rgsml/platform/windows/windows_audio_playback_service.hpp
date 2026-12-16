@@ -301,6 +301,8 @@ public:
 private:
     friend class internal::StoppedPairQualificationAccess;
     friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;
+    [[nodiscard]] core::Status revoke_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token);
     [[nodiscard]] core::Status verify_active_qualification_owner(
         const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token);
     [[nodiscard]] core::Result<std::uint64_t> prepare_active_qualification(

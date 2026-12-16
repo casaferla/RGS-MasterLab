@@ -1171,6 +1171,15 @@ public:
         return status_failure(core::ErrorCode::InvalidArgument,"AH_PAIR_UNKNOWN_COMMAND");
     }
 
+    [[nodiscard]] core::Status revoke_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+    {
+        const auto exact=verify_active_qualification_owner(permit,token);
+        if(!exact)return exact;
+        activeQualificationRevoked_=true;
+        return engine_.stop();
+    }
+
     // Upstream accepted-stage liveness, not endpoint/command authority.
     // The exact laboratory owner may remain retained after revocation.
     [[nodiscard]] core::Status verify_active_qualification_owner(
@@ -1869,6 +1878,13 @@ public:
         return std::move(*result);
     }
 
+    [[nodiscard]] core::Status revoke_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.revoke_active_qualification(permit,token);
+        });
+    }
     [[nodiscard]] core::Status verify_active_qualification_owner(
         const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
     {
@@ -2630,6 +2646,12 @@ core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_active_qualific
     return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
         std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,
         loop.has_value(),expected.parked,expected,permit);
+}
+
+core::Status WindowsAudioPlaybackService::revoke_active_qualification(
+    const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+{
+    return impl_->revoke_active_qualification(permit,token);
 }
 
 core::Status WindowsAudioPlaybackService::verify_active_qualification_owner(
