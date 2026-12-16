@@ -8,6 +8,10 @@ Button {
     property bool selected: false
     // Opt-in illuminated, compact file-command face; not a selection/status light.
     property bool illuminatedImport: false
+    // Action emphasis is distinct from the illuminated file-import face.
+    // It remains inside the allocated button geometry, including in clipped
+    // review popovers and at the minimum Product window size.
+    property bool illuminatedAction: false
     property color importBright: Qt.lighter(accentColor, 1.35)
     property color importDark: Qt.darker(accentColor, 3.8)
     function verifyImportFace() {
