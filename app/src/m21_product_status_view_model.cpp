@@ -191,6 +191,21 @@ QVariantMap M21ProductStatusViewModel::analysis_readouts() const
             if(!valid)bandEnergy.clear();
         }
     }
+    QVariantMap differences;
+    if(evidence.columns[1]){
+        for(const std::size_t role:{0U,2U}){
+            QVariantList points;
+            if(evidence.columns[role]){
+                for(const auto& p:m21_private::development_band_difference(
+                    *evidence.columns[role],*evidence.columns[1])){
+                    QVariantMap point{{QStringLiteral("hz"),p.hz},{QStringLiteral("db"),p.db}};
+                    points.append(point);
+                }
+            }
+            differences.insert(QString::fromLatin1(roleKeys[role]),points);
+        }
+    }
+    released.insert(QStringLiteral("m20BandDeltaByRole"),differences);
     released.insert(QStringLiteral("m19"),level);
     released.insert(QStringLiteral("m20"),stereo);
     released.insert(QStringLiteral("m20StaticPsd"),spectrum);
