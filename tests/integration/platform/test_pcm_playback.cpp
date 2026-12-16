@@ -142,11 +142,16 @@ void PcmPlaybackTest::interventionWorkerRejectsUnownedCommandsWithoutDevice()
         InterventionTransportAction::SET_LOOP,InterventionTransportAction::SET_POLICY,
         InterventionTransportAction::SET_AUTOMATIC,InterventionTransportAction::TOGGLE_ARM,
         InterventionTransportAction::RETIRE}){
+        QVERIFY(internal::intervention_installation_command_allowed(false,action));
+        QCOMPARE(internal::intervention_installation_command_allowed(true,action),
+            action==InterventionTransportAction::RETIRE);
         InterventionTransportRequest request;
         request.action=action;
         QVERIFY(!service.control_intervention_if_owned(0,request));
         QVERIFY(!service.control_intervention_if_owned(1,request));
     }
+    QVERIFY(!internal::intervention_installation_command_allowed(true,
+        static_cast<InterventionTransportAction>(255)));
     QVERIFY(!service.intervention_snapshot_if_owned(0));
     QVERIFY(!service.intervention_snapshot_if_owned(1));
     // Identity equality is exact for every independently protected field.

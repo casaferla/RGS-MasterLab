@@ -39,6 +39,14 @@ enum class DeviceSampleFormat {
         (!hasLoop||protectedLoop||gain==1.0);
 }
 
+// This worker policy is independent of endpoint availability and token
+// identity. A stopped-only installation has no promotion command.
+[[nodiscard]] inline constexpr bool intervention_installation_command_allowed(
+    bool stoppedOnly,InterventionTransportAction action) noexcept
+{
+    return !stoppedOnly||action==InterventionTransportAction::RETIRE;
+}
+
 struct DeviceFormat final {
     int sampleRateHz;
     std::size_t channelCount;

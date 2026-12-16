@@ -865,6 +865,9 @@ public:
     {
         if(!expected||expected!=interventionOwner_)
             return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
+        // Stopped-only admission cannot be promoted by a raw token.
+        if(!internal::intervention_installation_command_allowed(interventionStoppedOnly_,request.action))
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_ONLY_NO_COMMAND_AUTHORITY");
         // Even a faulted pair can be retired by its exact owner.
         if(request.action==InterventionTransportAction::RETIRE){
             // Preserve only a healthy, actually compared finite binding.
@@ -888,10 +891,6 @@ public:
             }
             return cleared;
         }
-        // Stopped-only admission cannot be promoted by a raw token.
-        // Retirement above is always available to the exact owner.
-        if(interventionStoppedOnly_)
-            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_ONLY_NO_COMMAND_AUTHORITY");
         if(!check_intervention_device()){
             if(request.action==InterventionTransportAction::STOP)return engine_.stop();
             return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_DEVICE_BINDING_REVOKED");
