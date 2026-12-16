@@ -39,13 +39,16 @@ private:
     // Recheck after the synchronous changed() notification at transaction
     // entry. Exclusion is already held, but the root may have disappeared
     // or its presentation admission may have changed.
-    [[nodiscard]] bool root_ready()const{
+    [[nodiscard]] bool root_admissible()const{
         return root_&&root_->thread()==thread()&&
             root_->property("masteringWorkspace").isValid()&&
             root_->property("monitorExclusive").isValid()&&root_->property("pairedAuditionActive").isValid()&&
             !root_->property("masteringWorkspace").toBool()&&
             !root_->property("monitorExclusive").toBool()&&
-            !root_->property("pairedAuditionActive").toBool()&&Host::current(*root_)==nullptr;
+            !root_->property("pairedAuditionActive").toBool();
+    }
+    [[nodiscard]] bool root_ready()const{
+        return root_admissible()&&Host::current(*root_)==nullptr;
     }
 public:
     // Transfer exact shared lifetimes for an already admitted STOPPED
@@ -103,8 +106,9 @@ public:
         const auto current=[self,exactRoot,exact]{
             const auto lease=exact.lock();
             return self&&exactRoot&&lease&&self->owner()&&
-                self->root_==exactRoot&&self->retentionIdentity_==lease&&
-                (self->presented_?Host::current(*exactRoot)==self->binding_.get():self->root_ready());
+                self->root_==exactRoot&&self->retentionIdentity_==lease&&self->root_admissible()&&
+                (self->presented_?Host::current(*exactRoot)==self->binding_.get()&&
+                    exactRoot->property("privateAutoHealReviewAttached").toBool():self->root_ready());
         };
         auto admitted=[current,policy=std::move(admission)](const auto& receipt){
             return current()&&policy(receipt)&&current();
