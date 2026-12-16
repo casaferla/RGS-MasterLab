@@ -1,4 +1,5 @@
 #include "m21_product_status_view_model.hpp"
+#include "internal/m21_development_analysis_projection.hpp"
 #include <QThread>
 #include <QVariantList>
 #include <array>
@@ -117,9 +118,10 @@ QVariantMap M21ProductStatusViewModel::analysis_readouts() const
 
     // Static genuine mean PSD from the authenticated M20 snapshot;
     // preserve physical Hz/power, never guess a normalized band shape.
-    QVariantList spectrum;
-    if(m20Role<evidence.columns.size() &&evidence.columns[m20Role]) {
-        const auto& s=*evidence.columns[m20Role];
+    const auto spectrumFor=[&](std::size_t role){
+        QVariantList spectrum;
+        if(role<evidence.columns.size() &&evidence.columns[role]) {
+        const auto& s=*evidence.columns[role];
         if(s.lifecycle==m21_private::Lifecycle::current &&
            s.generation_token!=0 &&!s.resource_identity.empty() &&
            s.scope_frames>0 &&s.sample_rate_hz>0 &&
@@ -146,7 +148,15 @@ QVariantMap M21ProductStatusViewModel::analysis_readouts() const
             }
             if(!valid)spectrum.clear();
         }
-    }
+        }
+        return spectrum;
+    };
+    QVariantMap spectra;
+    const std::array<const char*,3> roleKeys{{"PREPARED","REFERENCE","PROCESSED"}};
+    for(std::size_t role=0;role<roleKeys.size();++role)
+        spectra.insert(QString::fromLatin1(roleKeys[role]),spectrumFor(role));
+    const auto spectrum=spectra.value(QString::fromLatin1(roleKeys[m20Role])).toList();
+    released.insert(QStringLiteral("m20PsdByRole"),spectra);
     // Reuse only genuinely measured M20 primary 1/12-octave band
     // energies on the same current Product/source owner. No additional
     // FFT, scope calculation, band-eligibility inference or tonal delta.
