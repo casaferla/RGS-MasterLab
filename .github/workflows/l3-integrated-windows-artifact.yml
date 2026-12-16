@@ -869,7 +869,7 @@ jobs:
                   }
                 }
                 if ($rate -eq 48000 -and $channels -eq 2) {
-                  foreach ($kind in @('RECEIPT','ENTRY','POLICY','DENIED')) {
+                  foreach ($kind in @('RECEIPT','ENTRY','POLICY','DENIED','SNAPSHOT','MALFORMED','MISSING','CANCEL','ROOT_LOSS','ENDPOINT')) {
                     $portNativeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PORT_${kind}_PASS family=\d+ loop=$loop kind=(OBSERVED|UNAVAILABLE)\s*$")
                     $portLabRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PORT_${kind}_PASS family=\d+ loop=$loop kind=LAB_REFUSED\s*$")
                     if ($portNativeRows.Count -ne 15 -or $portLabRows.Count -ne 15) { throw "AH_WINDOWS_NATIVE_PORT_${kind}_COUNT=$loop/$($portNativeRows.Count)/$($portLabRows.Count)" }
