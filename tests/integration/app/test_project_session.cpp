@@ -14890,7 +14890,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 const auto lastView=windowsStopped.presentation();
                 if(!lastView||!gui.refresh()||
                    (qml&&!qml->matches(gui))||
-                   !(qml?qml->send(QStringLiteral("stop")):gui.submit(Gui::Stop,gui.revision(),0,false,true))||
+                   !(fullMain?fullMain->send(QStringLiteral("stop")):
+                     qml?qml->send(QStringLiteral("stop")):gui.submit(Gui::Stop,gui.revision(),0,false,true))||
                    gui.state_text()!=QStringLiteral("Stopped")||
                    session.transport.playback_snapshot()||fanout.can_install_full_product_guards()||
                    resources.outstanding()!=charges||!input->structurally_live())
@@ -14905,7 +14906,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return fail("Windows actual QML idle observer churn");
                 }
                 if((qml&&!qml->matches(gui))||
-                   !(qml?qml->close():gui.closeKey(bindingKey,true))||
+                   !(fullMain?fullMain->closeReview():qml?qml->close():gui.closeKey(bindingKey,true))||
                    (qml&&!qml->matches(gui))||gui.attached()||gui.available()||gui.binding_id()||gui.revision()||
                    gui.observation_active()||gui.start_observation()||
                    !gui.binding_key().isEmpty()||!gui.revision_key().isEmpty()||gui.closeKey(bindingKey,true)||
@@ -14916,6 +14917,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    windowsStopped.command_presented(*lastView,Presented{Intent::stop},true)||
                    !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
                     return fail("Windows active ProjectSession exact retirement and presentation expiry");
+                if(fullMain){
+                    if(!fullMain->release(gui))return fail("Windows actual Main native release");
+                    qInfo("AH_WINDOWS_FULL_MAIN_PASS rate=%d channels=%d loop=%d",
+                        nativeRate,nativeChannels,mode==WindowsProbe::Mode::protected_loop?1:0);
+                }
                 if(qml&&!qml->release(gui))return fail("Windows actual QML host exact release");
                 if(observe){
                     const auto closedChanges=guiChanges.count();
