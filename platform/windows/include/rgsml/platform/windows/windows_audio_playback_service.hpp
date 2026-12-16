@@ -171,6 +171,12 @@ public:
         return ownerPrerequisites_.live()&&ownerPrerequisites_.independent_external(protection_)&&
             ownerPrerequisites_.independent_external(audition_);
     }
+    [[nodiscard]] bool matches_external(const std::weak_ptr<const void>& protection,
+        const std::weak_ptr<const void>& audition)const noexcept{
+        return live()&&independent(protection,audition)&&
+            NativePairPrerequisites::same_owner(protection_,protection)&&
+            NativePairPrerequisites::same_owner(audition_,audition);
+    }
     void revoke()noexcept{revoked_.store(true,std::memory_order_release);}
 private:
     friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;

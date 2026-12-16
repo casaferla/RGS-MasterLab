@@ -142,6 +142,12 @@ private:
                     mode_==Mode::protected_loop?
                         std::optional<core::FrameRange>{input_->binding().receipt.geometry.local}:std::nullopt));
                 if(!nativePermit_->live())return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REVOKED");
+                nativeObservation_=Probe::NativeEndpointReceipt{receipt,*planned.value(),input_,chainLifetime_};
+                nativeAdmission_=std::move(nativeAdmission);
+                // Recheck identity, never replace a revoked grant with a
+                // newly issued one for the same installation.
+                if(!native_policy_current()||!parked_current(cancel))
+                    return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_CHANGED");
             }
             const auto exact=Probe::probe(*route_,*views,input_,mode_);
             if(!exact||*exact.value()!=*final.value()||!structural_current()||cancelled(cancel)||
@@ -281,6 +287,8 @@ private:
     CommandAdmission commandAdmission_;
     std::shared_ptr<QualificationPermit> qualificationPermit_;
     std::shared_ptr<NativePermit> nativePermit_;
+    std::optional<Probe::NativeEndpointReceipt> nativeObservation_;
+    NativeAdmission nativeAdmission_;
     Mode mode_{Mode::finite};
     std::uint64_t token_{0};
     bool checking_{false},revoked_{false};
@@ -351,6 +359,14 @@ private:
         if(!d||!endpoint_||!endpoint_->matches(*d)||(device_&&d!=device_))return {};
         return *result.value();
     }
+    [[nodiscard]] bool native_policy_current()const{
+        if(!nativePermit_||!nativeObservation_||!nativeAdmission_||
+           !structural_current()||!nativePermit_->live()||
+           !nativeObservation_->current_for(*chain_,input_))return false;
+        const auto grants=nativeAdmission_(*nativeObservation_);
+        return grants&&nativePermit_->matches_external(grants->physical_protection,grants->audition_permission)&&
+            structural_current();
+    }
     [[nodiscard]] std::optional<Snapshot> revalidate(const std::atomic<bool>* cancel)const{
         // Endpoint loss revokes the downstream transport, not the
         // previously accepted upstream stage. Check it before invoking
@@ -360,6 +376,7 @@ private:
            !protection_(input_->binding(),*device_)||!readback()||!installed_current(cancel))return {};
         if(qualificationPermit_&&(!activeAuthority_||!activeAuthority_(input_->binding(),*device_)||
             !readback()||!installed_current(cancel)))return {};
+        if(nativePermit_&&(!native_policy_current()||!readback()||!installed_current(cancel)))return {};
         return readback();
     }
     [[nodiscard]] core::Status retire_locked(){
@@ -383,7 +400,8 @@ private:
             }
             token_=0;device_.reset();endpoint_.reset();held_.reset();exclusion_.reset();input_.reset();tap_.reset();
             route_.reset();protection_={};activeAuthority_={};commandAdmission_={};
-            qualificationPermit_.reset();nativePermit_.reset();mode_=Mode::finite;
+            qualificationPermit_.reset();nativePermit_.reset();nativeObservation_.reset();nativeAdmission_={};
+            mode_=Mode::finite;
             return core::Status::success();
         }catch(...){return fail("AH_WINDOWS_STOPPED_RETIRE_EXCEPTION");}
     }
