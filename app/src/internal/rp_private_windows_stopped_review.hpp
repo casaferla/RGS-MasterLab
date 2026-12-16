@@ -38,11 +38,37 @@ public:
     ~RpPrivateWindowsStoppedReview(){
         // If exact retirement cannot be attempted on this thread, the
         // native worker still sees sticky revocation on its next watchdog.
+        guiOwnerLifetime_.reset();
         if(nativePermit_)nativePermit_->revoke();
         if(owner()&&active())(void)retire();
     }
     [[nodiscard]] bool active()const noexcept{return token_!=0;}
     [[nodiscard]] bool revoked()const noexcept{return revoked_;}
+    // Owner-thread only, weak observer lifetime (never playback authority).
+    [[nodiscard]] std::weak_ptr<const void> gui_owner_lifetime()const noexcept{
+        return owner()?std::weak_ptr<const void>{guiOwnerLifetime_}:std::weak_ptr<const void>{};
+    }
+    [[nodiscard]] bool gui_binding_current(const std::shared_ptr<const void>& lease)const noexcept{
+        return owner()&&lease&&!guiBindingLease_.expired()&&
+            !guiBindingLease_.owner_before(lease)&&!lease.owner_before(guiBindingLease_);
+    }
+    // A view attachment cannot start/install a pair or issue authority.
+    // Require a fresh stopped origin, one exact private GUI observer.
+    [[nodiscard]] std::optional<RpPrivateReviewPresentation> claim_gui_binding(
+        const std::shared_ptr<const void>& lease,bool explicitChoice){
+        if(!owner()||checking_||!explicitChoice||!lease||!guiBindingLease_.expired())return {};
+        const auto shown=presentation();
+        if(!shown||shown->state!=core::PlaybackState::STOPPED||
+           shown->source_position!=shown->crop.begin()||shown->consumed_arm||
+           shown->with_consumed||shown->without_consumed)return {};
+        if(!guiBindingLease_.expired())return {};
+        guiBindingLease_=lease;
+        return shown;
+    }
+    [[nodiscard]] core::Status retire_gui_binding(const std::shared_ptr<const void>& lease){
+        if(!gui_binding_current(lease))return fail("AH_WINDOWS_GUI_BINDING_STALE");
+        return retire();
+    }
     [[nodiscard]] core::Status begin(const Chain::DownstreamTap& tap,
         std::shared_ptr<const Input> input,Mode mode,bool explicitChoice,
         Admission admission,Protection protection,const std::atomic<bool>* cancel=nullptr,
@@ -329,6 +355,8 @@ private:
     std::shared_ptr<QualificationPermit> qualificationPermit_;
     std::shared_ptr<NativePermit> nativePermit_;
     std::shared_ptr<const void> presentationEpoch_;
+    std::shared_ptr<const void> guiOwnerLifetime_=std::make_shared<const int>(0);
+    std::weak_ptr<const void> guiBindingLease_;
     std::optional<Probe::NativeEndpointReceipt> nativeObservation_;
     NativeAdmission nativeAdmission_;
     Mode mode_{Mode::finite};
@@ -448,6 +476,7 @@ private:
                 Probe::unbind_stopped_readback(*route_,token_);
                 if(!chainLifetime_.expired()&&input_)chain_->retire_review_transport_if_current(input_);
             }
+            guiBindingLease_.reset();
             token_=0;device_.reset();endpoint_.reset();held_.reset();exclusion_.reset();input_.reset();tap_.reset();
             route_.reset();protection_={};activeAuthority_={};commandAdmission_={};
             qualificationPermit_.reset();nativePermit_.reset();nativeObservation_.reset();nativeAdmission_={};
