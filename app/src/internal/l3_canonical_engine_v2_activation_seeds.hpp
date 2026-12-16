@@ -158,6 +158,8 @@ namespace rgsml::app::l3_automatch::canonical {
     const auto& base=request.baseline;
     const auto allowed=direct_endpoint_permissions(request.permissions,request.corrective);
     std::array<std::optional<AnchoredOrdinarySeed>,7> family;
+    const auto protectedIds=seed_protected_ids(base,request.project_ids);
+    if(!protectedIds)return {};
     const auto nodes=base.chain.instances();
     for(const auto& item:ordinary.entries){
         if(stopped())return {};
@@ -176,7 +178,8 @@ namespace rgsml::app::l3_automatch::canonical {
                 const auto& node=nodes[i];
                 if(!node.user_bypass()||!node.enabled()||node.controller_suspended()||node.domain_suspended()||
                    slot_for_type(node.module_type_id())!=slot)continue;
-                const auto payload=v2_default_activation_payload(*slot,base.bindings[i].parameters,addition.parameters);
+                const auto payload=v2_default_activation_payload(*slot,base.bindings[i].parameters,
+                    addition.parameters,allowed.allow_existing_band_addition,*protectedIds);
                 if(!payload||*payload==base.bindings[i].parameters)continue;
                 const SlotEdit edit{*slot,node.instance_id(),*payload,false};
                 const auto draft=draft_by_instance(base,std::span<const SlotEdit>{&edit,1});
