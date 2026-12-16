@@ -94,9 +94,39 @@ public:
         Busy hold{*this};
         if(!root_ready()||!native_receipt_ready(chain,input,mode,observed,cancel))return false;
         retain(std::make_shared<Review>(chain),std::make_shared<Binding>());
+        const QPointer<RpPrivateReviewProductPort> self(this);
+        const QPointer<QObject> exactRoot(root_);
+        // The native review can outlive a refused presentation. Every
+        // policy bridge is tied to this port, root and exact retention,
+        // never a captured raw QObject or a subsequent installation.
+        const std::weak_ptr<const int> exact=retentionIdentity_;
+        const auto current=[self,exactRoot,exact]{
+            const auto lease=exact.lock();
+            return self&&exactRoot&&lease&&self->owner()&&
+                self->root_==exactRoot&&self->retentionIdentity_==lease&&
+                (self->presented_?Host::current(*exactRoot)==self->binding_.get():self->root_ready());
+        };
+        auto admitted=[current,policy=std::move(admission)](const auto& receipt){
+            return current()&&policy(receipt)&&current();
+        };
+        auto protectedDevice=[current,policy=std::move(protection)](const auto& b,const auto& d){
+            return current()&&policy(b,d)&&current();
+        };
+        auto endpointAdmitted=[current,policy=std::move(endpoint)](const auto& b,const auto& e){
+            return current()&&policy(b,e)&&current();
+        };
+        auto externalGrants=[current,policy=std::move(grants)](const auto& receipt)
+            ->std::optional<Review::NativeGrants>{
+            if(!current())return {};
+            auto result=policy(receipt);
+            return current()?result:std::nullopt;
+        };
+        auto commandAdmitted=[current,policy=std::move(commands)](const auto& b,const auto& d,const auto& c){
+            return current()&&policy(b,d,c)&&current();
+        };
         if(!review_->begin_native_active_review(tap,std::move(input),mode,true,observed,
-            std::move(admission),std::move(protection),std::move(endpoint),std::move(grants),
-            std::move(commands),cancel)){
+            std::move(admitted),std::move(protectedDevice),std::move(endpointAdmitted),
+            std::move(externalGrants),std::move(commandAdmitted),cancel)){
             if(!review_->active())(void)clear_retired();
             return false;
         }
