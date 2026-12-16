@@ -121,7 +121,8 @@ public:
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
-        bool automatic=true,double commonGain=1.0,bool protectLoopDevice=false);
+        bool automatic=true,double commonGain=1.0,bool protectLoopDevice=false,
+        std::optional<InterventionParkedReadback> expectedStoppedOnly=std::nullopt);
     [[nodiscard]] core::Status control_intervention_if_owned(
         std::uint64_t expected,InterventionTransportRequest request);
     [[nodiscard]] core::Result<InterventionTransportSnapshot>

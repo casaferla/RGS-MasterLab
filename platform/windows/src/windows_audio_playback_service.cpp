@@ -821,11 +821,16 @@ public:
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
-        bool automatic,double commonGain,bool protectLoopDevice)
+        bool automatic,double commonGain,bool protectLoopDevice,
+        std::optional<InterventionParkedReadback> expectedStoppedOnly)
     {
         const auto gate=preflight_intervention_pair(withIntervention,withoutIntervention,
             withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice);
         if(!gate)return core::Result<std::uint64_t>::failure(*gate.error());
+        // Compare and install in one serialized worker operation. A prior
+        // dry receipt is observation, never sufficient installation authority.
+        if(expectedStoppedOnly&&*expectedStoppedOnly!=*gate.value())
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_PAIR_PARKED_READBACK_CHANGED");
         auto output=make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
             loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain});
         if(!output)return core::Result<std::uint64_t>::failure(*output.error());
@@ -1451,17 +1456,18 @@ public:
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
-        bool automatic,double commonGain,bool protectLoopDevice)
+        bool automatic,double commonGain,bool protectLoopDevice,
+        std::optional<InterventionParkedReadback> expectedStoppedOnly)
     {
         if(!ready_||!worker_)
             return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
         if(QThread::currentThread()==worker_->thread())
             return worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice);
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly);
         std::optional<core::Result<std::uint64_t>> result;
         const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
             result.emplace(worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice));
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly));
         },Qt::BlockingQueuedConnection);
         if(!invoked||!result)return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_INSTALL_INVOKE_FAILED");
         return std::move(*result);
@@ -2157,10 +2163,11 @@ core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_intervention_pa
     audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
     std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
     std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
-        bool automatic,double commonGain,bool protectLoopDevice)
+        bool automatic,double commonGain,bool protectLoopDevice,
+        std::optional<InterventionParkedReadback> expectedStoppedOnly)
 {
     return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
-        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice);
+        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly);
 }
 
 core::Result<InterventionParkedReadback>
