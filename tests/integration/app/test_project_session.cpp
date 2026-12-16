@@ -14931,6 +14931,25 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     qInfo("AH_WINDOWS_NATIVE_PORT_CANCEL_PASS family=%d loop=%d kind=%s",
                         static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
 
+                    RpPrivateReviewProductPort lostPort;
+                    auto lostHost=std::make_unique<QObject>();
+                    lostHost->setProperty("masteringWorkspace",false);
+                    lostHost->setProperty("monitorExclusive",false);
+                    lostHost->setProperty("pairedAuditionActive",false);
+                    if(!lostPort.set_root(*lostHost)||!lostPort.ready())
+                        return fail("Windows native Product port loss setup");
+                    const auto loseRoot=QObject::connect(&lostPort,&RpPrivateReviewProductPort::changed,&lostPort,[&]{
+                        if(lostPort.retained())lostHost.reset();
+                    });
+                    if(lostPort.open_native(serial,tap,input,nativeMode,true,observed,
+                        parkPolicy,protectPolicy,endpointPolicy,grantPolicy,commandPolicy))
+                        return fail("Windows native Product port lost host opened");
+                    QObject::disconnect(loseRoot);
+                    if(lostHost||lostPort.retained()||lostPort.ready()||!lostPort.recovery_key().isEmpty()||!quiet())
+                        return fail("Windows native Product port lost host crossed entry boundary");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_ROOT_LOSS_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+
                     const auto afterPort=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
                     if(!afterPort||afterPort.value()->worker!=originalReceipt.worker||
                        !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
