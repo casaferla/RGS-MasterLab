@@ -14219,9 +14219,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 auto staleObservation=observed;++staleObservation.parked.binding.source.request_revision;
                 auto wrongInput=observed;wrongInput.input_identity=obsolete;
                 auto wrongOwner=observed;wrongOwner.owner_identity=grant;
+                const std::shared_ptr<const Input> sameAddressForeignOwner(grant,input.get());
+                auto wrongControlBlock=observed;wrongControlBlock.input_identity=sameAddressForeignOwner;
                 auto missingIdentity=observed;missingIdentity.input_identity.reset();
                 if(tryNative(wrongInput,true,denyNativeGrant,nativeCommandPolicy)||
                    tryNative(wrongOwner,true,denyNativeGrant,nativeCommandPolicy)||
+                   tryNative(wrongControlBlock,true,denyNativeGrant,nativeCommandPolicy)||
                    tryNative(missingIdentity,true,denyNativeGrant,nativeCommandPolicy)||
                    nativeParkCalls||nativeEndpointCalls||nativeGrantCalls)
                     return fail("Windows native receipt foreign or missing identity reached callback");

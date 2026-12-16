@@ -30,7 +30,9 @@ public:
         [[nodiscard]] bool current_for(const Chain& chain,const std::shared_ptr<const Input>& input)const noexcept{
             const auto owner=chain.review_transport_owner_lifetime();
             const auto exact=input_identity.lock();
-            return exact&&input&&exact==input&&!owner_identity.expired()&&!owner.expired()&&
+            return exact&&input&&exact==input&&input->structurally_live()&&
+                !input_identity.owner_before(input)&&!input.owner_before(input_identity)&&
+                !owner_identity.expired()&&!owner.expired()&&
                 !owner_identity.owner_before(owner)&&!owner.owner_before(owner_identity);
         }
     };
