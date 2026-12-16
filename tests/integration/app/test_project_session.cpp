@@ -584,6 +584,56 @@ void ProjectSessionTest::amQaDefaultDeqFullBankReuse()
         dsp::ModuleParameterPayload{*initial.value()},dsp::ModuleParameterPayload{*hypothesis.value()},true);
     QVERIFY(wrapped&&std::get<dsp::DynamicEqParameters>(*wrapped)==*payload);
     qInfo("AM_QA_DEQ_FULL_BANK_PAYLOAD_PASS");
+
+    const auto instance=[&](const char* value){
+        return *dsp::ModuleInstanceId::from_uuid(uuid(value)).value();
+    };
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    auto withDynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*registry.value()));QVERIFY(withDynamic);
+    auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDynamic.value()));QVERIFY(withTransient);
+    const auto deqId=instance("64000000-0000-4000-8000-000000000014");
+    const auto tsId=instance("64000000-0000-4000-8000-000000000015");
+    const auto ts=dsp::TransientShaperParameters::create_default();QVERIFY(ts);
+    auto ordinary=app::MasteringChainState::create_product_default(*withTransient.value(),
+        uuid("64000000-0000-4000-8000-000000000010"),
+        instance("64000000-0000-4000-8000-000000000011"),
+        instance("64000000-0000-4000-8000-000000000012"),
+        instance("64000000-0000-4000-8000-000000000013"),
+        instance("64000000-0000-4000-8000-000000000016"));QVERIFY(ordinary);
+    auto state=app::MasteringChainState::with_manual_match_dsps(std::move(*ordinary.value()),
+        deqId,*initial.value(),tsId,*ts.value());QVERIFY(state);
+    const auto bindings=state.value()->execution_bindings();
+    const auto baseline=can::capture(state.value()->registry_snapshot(),state.value()->chain(),bindings);
+    QVERIFY(baseline);
+    const can::SlotEdit edit{can::Slot::dynamic_eq,deqId,dsp::ModuleParameterPayload{*payload},false};
+    const auto retained=can::draft_by_instance(*baseline,std::span<const can::SlotEdit>{&edit,1});
+    QVERIFY(retained);
+    can::SeedPermissions permission;
+    permission.allow_payload_change[2]=true;permission.allow_activation[2]=true;
+    permission.allow_ordinary_additions=true;permission.allow_existing_activation=true;
+    permission.allow_existing_band_addition=true;
+    const std::array<bool,4> dynamics{false,true,false,false};
+    QVERIFY(can::direct_endpoint_candidate_permitted(*baseline,*retained,permission,dynamics));
+    QCOMPARE(retained->chain.instances().size(),baseline->chain.instances().size());
+    const auto index=*baseline->inventory.positions[2];
+    QCOMPARE(index,std::size_t{2});
+    QVERIFY(retained->chain.instances()[index].instance_id()==deqId);
+    QVERIFY(retained->chain.instances()[index].active());
+    for(std::size_t k=0;k<bindings.size();++k)if(k!=index){
+        QVERIFY(retained->bindings[k]==bindings[k]);
+        QVERIFY(retained->chain.instances()[k]==baseline->chain.instances()[k]);
+    }
+    const auto anchor=can::seed_strength_coordinates(*baseline,*retained,48000,permission);
+    QVERIFY(anchor);
+    QVERIFY(std::any_of(anchor->bindings.begin(),anchor->bindings.end(),[&](const auto& c){
+        return c.request.band==nextId;
+    }));
+    auto refused=permission;refused.allow_existing_band_addition=false;
+    QVERIFY(!can::direct_endpoint_candidate_permitted(*baseline,*retained,refused,dynamics));
+    refused=permission;refused.allow_existing_activation=false;
+    QVERIFY(!can::direct_endpoint_candidate_permitted(*baseline,*retained,refused,dynamics));
+    QVERIFY(!can::direct_endpoint_candidate_permitted(*baseline,*retained,permission,{false,false,true,false}));
+    qInfo("AM_QA_DEQ_FULL_BANK_GRAPH_PASS");
 }
 
 void ProjectSessionTest::realNumericEditorBuffersLiteralTextUntilCommit()
