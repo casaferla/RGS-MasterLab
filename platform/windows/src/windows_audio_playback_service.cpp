@@ -571,6 +571,38 @@ struct OutputCandidate final {
     return after;
 }
 
+// Re-observe the approved endpoint before constructing a STOPPED output.
+// The candidate's own lock preserves the exact identity until any later
+// start, which the stopped-only worker still refuses.
+[[nodiscard]] core::Result<OutputCandidate> make_stopped_endpoint_candidate(
+    const audio::AudioFormat& format,const InterventionStoppedEndpointPlan& expected)
+{
+    using R=core::Result<OutputCandidate>;
+    const auto observed=observe_stopped_endpoint(format,expected.parked,expected.common_gain);
+    if(!observed||*observed.value()!=expected||expected.qualification_only)
+        return failure<OutputCandidate>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_PLAN_CHANGED");
+    const auto device=QMediaDevices::defaultAudioOutput();
+    const auto encoding=expected.encoding==InterventionDeviceEncoding::ieee_f32?
+        DeviceSampleFormat::IEEE_F32:DeviceSampleFormat::PCM_S16;
+    const auto qtFormat=make_format(format,expected.native_rate_hz,
+        encoding==DeviceSampleFormat::IEEE_F32?QAudioFormat::Float:QAudioFormat::Int16);
+    if(device.isNull()||device.mode()!=QAudioDevice::Output||device.id().isEmpty()||
+       opaque_device_id(device.id())!=expected.opaque_endpoint_id||
+       device.preferredFormat().sampleRate()!=expected.preferred_rate_hz||
+       !device.isFormatSupported(qtFormat))
+        return failure<OutputCandidate>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_PLAN_CHANGED");
+    try{
+        return R::success(OutputCandidate{
+            std::make_unique<QtPlaybackOutput>(device,qtFormat,
+                MonitoringEndpointLock{device.id(),expected.preferred_rate_hz}),
+            encoding,std::nullopt,InterventionDeviceBinding{0,expected.opaque_endpoint_id,
+                expected.preferred_rate_hz,expected.native_rate_hz,expected.channels,
+                expected.encoding,expected.common_gain,false}});
+    }catch(const std::bad_alloc&){
+        return failure<OutputCandidate>(core::ErrorCode::IoFailure,"AH_STOPPED_OUTPUT_ALLOCATION_FAILED");
+    }
+}
+
 [[nodiscard]] core::Result<OutputCandidate> make_output_candidate(
     const audio::AudioFormat& sourceFormat,
     core::FrameCount sourceFrameCount,std::optional<double> finiteGain=std::nullopt,
