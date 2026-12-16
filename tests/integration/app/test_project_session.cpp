@@ -14104,8 +14104,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             if(!selector.park_stopped_restore_audition()||ordinaryRoute)
                 return fail("Windows dry ordinary route");
             const auto protectedLoop=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::protected_loop,true);
-            if(protectedLoop||protectedLoop.error()->message()!="AH_PAIR_PROTECTED_LOOP_REQUIRES_UNITY_GAIN")
-                return fail("Windows dry protected-loop gain constraint");
+            if(!protectedLoop||protectedLoop.value()->worker!=dry.value()->worker||
+               protectedLoop.value()->mode!=WindowsProbe::Mode::protected_loop||
+               protectedLoop.value()->binding.receipt!=evidence->receipt()||
+               protectedLoop.value()->binding.predecessor!=tap.digest()||
+               protectedLoop.value()->binding.candidate!=evidence->pin().candidate_digest()||
+               protectedLoop.value()->binding.ordinal!=tap.ordinal()||
+               protectedLoop.value()->binding.family!=evidence->pin().family())
+                return fail("Windows dry protected-loop exact receipt");
             const auto repeated=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
             if(!repeated||repeated.value()->worker!=dry.value()->worker)
                 return fail("Windows dry repeated worker readback");
@@ -14126,14 +14132,23 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 };
                 const auto rawFinite=probe(input,{},WorkerArm::without_intervention,false,.5,false);
                 const auto rawUnityLoop=probe(input,local,WorkerArm::without_intervention,true,1.,true);
-                if(!rawFinite||!rawUnityLoop||*rawFinite.value()!=*rawUnityLoop.value()||
+                const auto rawProjectedLoop=probe(input,local,WorkerArm::without_intervention,true,.5,true);
+                if(!rawFinite||!rawUnityLoop||!rawProjectedLoop||
+                   *rawFinite.value()!=*rawUnityLoop.value()||
+                   *rawFinite.value()!=*rawProjectedLoop.value()||
                    rawFinite.value()->last_installation!=0||
                    probe({}, {},WorkerArm::without_intervention,false,.5,false)||
                    probe(input,{},WorkerArm::without_intervention,true,.5,false)||
                    probe(input,{},WorkerArm::without_intervention,false,1.,true)||
                    probe(input,local,static_cast<WorkerArm>(99),true,1.,true)||
-                   probe(input,local,WorkerArm::without_intervention,true,.5,true))
+                   probe(input,local,WorkerArm::without_intervention,true,.5,false))
                     return fail("Windows dry raw worker contract");
+                for(const double invalid:{0.,-.5,1.01,std::numeric_limits<double>::infinity(),
+                        std::numeric_limits<double>::quiet_NaN()}){
+                    if(probe(input,{},WorkerArm::without_intervention,false,invalid,false)||
+                       probe(input,local,WorkerArm::without_intervention,true,invalid,true))
+                        return fail("Windows dry invalid common gain");
+                }
                 const auto rawAfter=isolatedWorker.snapshot();
                 if(!rawAfter||*rawAfter.value()!=rawFinite.value()->transport)
                     return fail("Windows dry raw worker changed");
