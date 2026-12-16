@@ -29,6 +29,7 @@ private slots:
     void autoHealAuditionPlanUsesAuthoritativeFrames();
     void autoHealAlternatingLoopClockUsesGeneratedAndConsumedFrames();
     void autoHealAuditionSelectorReflectsNativeArmOnly();
+    void autoHealPrivateReviewQmlUsesExactOwnerGestures();
     void autoHealTypeGroupsAndTotalFollowRetainedInstances();
     void autoHealBulkVetoRequiresCompleteCurrentNativeReceipt();
     void autoHealFamilyTrashSharedGeometryAndEligibility();
@@ -1589,6 +1590,159 @@ Window {
     QTRY_COMPARE(diagram->property("protagonistPhase").toDouble(),0.0);
     QCOMPARE(diagram->property("glowOpacity").toDouble(),0.0);
     QVERIFY(!request());
+    window->close();
+}
+
+void NumericFocusTest::autoHealPrivateReviewQmlUsesExactOwnerGestures()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 413; height: 340; visible: false
+    property bool injected: false
+    property int calls: 0
+    property int closes: 0
+    property string request: ""
+    property var captured: null
+    property var closing: null
+    property bool ready: true
+    property string revisionKey: "9007199254740993"
+    property string bindingKey: "9007199254740995"
+    property bool loop: false
+    property bool autoMode: false
+    property string selected: "A"
+    property string consumed: ""
+    property bool pending: false
+    property bool playAllowed: true
+    property real cursor: 120
+    property real sourceCount: 1000
+    QtObject {
+        id: fixture
+        property bool attached: true
+        property bool available: win.ready
+        property string revisionKey: win.ready ? win.revisionKey : ""
+        property string bindingKey: win.bindingKey
+        property string familyText: "Declip"
+        property string stateText: win.playAllowed ? "Stopped" : "Playing"
+        property bool qualificationOnly: true
+        property bool protectedLoop: win.loop
+        property bool automatic: win.autoMode
+        property bool policyPending: win.pending
+        property string selectedArm: win.selected
+        property string consumedArm: win.consumed
+        property real sourceFrames: win.sourceCount
+        property real cropBegin: 100
+        property real cropEnd: 400
+        property real cursorFrame: win.cursor
+        property real sampleRate: 48000
+        property bool canPlay: win.playAllowed
+        property bool canPause: !win.playAllowed
+        property bool canStop: true
+        property bool canSelectA: !win.pending && !win.autoMode
+            && (win.loop ? win.consumed==="B" : win.selected==="B")
+        property bool canSelectB: !win.pending && !win.autoMode
+            && (win.loop ? win.consumed==="A" : win.selected==="A")
+        property bool canChangeAutomatic: win.loop && !win.pending && win.consumed!==""
+        property bool canSeek: win.loop && !win.pending
+        function submitKey(intent,key,frame,automatic,explicitChoice) {
+            if (!explicitChoice || key!==revisionKey) return false
+            win.calls++
+            win.request=intent+"/"+key+"/"+frame+"/"+automatic
+            return true
+        }
+        function closeKey(key,explicitChoice) {
+            if (!explicitChoice || key!==bindingKey) return false
+            win.closes++
+            return false // owner retained; no optimistic detach
+        }
+    }
+    AutoHealEditor {
+        anchors.fill: parent
+        privateReviewModel: win.injected ? fixture : null
+    }
+    function savePlay() { captured=panel().capture("play"); return captured!==null }
+    function sendSaved() { return panel().dispatch(captured,0) }
+    function sendArm() { return panel().dispatch(panel().capture(panel().nextArm),0) }
+    function sendAuto() { return panel().dispatch(panel().capture("automatic"),0) }
+    function sendSeek() { return panel().dispatch(panel().capture("seek"),panel().seekFrame(.2)) }
+    function sendOutside() { return panel().dispatch(panel().capture("seek"),panel().seekFrame(.4)) }
+    function saveClose() { closing=panel().captureClose(); return closing!==null }
+    function sendClose() { return panel().dispatchClose(closing) }
+    function panel() { return privatePanel }
+    // Locate exact nested instance through the editor's test-visible alias.
+    property var privatePanel: null
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/autoheal-private-review.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* panel=window->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateReview"));
+    auto* details=window->findChild<QQuickItem*>(QStringLiteral("autoHealObservationDetails"));
+    auto* oldSelector=window->findChild<QQuickItem*>(QStringLiteral("autoHealNativeAuditionSelector"));
+    QVERIFY(panel&&details&&oldSelector);
+    QVERIFY(window->setProperty("privatePanel",QVariant::fromValue(static_cast<QObject*>(panel))));
+    window->show();
+    QTRY_VERIFY(details->width()>0&&details->height()>0);
+    QVERIFY(!panel->isVisible());
+    const QRectF rest(details->x(),details->y(),details->width(),details->height());
+    const auto invoke=[&](const char* command){
+        QVariant result;
+        return QMetaObject::invokeMethod(window,command,Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    QVERIFY(!invoke("savePlay"));
+    QVERIFY(window->setProperty("injected",true));
+    QTRY_VERIFY(panel->isVisible()&&panel->property("available").toBool());
+    QVERIFY(!oldSelector->isVisible());
+    QCOMPARE(QRectF(details->x(),details->y(),details->width(),details->height()),rest);
+    const auto* status=panel->findChild<QQuickItem*>(QStringLiteral("privateReviewStatus"));
+    auto* play=panel->findChild<QQuickItem*>(QStringLiteral("privateReviewPlay"));
+    auto* close=panel->findChild<QQuickItem*>(QStringLiteral("privateReviewClose"));
+    QVERIFY(status&&play&&close);
+    QVERIFY(status->property("text").toString().contains(QStringLiteral("LAB ONLY")));
+    QVERIFY(play->isEnabled()&&close->isEnabled());
+    QVERIFY(invoke("savePlay"));
+    QVERIFY(window->setProperty("revisionKey",QStringLiteral("9007199254740994")));
+    QVERIFY(!invoke("sendSaved"));
+    QCOMPARE(window->property("calls").toInt(),0);
+    QVERIFY(invoke("savePlay")&&invoke("sendSaved"));
+    QCOMPARE(window->property("request").toString(),QStringLiteral("play/9007199254740994/0/false"));
+    QVERIFY(play->isEnabled()); // no optimistic state transition
+    QVERIFY(invoke("sendArm"));
+    QCOMPARE(window->property("request").toString(),QStringLiteral("b/9007199254740994/0/false"));
+    QCOMPARE(panel->property("arm").toString(),QStringLiteral("A"));
+    QVERIFY(window->setProperty("loop",true));
+    QVERIFY(window->setProperty("playAllowed",false));
+    QVERIFY(window->setProperty("consumed",QStringLiteral("A")));
+    QVERIFY(invoke("sendAuto"));
+    QCOMPARE(window->property("request").toString(),QStringLiteral("automatic/9007199254740994/0/true"));
+    QVERIFY(invoke("sendSeek"));
+    QCOMPARE(window->property("request").toString(),QStringLiteral("seek/9007199254740994/200/false"));
+    QVERIFY(!invoke("sendOutside"));
+    QVERIFY(window->setProperty("pending",true));
+    QVERIFY(!invoke("sendArm")&&!invoke("sendAuto")&&!invoke("sendSeek"));
+    QVERIFY(window->setProperty("pending",false));
+    QVERIFY(window->setProperty("sourceCount",9007199254740992.0));
+    QVERIFY(!invoke("sendSeek"));
+    QVERIFY(invoke("saveClose"));
+    QVERIFY(window->setProperty("bindingKey",QStringLiteral("9007199254740996")));
+    QVERIFY(!invoke("sendClose"));
+    QCOMPARE(window->property("closes").toInt(),0);
+    QVERIFY(window->setProperty("ready",false));
+    QVERIFY(panel->isVisible()&&!panel->property("available").toBool());
+    QVERIFY(!play->isEnabled()&&close->isEnabled());
+    QVERIFY(invoke("saveClose")&&!invoke("sendClose"));
+    QCOMPARE(window->property("closes").toInt(),1);
+    QVERIFY(panel->isVisible()); // failed retirement keeps retry route
+    QVERIFY(window->setProperty("injected",false));
+    QTRY_VERIFY(!panel->isVisible());
+    QCOMPARE(QRectF(details->x(),details->y(),details->width(),details->height()),rest);
     window->close();
 }
 
