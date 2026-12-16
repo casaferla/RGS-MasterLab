@@ -616,6 +616,36 @@ Window {
     QTRY_COMPARE(text(),QStringLiteral("90.0"));
     QVERIFY(std::abs(vm.width_percent()-90.0)<1e-8);
     QCOMPARE(preview.preview_generation(),initial+1U);
+    focus();
+    QTest::keyClick(window,Qt::Key_Delete);
+    QCOMPARE(text(),QString{});
+    QCOMPARE(preview.preview_generation(),initial+1U);
+    QTest::keyClick(window,Qt::Key_Return);
+    QVERIFY(!vm.validation_message().isEmpty());
+    QCOMPARE(preview.preview_generation(),initial+1U);
+    QTest::keyClick(window,Qt::Key_Escape);
+    QTRY_COMPARE(text(),QStringLiteral("90.0"));
+    QVERIFY(vm.validation_message().isEmpty());
+    QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier);
+    QTest::keyClick(window,Qt::Key_Backspace);
+    QCOMPARE(text(),QString{});
+    QTest::keyClick(window,Qt::Key_Minus);
+    QCOMPARE(text(),QStringLiteral("-"));
+    QVERIFY(vm.validation_message().isEmpty());
+    QTest::keyClick(window,Qt::Key_Escape);
+    QCOMPARE(text(),QStringLiteral("90.0"));
+    QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier);
+    QGuiApplication::clipboard()->setText(QStringLiteral("85,5"));
+    QTest::keyClick(window,Qt::Key_V,Qt::ControlModifier);
+    QTRY_COMPARE(text(),QStringLiteral("85,5"));
+    QCOMPARE(preview.preview_generation(),initial+1U);
+    neutral->forceActiveFocus(Qt::OtherFocusReason);
+    QTRY_COMPARE(text(),QStringLiteral("85.5"));
+    QVERIFY(std::abs(vm.width_percent()-85.5)<1e-8);
+    QCOMPARE(preview.preview_generation(),initial+2U);
+    focus();
+    neutral->forceActiveFocus(Qt::OtherFocusReason);
+    QCOMPARE(preview.preview_generation(),initial+2U);
     qInfo("AM_QA_NATIVE_WIDTH_BUFFER_PASS");
 }
 
