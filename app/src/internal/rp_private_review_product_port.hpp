@@ -35,6 +35,23 @@ public:
         retain(std::move(review),std::move(binding));
         return root_&&Host::present(*root_,*binding_,true);
     }
+    // No implicit consent or repair promotion. A detached binding alone
+    // is not proof of retirement: the actual worker owner must be inactive.
+    [[nodiscard]] bool release_retired(bool explicitChoice){
+        if(!owner()||busy_||!explicitChoice)return false;
+        if(!review_)return true;
+        if(review_->active()||!binding_||binding_->attached())return false;
+        Busy hold{*this};
+        return clear_retired();
+    }
+    [[nodiscard]] bool close(bool explicitChoice){
+        if(!owner()||busy_||!explicitChoice||!review_||!binding_)return false;
+        Busy hold{*this};
+        if(binding_->attached()){
+            if(!binding_->closeReview(binding_->binding_id(),true))return false;
+        }else if(review_->active()&&!review_->retire())return false;
+        return clear_retired();
+    }
 signals:
     void changed();
 private:
@@ -44,6 +61,17 @@ private:
     QMetaObject::Connection bindingChanged_;
     bool busy_{};
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==thread();}
+    bool clear_retired(){
+        if(!review_||review_->active()||!binding_||binding_->attached())return false;
+        if(root_){
+            auto* current=Host::current(*root_);
+            if(current==binding_.get()&&!Host::release(*root_,*binding_,true))return false;
+            if(Host::current(*root_)!=nullptr)return false;
+        }
+        disconnect(bindingChanged_);
+        binding_.reset();review_.reset();
+        return true;
+    }
     void retain(std::shared_ptr<Review> review,std::shared_ptr<Binding> binding){
         review_=std::move(review);binding_=std::move(binding);
         bindingChanged_=connect(binding_.get(),&Binding::changed,this,[this]{
