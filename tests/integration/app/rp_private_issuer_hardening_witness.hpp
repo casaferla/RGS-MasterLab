@@ -49,4 +49,19 @@ inline bool stale_scope(const Observation& exact,const Observation& other){
     return !source.query(other)&&grant->lifetime.expired()&&calls==2&&
         session.phase()==Session::Phase::terminal&&!source.query(exact);
 }
+
+inline bool aliases(const Observation& exact,const std::weak_ptr<const void>& independent){
+    unsigned decisions=0,queries=0,boundaries=0;
+    const std::weak_ptr<const void> input=exact.input_identity;
+    for(const auto& issuer:{exact.owner_identity,input}){
+        Session session(Purpose::physical_protection,issuer,[&](const auto&){++decisions;return true;});
+        if(session.approve(exact,true)||session.phase()!=Session::Phase::terminal)return false;
+        const auto query=[&](const auto&)->std::optional<Review::NativeGrant>{++queries;return {};};
+        const auto boundary=[&]{++boundaries;return true;};
+        const auto p=Review::compose_native_admission({issuer,query},{independent,query},boundary);
+        const auto a=Review::compose_native_admission({independent,query},{issuer,query},boundary);
+        if(p(exact)||a(exact))return false;
+    }
+    return decisions==0&&queries==0&&boundaries==0;
+}
 }
