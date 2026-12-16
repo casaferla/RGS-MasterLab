@@ -51,6 +51,7 @@
 #include "internal/l3_canonical_clean_apply_request.hpp"
 #include "internal/l3_canonical_clean_product_review.hpp"
 #include "internal/l3_canonical_clean_product_action.hpp"
+#include "internal/l3_canonical_engine_v2_activation_seeds.hpp"
 #include "internal/l3_canonical_product_ui_projection.hpp"
 #include "internal/l3_canonical_product_ui_admission.hpp"
 #include "internal/l3_project_amount_preference.hpp"
@@ -412,6 +413,7 @@ class ProjectSessionTest final : public QObject {
 private slots:
     void sharedOfflinePreferencePreservesLegacyAndOneLiveRequest();
     void realNumericEditorBuffersLiteralTextUntilCommit();
+    void amQaDefaultDeqFullBankReuse();
     void source_save_open_existing_fail();
     void rpRuntimePreparedCannotSaveAsUnrepairedSource();
     void rpDcPrototypeArchiveRoundtrip();
@@ -544,6 +546,44 @@ m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen()
              M18MasterWavPreferenceCodec::default_pcm24_seed());
     QVERIFY(project::MasterOutputRatePreference::only_known_fields(
         persisted.value()->document().output));
+}
+
+void ProjectSessionTest::amQaDefaultDeqFullBankReuse()
+{
+    namespace can=app::l3_automatch::canonical;
+    const auto uuid=[](const char* value){return *core::Uuid::parse(value).value();};
+    const auto originalId=uuid("64000000-0000-4000-8000-000000000001");
+    const auto proposedId=uuid("64000000-0000-4000-8000-000000000002");
+    const auto nextId=uuid("64000000-0000-4000-8000-000000000003");
+    const auto initial=dsp::DynamicEqParameters::create_default(originalId);
+    QVERIFY(initial);
+    auto first=initial.value()->bands().front().spec();
+    first.band_id=proposedId;
+    first.control.range_db=-2.0;
+    auto second=first;
+    second.band_id=nextId;
+    second.shape=dsp::DynamicEqBellShape{2200.0,1.0};
+    second.control.range_db=-3.0;
+    const auto b1=dsp::DynamicEqBandParameters::create(first);
+    const auto b2=dsp::DynamicEqBandParameters::create(second);
+    QVERIFY(b1&&b2);
+    const auto hypothesis=dsp::DynamicEqParameters::create({*b1.value(),*b2.value()});
+    QVERIFY(hypothesis);
+    const auto payload=can::deq_default_reuse_payload(*initial.value(),*hypothesis.value(),true);
+    QVERIFY(payload&&payload->bands().size()==2U);
+    first.band_id=originalId;
+    QVERIFY(payload->bands()[0].spec()==first);
+    QVERIFY(payload->bands()[1].spec()==second);
+    QVERIFY(!can::deq_default_reuse_payload(*initial.value(),*hypothesis.value(),false));
+    const std::array<core::Uuid,1> protectedIds{nextId};
+    QVERIFY(!can::deq_default_reuse_payload(*initial.value(),*hypothesis.value(),true,protectedIds));
+    const auto custom=dsp::DynamicEqParameters::create({*dsp::DynamicEqBandParameters::create(first).value()});
+    QVERIFY(custom&&!can::deq_factory_default(*custom.value()));
+    QVERIFY(!can::deq_default_reuse_payload(*custom.value(),*hypothesis.value(),true));
+    const auto wrapped=can::v2_default_activation_payload(can::Slot::dynamic_eq,
+        dsp::ModuleParameterPayload{*initial.value()},dsp::ModuleParameterPayload{*hypothesis.value()},true);
+    QVERIFY(wrapped&&std::get<dsp::DynamicEqParameters>(*wrapped)==*payload);
+    qInfo("AM_QA_DEQ_FULL_BANK_PAYLOAD_PASS");
 }
 
 void ProjectSessionTest::realNumericEditorBuffersLiteralTextUntilCommit()
