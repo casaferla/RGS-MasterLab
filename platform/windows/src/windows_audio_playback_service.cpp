@@ -897,9 +897,13 @@ public:
             return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_PAIR_PARKED_READBACK_CHANGED");
         if(expectedStoppedOnly&&loop&&!protectLoopDevice)
             return failure<std::uint64_t>(core::ErrorCode::InvalidArgument,"AH_PAIR_STOPPED_ONLY_REQUIRES_PROTECTED_LOOP");
-        auto output=make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
-            loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain},
-            expectedStoppedOnly.has_value());
+        if(qualification_&&!expectedStoppedOnly)
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_QUALIFICATION_STOPPED_ONLY");
+        auto output=qualification_?
+            make_stopped_qualification_candidate(withIntervention.format(),commonGain,qualification_):
+            make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
+                loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain},
+                expectedStoppedOnly.has_value());
         if(!output)return core::Result<std::uint64_t>::failure(*output.error());
         const auto rate=output.value()->rateAdapter?output.value()->rateAdapter->output_rate():
             withIntervention.format().sample_rate();
@@ -936,7 +940,8 @@ public:
             const bool deviceCurrent=check_intervention_device();
             const auto snap=engine_.snapshot();
             const auto policy=engine_.intervention_policy_readback();
-            const bool compared=!interventionProtectedLoop_&&deviceCurrent&&interventionDevice_&&snap&&
+            const bool compared=!interventionStoppedOnly_&&!interventionProtectedLoop_&&
+                deviceCurrent&&interventionDevice_&&!interventionDevice_->qualification_only&&snap&&
                 policy.withConsumed&&policy.withoutConsumed;
             const auto cleared=engine_.clear();
             if(cleared){
@@ -1425,6 +1430,7 @@ private:
     // The same exact software endpoint/format check is used while
     // installed and after retirement. Neither observes analog DC.
     [[nodiscard]] static bool intervention_endpoint_current(const InterventionDeviceBinding& binding){
+        if(binding.qualification_only)return false;
         const auto device=QMediaDevices::defaultAudioOutput();
         QAudioFormat format;
         format.setSampleRate(binding.device_rate_hz);
@@ -1447,7 +1453,11 @@ private:
     [[nodiscard]] bool check_intervention_device(){
         if(!interventionDevice_)return true;
         if(interventionDeviceRevoked_)return false;
-        if(intervention_endpoint_current(*interventionDevice_))return true;
+        const bool current=qualification_?
+            interventionDevice_->qualification_only&&
+                qualification_->endpoint_current.load(std::memory_order_acquire):
+            intervention_endpoint_current(*interventionDevice_);
+        if(current)return true;
         interventionDeviceRevoked_=true;
         (void)engine_.stop(); // exact ownership retained until RETIRE succeeds
         return false;
