@@ -191,7 +191,7 @@ private:
                     return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REFUSED");
                 const auto prerequisites=chain_->native_review_prerequisites(*input_);
                 nativePermit_=std::shared_ptr<NativePermit>(new NativePermit(*planned.value(),
-                    grants->physical_protection.lifetime,grants->audition_permission.lifetime,prerequisites,
+                    grants->identities(),prerequisites,
                     mode_==Mode::protected_loop?
                         std::optional<core::FrameRange>{input_->binding().receipt.geometry.local}:std::nullopt));
                 if(!nativePermit_->live())return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REVOKED");
@@ -468,7 +468,7 @@ private:
            !nativeObservation_->current_for(*chain_,input_))return false;
         const auto grants=nativeAdmission_(*nativeObservation_);
         return grants&&grants->scoped_for(*nativeObservation_)&&
-            nativePermit_->matches_external(grants->physical_protection.lifetime,grants->audition_permission.lifetime)&&
+            nativePermit_->matches_external(grants->identities())&&
             structural_current();
     }
     [[nodiscard]] std::optional<Snapshot> revalidate(const std::atomic<bool>* cancel)const{

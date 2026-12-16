@@ -218,23 +218,25 @@ public:
         return NativePairLifetime::independent(protection,audition);
     }
     [[nodiscard]] bool live()const noexcept{
-        return plan_.well_formed()&&!plan_.qualification_only&&lifetime_.live();
+        return plan_.well_formed()&&!plan_.qualification_only&&external_.independent()&&
+            lifetime_.live()&&issuerLifetime_.live();
     }
-    [[nodiscard]] bool matches_external(const std::weak_ptr<const void>& protection,
-        const std::weak_ptr<const void>& audition)const noexcept{
-        return live()&&lifetime_.matches_external(protection,audition);
+    [[nodiscard]] bool matches_external(const NativeExternalIdentities& external)const noexcept{
+        return live()&&external_.matches(external);
     }
     void revoke()noexcept{lifetime_.revoke();}
 private:
     friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;
     NativePairAuthority(InterventionStoppedEndpointPlan plan,
-        std::weak_ptr<const void> protection,std::weak_ptr<const void> audition,
-        NativePairPrerequisites ownerPrerequisites,std::optional<core::FrameRange> loop)
-        :plan_(std::move(plan)),loop_(std::move(loop)),
-         lifetime_(std::move(protection),std::move(audition),std::move(ownerPrerequisites)){}
+        NativeExternalIdentities external,NativePairPrerequisites ownerPrerequisites,
+        std::optional<core::FrameRange> loop)
+        :plan_(std::move(plan)),loop_(std::move(loop)),external_(std::move(external)),
+         lifetime_(external_.protection,external_.audition,ownerPrerequisites),
+         issuerLifetime_(external_.protection_issuer,external_.audition_issuer,std::move(ownerPrerequisites)){}
     const InterventionStoppedEndpointPlan plan_;
     const std::optional<core::FrameRange> loop_;
-    NativePairLifetime lifetime_;
+    const NativeExternalIdentities external_;
+    NativePairLifetime lifetime_,issuerLifetime_;
 };
 }
 
