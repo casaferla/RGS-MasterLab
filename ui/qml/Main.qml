@@ -45,17 +45,16 @@ ApplicationWindow {
     readonly property bool masteringWorkspace: workspaceAccentTheme.mastering
     // Private host injection, null in ordinary Product. No context lookup,
     // construction, installation, permission or auto-start from QML.
-    property var privateAutoHealReviewModel: null
-    readonly property bool privateAutoHealReviewAttached: !!privateAutoHealReviewModel
-        && privateAutoHealReviewModel.attached === true
+    AutoHealPrivateReviewHost {
+        id: privateReviewHost
+        masteringWorkspace: root.masteringWorkspace
+        monitorExclusive: root.monitorExclusive
+        pairedAuditionActive: root.pairedAuditionActive
+    }
+    readonly property var privateAutoHealReviewModel: privateReviewHost.model
+    readonly property bool privateAutoHealReviewAttached: privateReviewHost.attached
     function setPrivateAutoHealReview(model) {
-        if (model === privateAutoHealReviewModel) return true
-        if (privateAutoHealReviewAttached) return false
-        if (model !== null && (masteringWorkspace || monitorExclusive || pairedAuditionActive
-            || model.attached !== true || model.available !== true
-            || typeof model.bindingKey !== "string" || model.bindingKey.length === 0)) return false
-        privateAutoHealReviewModel = model
-        return true
+        return privateReviewHost.setReview(model)
     }
     // PO approved 2026-12-10: module identity palette only, not outcome.
     readonly property var autoHealModuleColors: Object.freeze({
