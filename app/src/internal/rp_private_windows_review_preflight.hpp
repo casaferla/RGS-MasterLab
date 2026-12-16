@@ -57,6 +57,7 @@ public:
         }catch(...){return fail("AH_WINDOWS_REVIEW_PREFLIGHT_EXCEPTION");}
     }
 private:
+    friend class RpPrivateWindowsStoppedReview;
     using Service=platform::windows::WindowsAudioPlaybackService;
     struct Route final {
         QPointer<AuditionSourceSelector> selector;
@@ -72,8 +73,15 @@ private:
             !s.duration&&!s.loop&&!s.audibleRealization.realizationId&&
             s.audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE;
     }
+    [[nodiscard]] static bool service_current(const Route& route)noexcept{
+        return route.playback&&route.service&&route.playback->thread()==QThread::currentThread()&&
+            route.playback->service_.get()==route.service;
+    }
+    [[nodiscard]] static bool exclusion_current(Chain& chain,const std::shared_ptr<const void>& exclusion)noexcept{
+        return chain.owner()&&chain.fanout_.private_audition_readback_current(exclusion);
+    }
     [[nodiscard]] static bool route_identity(Chain& chain,const Route& route)noexcept{
-        return chain.owner()&&route.selector&&route.playback&&route.service&&
+        return chain.owner()&&route.selector&&service_current(route)&&
             chain.selector_.data()==route.selector.data()&&
             route.selector->thread()==QThread::currentThread()&&
             route.playback->thread()==QThread::currentThread()&&
