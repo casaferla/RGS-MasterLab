@@ -316,6 +316,7 @@ private slots:
     void interventionPairSrcMatchesIndependentArmPlayback();
     void interventionLoopEditPreservesQueuedAudio();
     void interventionProtectedLoopProjection();
+    void interventionProtectedLoopGainRefusal();
     void interventionFiniteFullTapCommonGainAndEof();
     void interventionFiniteSwitchAndMonitorRefusal();
     void playbackRestartFailureNeverReportsPhantomPlaying();
@@ -442,6 +443,82 @@ void PlaybackSupportTest::interventionProtectedLoopProjection()
             }
         }
     }
+}
+
+void PlaybackSupportTest::interventionProtectedLoopGainRefusal()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    using platform::windows::internal::intervention_common_gain_admitted;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,2048));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,2048));
+    const auto crop=*core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{1024}).value();
+    const auto other=*core::FrameRange::create(core::FrameIndex{1},core::FrameIndex{1024}).value();
+    for(const double invalid:{0.0,-0.5,1.01,std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::quiet_NaN()}){
+        QVERIFY(!intervention_common_gain_admitted(invalid,false,false));
+        QVERIFY(!intervention_common_gain_admitted(invalid,true,true));
+    }
+    QVERIFY(!intervention_common_gain_admitted(0.5,true,false));
+    QVERIFY(!intervention_common_gain_admitted(0.5,false,true));
+    QVERIFY(intervention_common_gain_admitted(1.0,true,false));
+    QVERIFY(intervention_common_gain_admitted(0.5,true,true));
+    PlaybackEngine engine;
+    auto install=[&](std::unique_ptr<FakeOutput> sink,Arm arm,bool protectedLoop){
+        return engine.install_intervention_pair(with->view(),without->view(),with,without,
+            std::move(sink),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+            crop,arm,true,0.5,protectedLoop);
+    };
+    QVERIFY(!install(std::make_unique<FakeOutput>(512,2),Arm::with_intervention,false));
+    QVERIFY(engine.snapshot().value()->state==core::PlaybackState::NO_SOURCE);
+    for(std::size_t i=0;i<2048;++i){
+        (*with->mutable_view().channel(0).value())[i]=0.25;
+        (*without->mutable_view().channel(0).value())[i]=-0.25;
+    }
+    (*with->mutable_view().channel(0).value())[0]=1.25;
+    auto early=std::make_unique<FakeOutput>(512,2);
+    auto* earlySink=early.get();
+    QVERIFY(install(std::move(early),Arm::with_intervention,true));
+    QVERIFY(!engine.set_loop(other));
+    QVERIFY(!engine.set_loop(std::nullopt));
+    QVERIFY(!engine.play());
+    QCOMPARE(earlySink->startCalls,0U);
+    QVERIFY(earlySink->history().empty());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(!engine.seek(core::FrameIndex{1}));
+    QVERIFY(!engine.play());
+    QVERIFY(engine.clear());
+    // Later arm fails after one valid traversal; no offending block may
+    // enter the queue, and the same installation cannot recover by seek.
+    (*with->mutable_view().channel(0).value())[0]=0.25;
+    (*without->mutable_view().channel(0).value())[0]=1.25;
+    auto late=std::make_unique<FakeOutput>(512,2);
+    auto* lateSink=late.get();
+    QVERIFY(install(std::move(late),Arm::with_intervention,true));
+    QVERIFY(engine.play());
+    for(int i=0;i<30&&engine.snapshot();++i){lateSink->consume_all();engine.tick();}
+    QVERIFY(!engine.snapshot());
+    QCOMPARE(lateSink->history().size(),std::size_t{2048});
+    QVERIFY(lateSink->queue().empty());
+    for(std::size_t i=0;i<1024;++i)
+        QCOMPARE(static_cast<int>(read_i16(lateSink->history(),2U*i)),4096);
+    QVERIFY(!engine.intervention_consumed_arm());
+    QVERIFY(!engine.toggle_intervention_arm(Arm::without_intervention));
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(!engine.seek(core::FrameIndex{1}));
+    QVERIFY(!engine.play());
+    QCOMPARE(lateSink->startCalls,1U);
+    QVERIFY(engine.clear());
+    // New exact pair, and only that pair, recovers.
+    (*without->mutable_view().channel(0).value())[0]=-0.25;
+    auto recovered=std::make_unique<FakeOutput>(512,2);
+    auto* recoveredSink=recovered.get();
+    QVERIFY(install(std::move(recovered),Arm::with_intervention,true));
+    QVERIFY(engine.play());
+    QCOMPARE(recoveredSink->startCalls,1U);
+    QVERIFY(engine.clear());
 }
 
 void PlaybackSupportTest::interventionFiniteFullTapCommonGainAndEof()
