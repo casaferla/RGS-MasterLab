@@ -223,8 +223,7 @@ public:
             if(!revalidate(nullptr))return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_STALE");
             // No callbacks after final owner, device and grant readback.
             const auto result=route_->service->control_native_active_review(nativePermit_,token_,command);
-            if(!result&&command.action==Action::STOP)
-                return reject("AH_WINDOWS_NATIVE_ACTIVE_STOP_REFUSED");
+            if(!result)return reject("AH_WINDOWS_NATIVE_ACTIVE_WORKER_COMMAND_REFUSED");
             if(!revalidate(nullptr))return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_READBACK_REFUSED");
             return result;
         }catch(...){return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_EXCEPTION");}
