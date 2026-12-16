@@ -116,7 +116,10 @@ public:
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
         bool automatic,double commonGain,bool protectLoopDevice) const;
     // Requires an already retired ordinary transport and two owned views.
-    // Product owner must authenticate recipe, leases and consent beforehand.
+    // Product owner must authenticate recipe and leases beforehand.
+    // The optional parked readback selects a stricter, stopped-only route:
+    // native-rate binding, no ordinary snapshot, and exact-owner RETIRE
+    // only. It is not consent, PLAY authority or a reusable permit.
     [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,

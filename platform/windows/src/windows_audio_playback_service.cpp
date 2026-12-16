@@ -835,6 +835,8 @@ public:
         // dry receipt is observation, never sufficient installation authority.
         if(expectedStoppedOnly&&*expectedStoppedOnly!=*gate.value())
             return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_PAIR_PARKED_READBACK_CHANGED");
+        if(expectedStoppedOnly&&loop&&!protectLoopDevice)
+            return failure<std::uint64_t>(core::ErrorCode::InvalidArgument,"AH_PAIR_STOPPED_ONLY_REQUIRES_PROTECTED_LOOP");
         auto output=make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
             loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain},
             expectedStoppedOnly.has_value());
@@ -1327,6 +1329,10 @@ public:
 
     [[nodiscard]] core::Result<core::PlaybackSnapshot> snapshot() const
     {
+        // No ordinary Product transport presentation for an unregistered
+        // stopped-only pair. Its exact owner reads the private snapshot.
+        if(interventionOwner_&&interventionStoppedOnly_)
+            return failure<core::PlaybackSnapshot>(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_ONLY_PRIVATE_READBACK");
         return engine_.snapshot();
     }
 
