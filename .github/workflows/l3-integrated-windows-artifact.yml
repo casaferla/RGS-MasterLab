@@ -852,6 +852,14 @@ jobs:
                     if ($rows.Count -ne 15 -or ($families -join ',') -ne ($nativeFamilies -join ',')) { throw "AH_WINDOWS_QML_WORKER_${kind}_MATRIX=$rate/$channels/$($rows.Count)" }
                   }
                 }
+                $composeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_COMPOSE_PASS rate=$rate channels=$channels loop=$loop\s*$")
+                if ($composeRows.Count -ne 1) { throw "AH_WINDOWS_QML_COMPOSE_COUNT=$rate/$channels/$loop/$($composeRows.Count)" }
+                $composeRecoveryRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_COMPOSE_RECOVERY_PASS rate=$rate channels=$channels endpointLoss=$loop\s*$")
+                if ($composeRecoveryRows.Count -ne 1) { throw "AH_WINDOWS_QML_COMPOSE_RECOVERY_COUNT=$rate/$channels/$loop/$($composeRecoveryRows.Count)" }
+                if ($loop -eq 1) {
+                  $composeExternalRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_COMPOSE_EXTERNAL_PASS rate=$rate channels=$channels\s*$")
+                  if ($composeExternalRows.Count -ne 1) { throw "AH_WINDOWS_QML_COMPOSE_EXTERNAL_COUNT=$rate/$channels/$($composeExternalRows.Count)" }
+                }
                 $observerRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_OBSERVER_PASS rate=$rate channels=$channels loop=$loop\s*$")
                 if ($observerRows.Count -ne 1) { throw "AH_WINDOWS_QML_OBSERVER_COUNT=$rate/$channels/$loop/$($observerRows.Count)" }
                 $observerRecoveryRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_OBSERVER_RECOVERY_PASS rate=$rate channels=$channels endpointLoss=$loop\s*$")
