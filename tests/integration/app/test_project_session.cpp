@@ -4,6 +4,7 @@
 #include "internal/rp_dehum_stage_coordinator.hpp"
 #include "rp_private_stopped_review_fixture.hpp"
 #include "internal/rp_private_windows_review_preflight.hpp"
+#include "internal/rp_private_windows_stopped_review.hpp"
 #include "internal/rp_dc_review_candidate.hpp"
 #include "internal/rp_dc_review_coordinator.hpp"
 #include "internal/rp_dc_audition_entry.hpp"
@@ -14087,6 +14088,26 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                dry.value()->binding.family!=evidence->pin().family())
                 return fail("Windows dry exact receipt");
         }else if(dry)return fail("foreign playback service admitted");
+        using WindowsStopped=RpPrivateWindowsStoppedReview;
+        WindowsStopped windowsStopped{serial};
+        int admissions=0,protections=0;
+        const auto denyInstall=[&](const WindowsProbe::Receipt&){
+            ++admissions;
+            return false; // no real device negotiation in automated qualification
+        };
+        const auto denyProtection=[&](const WindowsStopped::Input::Binding&,const WindowsStopped::Device&){
+            ++protections;return false;
+        };
+        if(windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,false,denyInstall,denyProtection)||
+           windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,{},denyProtection)||
+           windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,denyInstall,{})||
+           windowsStopped.begin(tap,input,static_cast<WindowsProbe::Mode>(99),true,denyInstall,denyProtection)||
+           admissions||protections||windowsStopped.active()||windowsStopped.poll())
+            return fail("Windows stopped implicit admission");
+        if(!windowsOwner&&
+           (windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,denyInstall,denyProtection)||
+            admissions||protections||windowsStopped.active()))
+            return fail("Windows stopped foreign service");
         if(windowsOwner){
             if(WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,false)||
                WindowsProbe::inspect(serial,tap,input,static_cast<WindowsProbe::Mode>(99),true)||
@@ -14112,6 +14133,25 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                protectedLoop.value()->binding.ordinal!=tap.ordinal()||
                protectedLoop.value()->binding.family!=evidence->pin().family())
                 return fail("Windows dry protected-loop exact receipt");
+            // Exercise the new actual-owner admission up to the device
+            // boundary, with an explicit negative policy in both modes.
+            for(const auto mode:{WindowsProbe::Mode::finite,WindowsProbe::Mode::protected_loop}){
+                bool exact=false;
+                const auto deny=[&](const WindowsProbe::Receipt& receipt){
+                    ++admissions;
+                    exact=receipt.mode==mode&&receipt.worker==dry.value()->worker&&
+                        receipt.binding.receipt==evidence->receipt()&&
+                        receipt.binding.predecessor==tap.digest()&&
+                        receipt.binding.candidate==evidence->pin().candidate_digest()&&
+                        !fanout.can_install_full_product_guards();
+                    return false;
+                };
+                if(windowsStopped.begin(tap,input,mode,true,deny,denyProtection)||
+                   !exact||windowsStopped.active()||windowsStopped.poll()||
+                   !windowsStopped.retire()||!fanout.can_install_full_product_guards())
+                    return fail("Windows stopped exact negative admission");
+            }
+            if(admissions!=2||protections)return fail("Windows stopped callback count");
             const auto repeated=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
             if(!repeated||repeated.value()->worker!=dry.value()->worker)
                 return fail("Windows dry repeated worker readback");
