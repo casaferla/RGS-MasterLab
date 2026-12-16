@@ -85,13 +85,24 @@ Window {
         const auto* play=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewPlay"));
         const auto* pause=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewPause"));
         const auto* close=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewClose"));
-        if(!status||!play||!pause||!close||!close->isEnabled())return false;
+        const auto* stop=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewStop"));
+        const auto* arm=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewArm"));
+        const auto* automatic=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewAutomatic"));
+        const auto* time=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewTime"));
+        if(!status||!play||!pause||!close||!stop||!arm||!automatic||!time||!close->isEnabled())return false;
         if(!owner.available())return !play->isEnabled()&&!pause->isEnabled()&&
+            !stop->isEnabled()&&!arm->isEnabled()&&!automatic->isEnabled()&&
             status->property("text").toString().contains(QStringLiteral("unavailable"),Qt::CaseInsensitive);
         const auto text=status->property("text").toString();
         return text.contains(owner.family_text())&&text.contains(owner.state_text())&&
             text.contains(QStringLiteral("LAB ONLY"))&&play->isEnabled()==owner.can_play()&&
-            pause->isEnabled()==owner.can_pause()&&panel_->property("arm").toString()==
+            pause->isEnabled()==owner.can_pause()&&stop->isEnabled()==owner.can_stop()&&
+            arm->isEnabled()==(owner.can_select_a()||owner.can_select_b())&&
+            automatic->isEnabled()==owner.can_change_automatic()&&
+            automatic->property("text").toString()==(owner.automatic()?QStringLiteral("Auto ON"):QStringLiteral("Auto OFF"))&&
+            time->property("text").toString().contains(owner.policy_pending()?QStringLiteral("Pending"):
+                QStringLiteral("Consumed ")+(owner.consumed_arm().isEmpty()?QStringLiteral("—"):owner.consumed_arm()))&&
+            panel_->property("arm").toString()==
                 (owner.protected_loop()?owner.consumed_arm():owner.selected_arm());
     }
     bool inject(app::internal::RpPrivateReviewGuiBinding& owner){
