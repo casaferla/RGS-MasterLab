@@ -43,6 +43,20 @@ ApplicationWindow {
     readonly property color referenceAccent: signalPalette.reference
     readonly property color accent: workspaceAccentTheme.primary
     readonly property bool masteringWorkspace: workspaceAccentTheme.mastering
+    // Private host injection, null in ordinary Product. No context lookup,
+    // construction, installation, permission or auto-start from QML.
+    property var privateAutoHealReviewModel: null
+    readonly property bool privateAutoHealReviewAttached: !!privateAutoHealReviewModel
+        && privateAutoHealReviewModel.attached === true
+    function setPrivateAutoHealReview(model) {
+        if (model === privateAutoHealReviewModel) return true
+        if (privateAutoHealReviewAttached) return false
+        if (model !== null && (masteringWorkspace || monitorExclusive || pairedAuditionActive
+            || model.attached !== true || model.available !== true
+            || typeof model.bindingKey !== "string" || model.bindingKey.length === 0)) return false
+        privateAutoHealReviewModel = model
+        return true
+    }
     // PO approved 2026-12-10: module identity palette only, not outcome.
     readonly property var autoHealModuleColors: Object.freeze({
         dc_offset: "#83B5DA", dehum: "#C2A0E9", declip: "#E5BC72",
