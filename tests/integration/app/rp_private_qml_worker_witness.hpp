@@ -12,6 +12,8 @@
 #include <QString>
 #include <QVariant>
 #include <memory>
+#include <algorithm>
+#include <cmath>
 
 namespace rgsml::tests {
 namespace {
@@ -112,6 +114,15 @@ Window {
                 QStringLiteral("Consumed ")+(owner.consumed_arm().isEmpty()?QStringLiteral("—"):owner.consumed_arm()))&&
             panel_->property("arm").toString()==
                 (owner.protected_loop()?owner.consumed_arm():owner.selected_arm());
+    }
+    bool cursorMatches(const app::internal::RpPrivateReviewGuiBinding& owner)const{
+        if(!panel_||!panel_->property("exactFrames").toBool()||owner.source_frames()<=0)return false;
+        const auto* rail=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewSeekRail"));
+        const auto* cursor=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewCursor"));
+        if(!rail||!cursor||!cursor->isVisible()||rail->width()<=cursor->width())return false;
+        const auto expected=std::min(rail->width()-cursor->width(),
+            rail->width()*static_cast<double>(owner.cursor_frame())/static_cast<double>(owner.source_frames()));
+        return std::abs(cursor->x()-expected)<0.001;
     }
     bool inject(app::internal::RpPrivateReviewGuiBinding& owner){
         if(!root_||!root_->setProperty("nativeOwner",QVariant::fromValue(static_cast<QObject*>(&owner))))return false;
