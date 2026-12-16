@@ -1,6 +1,7 @@
 #include "rp_private_review_gui_binding.hpp"
 #include "rp_private_windows_stopped_review.hpp"
 #include <QThread>
+#include <QTimer>
 #include <limits>
 
 namespace rgsml::app::internal {
@@ -24,6 +25,7 @@ struct RpPrivateReviewGuiBinding::State final {
     std::optional<View> shown;
     qulonglong bindingId{},revision{},sequence{};
     bool busy{};
+    QTimer* observer{};
     const QThread* const creationThread=QThread::currentThread();
     [[nodiscard]] bool current()const noexcept{
         return review&&lease&&!ownerLifetime.expired()&&review->gui_binding_current(lease);
@@ -34,7 +36,18 @@ struct RpPrivateReviewGuiBinding::State final {
     }
 };
 RpPrivateReviewGuiBinding::RpPrivateReviewGuiBinding(QObject* parent)
-    :QObject(parent),state_(std::make_unique<State>()){}
+    :QObject(parent),state_(std::make_unique<State>()){
+    // A child timer follows QObject affinity and is never a worker clock.
+    // Observation only: the worker's existing poll/revocation rules apply.
+    state_->observer=new QTimer(this);
+    state_->observer->setInterval(50);
+    state_->observer->setTimerType(Qt::CoarseTimer);
+    connect(state_->observer,&QTimer::timeout,this,[this]{
+        if(!owner()){state_->observer->stop();return;}
+        if(state_->busy)return;
+        if(!refresh())state_->observer->stop();
+    });
+}
 RpPrivateReviewGuiBinding::~RpPrivateReviewGuiBinding(){
     if(owner()&&state_->current()&&!state_->busy)
         (void)state_->review->retire_gui_binding(state_->lease);
@@ -101,6 +114,19 @@ bool RpPrivateReviewGuiBinding::refresh_locked(){
     }
     if(semantic||cursor)emit changed();
     return available();
+}
+bool RpPrivateReviewGuiBinding::observation_active()const noexcept{
+    return owner()&&state_->observer->isActive();
+}
+bool RpPrivateReviewGuiBinding::start_observation(){
+    if(!owner()||state_->busy||!available()||state_->observer->isActive())return false;
+    state_->observer->start();
+    return state_->observer->isActive();
+}
+bool RpPrivateReviewGuiBinding::stop_observation(){
+    if(!owner()||state_->busy||!state_->observer->isActive())return false;
+    state_->observer->stop();
+    return true;
 }
 bool RpPrivateReviewGuiBinding::refresh(){
     if(!owner()||state_->busy)return false;
