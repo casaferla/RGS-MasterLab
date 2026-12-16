@@ -37,4 +37,16 @@ struct RpPrivateReviewPresentation final {
         loopMode,snapshot.automatic,snapshot.policy_pending,snapshot.selected_finite_arm,
         snapshot.consumed_arm,snapshot.with_consumed,snapshot.without_consumed,qualificationOnly,epoch};
 }
+// Separate user-facing intent: no raw worker token, local-frame seek,
+// SET_POLICY, crop edit, retirement or repair decision.
+struct RpPrivateReviewPresentationCommand final {
+    enum class Action {play,pause,stop,seek_source,set_automatic,select_a,select_b};
+    Action action;
+    core::FrameIndex source_frame{0};
+    bool automatic{false};
+};
+[[nodiscard]] inline bool rp_private_review_same_epoch(const std::weak_ptr<const void>& a,
+    const std::weak_ptr<const void>& b)noexcept{
+    return !a.expired()&&!b.expired()&&!a.owner_before(b)&&!b.owner_before(a);
+}
 }
