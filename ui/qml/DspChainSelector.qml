@@ -49,14 +49,73 @@ Rectangle {
         property string targetInstanceId: ""
         property string targetName: ""
         modal: true
-        title: "Remove DSP module"
-        width: 360
-        standardButtons: Dialog.Yes | Dialog.No
+        title: qsTr("Remove DSP module")
+        width: 380
+        padding: 14
         anchors.centerIn: Overlay.overlay
+        background: Rectangle {
+            objectName: "dspChainRemoveDialogBackground"
+            color: root.dialogSurfaceColor
+            border.color: Qt.alpha(root.dialogAccentColor, 0.72)
+            border.width: 1
+            radius: 7
+        }
+        header: Rectangle {
+            objectName: "dspChainRemoveDialogHeader"
+            implicitHeight: 36
+            color: root.dialogRaisedColor
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                spacing: 8
+                Rectangle {
+                    objectName: "dspChainRemoveDialogAccentRule"
+                    Layout.preferredWidth: 3
+                    Layout.preferredHeight: 18
+                    radius: 1
+                    color: root.dialogAccentColor
+                }
+                Label {
+                    text: qsTr("REMOVE DSP MODULE")
+                    color: root.dialogAccentColor
+                    font.family: "Segoe UI"
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                }
+            }
+        }
         contentItem: Label {
-            text: "Remove " + removeModuleConfirmation.targetName +
-                " from the DSP chain? Its settings will be removed. You can undo the last removal from the DSP CHAIN context menu."
+            objectName: "dspChainRemoveDialogMessage"
+            text: qsTr("Remove %1 from the DSP chain? Its settings will be removed. You can undo the last removal from the DSP CHAIN context menu.")
+                .arg(removeModuleConfirmation.targetName)
+            color: root.dialogTextColor
+            font.family: "Segoe UI"
+            font.pixelSize: 12
             wrapMode: Text.WordWrap
+        }
+        footer: RowLayout {
+            objectName: "dspChainRemoveDialogActions"
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            StudioButton {
+                objectName: "dspRemoveCancelButton"
+                text: qsTr("Cancel")
+                tone: "secondary"
+                accentColor: root.dialogAccentColor
+                minimumControlWidth: 88
+                contentPadding: 12
+                onClicked: removeModuleConfirmation.reject()
+            }
+            StudioButton {
+                objectName: "dspRemoveConfirmButton"
+                text: qsTr("Remove")
+                tone: "primary"
+                accentColor: root.dialogAccentColor
+                minimumControlWidth: 88
+                contentPadding: 12
+                onClicked: removeModuleConfirmation.accept()
+            }
         }
         onAccepted: {
             const id = targetInstanceId
