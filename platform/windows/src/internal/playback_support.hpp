@@ -367,7 +367,8 @@ public:
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::unique_ptr<IPlaybackOutput> output,DeviceSampleFormat sampleFormat,
         core::SampleRate actualDeviceRate,std::optional<core::FrameRange> loop,
-        core::AlternatingLoopClock::Arm initial,bool automatic=true,double commonGain=1.0);
+        core::AlternatingLoopClock::Arm initial,bool automatic=true,double commonGain=1.0,
+        bool protectLoopGain=false);
     struct InterventionPolicyReadback final {
         std::optional<core::AlternatingLoopClock::Arm> consumedArm;
         bool automatic{true}; // accepted scheduling policy, not optimistic audible state

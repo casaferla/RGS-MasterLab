@@ -992,7 +992,7 @@ core::Status PlaybackEngine::install_intervention_pair(
     std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
     std::unique_ptr<IPlaybackOutput> output,DeviceSampleFormat sampleFormat,
     core::SampleRate actualDeviceRate,std::optional<core::FrameRange> loop,
-    core::AlternatingLoopClock::Arm initial,bool automatic,double commonGain)
+    core::AlternatingLoopClock::Arm initial,bool automatic,double commonGain,bool protectLoopGain)
 {
     if (has_source()||output_||!output||!withLifetime||!withoutLifetime||
         withIntervention.format()!=withoutIntervention.format()||
@@ -1000,8 +1000,8 @@ core::Status PlaybackEngine::install_intervention_pair(
         withoutIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
         withIntervention.absolute_range()!=withoutIntervention.absolute_range()||
         withIntervention.absolute_start_frame().value()!=0||
-        !std::isfinite(commonGain)||!(commonGain>0.0&&commonGain<=1.0)||
-        (!loop&&automatic)||(loop&&commonGain!=1.0)||
+        !intervention_common_gain_admitted(commonGain,loop.has_value(),protectLoopGain)||
+        (!loop&&automatic)||
         (loop&&(loop->begin().value()<0||loop->begin()>=loop->end()||
         loop->end()>withIntervention.absolute_end_frame())))
         return status_failure(core::ErrorCode::InvalidArgument,
