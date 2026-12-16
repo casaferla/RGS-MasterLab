@@ -2251,6 +2251,7 @@ ApplicationWindow {
         DspWorkspace {
             id: realDspWorkspace
             objectName: "dspWorkspace"
+            workspaceAccentColor: root.accent
             autoMatchModel: root.appAutoMatchModel
             breathingPhase: root.autoMatchBreath
             adapterModel: typeof dspChainAdapterModel !== "undefined" ? dspChainAdapterModel : null
