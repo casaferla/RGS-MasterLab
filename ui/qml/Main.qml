@@ -2974,6 +2974,13 @@ ApplicationWindow {
                             radius: 5
                             property string activeContextMode: "GOLD_AUTOMATCH"
                             readonly property bool matching: activeContextMode === "GOLD_AUTOMATCH"
+                                && !root.privateAutoHealReviewAttached
+                            // Defensive presentation boundary for direct writes
+                            // by existing native diagnostics or other callers.
+                            onActiveContextModeChanged: {
+                                if (root.privateAutoHealReviewAttached && activeContextMode === "GOLD_AUTOMATCH")
+                                    activeContextMode = "PREPARE_RESTORATION"
+                            }
                             readonly property bool directMatching: matching && root.endpointDirectMode
                             readonly property bool commonControlShell: !matching || directMatching
                             readonly property int controlInset: 5
