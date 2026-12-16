@@ -194,7 +194,7 @@ void PcmPlaybackTest::interventionNativeLifetimeExternalIdentity()
     auto protection=std::make_shared<const int>(1);
     auto audition=std::make_shared<const int>(2);
     const auto replacement=std::make_shared<const int>(2);
-    const std::shared_ptr<const void> alias(protection,nullptr);
+    std::shared_ptr<const void> alias(protection,nullptr);
     L live(protection,audition,p);
     QVERIFY(live.live());
     QVERIFY(live.matches_external(alias,audition)); // same control block
@@ -217,6 +217,10 @@ void PcmPlaybackTest::interventionNativeLifetimeExternalIdentity()
     protection.reset();
     // Alias still owns the original protection control block.
     QVERIFY(protectionLoss.live());
+    alias.reset();
+    QVERIFY(!protectionLoss.live());
+    protection=std::make_shared<const int>(1);
+    QVERIFY(!protectionLoss.live());
     L second(audition,replacement,p);
     QVERIFY(second.live());
     second.revoke();
