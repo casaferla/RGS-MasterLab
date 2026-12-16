@@ -8,6 +8,7 @@
 
 #include "internal/playback_support.hpp"
 #include "internal/stopped_pair_qualification.hpp"
+#include "internal/stopped_pair_endpoint.hpp"
 #include "internal/c2_consumed_prefix_projection.hpp"
 
 #include <rgsml/analysis/live_spectrum_analyzer.hpp>
@@ -542,6 +543,32 @@ struct OutputCandidate final {
     }
     format.setSampleFormat(sampleFormat);
     return format;
+}
+
+// Read native capabilities twice on the actual default Qt endpoint.
+// No queue allocation, QAudioSink construction or physical playback.
+[[nodiscard]] core::Result<InterventionStoppedEndpointPlan> observe_stopped_endpoint(
+    const audio::AudioFormat& format,const InterventionParkedReadback& parked,double gain)
+{
+    using R=core::Result<InterventionStoppedEndpointPlan>;
+    const auto observe=[&]()->R{
+        const auto device=QMediaDevices::defaultAudioOutput();
+        if(device.isNull()||device.mode()!=QAudioDevice::Output||device.id().isEmpty())
+            return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::UnsupportedOperation,
+                "AH_STOPPED_NATIVE_ENDPOINT_UNAVAILABLE");
+        const auto rate=static_cast<int>(format.sample_rate().value());
+        return internal::stopped_endpoint_plan(parked,opaque_device_id(device.id()),
+            device.preferredFormat().sampleRate(),rate,static_cast<int>(format.channel_count()),
+            device.isFormatSupported(make_format(format,rate,QAudioFormat::Float)),
+            device.isFormatSupported(make_format(format,rate,QAudioFormat::Int16)),gain);
+    };
+    const auto before=observe();
+    if(!before)return before;
+    const auto after=observe();
+    if(!after||*before.value()!=*after.value())
+        return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::InvalidState,
+            "AH_STOPPED_ENDPOINT_CHANGED_DURING_OBSERVATION");
+    return after;
 }
 
 [[nodiscard]] core::Result<OutputCandidate> make_output_candidate(
