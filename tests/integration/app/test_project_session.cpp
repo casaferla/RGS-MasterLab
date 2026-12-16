@@ -14646,23 +14646,31 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    windowsStopped.revoked()||commands!=previousCommands+1U)
                     return fail("Windows active ProjectSession independent command refusal");
                 commandAllowed=true;
-                if(!windowsStopped.command_presented(*shown,Presented{Intent::play},true)||
-                   !windowsStopped.advance_active_qualification(1U))
+                bool invoked=false;
+                const auto metaCalled=QMetaObject::invokeMethod(&gui,"submit",Qt::DirectConnection,
+                    Q_RETURN_ARG(bool,invoked),Q_ARG(int,static_cast<int>(Gui::Play)),
+                    Q_ARG(qulonglong,initialRevision),Q_ARG(qlonglong,0),Q_ARG(bool,false),Q_ARG(bool,true));
+                if(!metaCalled||!invoked||gui.revision()==initialRevision||
+                   !windowsStopped.advance_active_qualification(1U)||!gui.refresh())
                     return fail("Windows active ProjectSession play and consume");
                 const auto first=windowsStopped.poll();
                 const auto playingView=windowsStopped.presentation();
                 const auto beforeStale=commands;
-                if(!first||!playingView||playingView->consumed_arm!=Arm::without_intervention||
+                if(!first||!playingView||gui.consumed_arm()!=QStringLiteral("A")||
+                   gui.cursor_frame()!=playingView->source_position.value()||
+                   gui.submit(Gui::Pause,initialRevision,0,false,true)||
+                   playingView->consumed_arm!=Arm::without_intervention||
                    playingView->source_position.value()!=g.crop.begin().value()+first->transport.position.value()||
                    windowsStopped.command_presented(*shown,Presented{Intent::pause},true)||commands!=beforeStale)
                     return fail("Windows active ProjectSession presented cursor and stale state");
                 if(!first||first->consumed_arm!=Arm::without_intervention||
-                   !windowsStopped.command_presented(*playingView,Presented{Intent::pause},true)||
+                   !gui.submit(Gui::Pause,gui.revision(),0,false,true)||
+                   gui.state_text()!=QStringLiteral("Paused")||
                    windowsStopped.advance_active_qualification(1U))
                     return fail("Windows active ProjectSession pause");
                 const auto pausedView=windowsStopped.presentation();
                 if(!pausedView||pausedView->state!=core::PlaybackState::PAUSED||
-                   !windowsStopped.command_presented(*pausedView,Presented{Intent::play},true))
+                   !gui.submit(Gui::Play,gui.revision(),0,false,true))
                     return fail("Windows active ProjectSession presented resume");
                 const auto length=static_cast<std::uint64_t>(evidence->receipt().geometry.local.end().value());
                 if(length<2U)return fail("Windows active ProjectSession fixture too short");
