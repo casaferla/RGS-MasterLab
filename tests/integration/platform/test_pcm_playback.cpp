@@ -169,6 +169,9 @@ void PcmPlaybackTest::interventionStoppedOnlyPositive()
                     QVERIFY(installed);
                     const auto token=*installed.value();
                     QCOMPARE(token,last+1U);
+                    QVERIFY(service->verify_stopped_intervention_owner(token));
+                    QVERIFY(!service->verify_stopped_intervention_owner(0));
+                    QVERIFY(!service->verify_stopped_intervention_owner(token+1U));
                     QVERIFY(!service->snapshot());
                     const auto snap=service->intervention_snapshot_if_owned(token);
                     QVERIFY(snap);
@@ -201,6 +204,7 @@ void PcmPlaybackTest::interventionStoppedOnlyPositive()
                     QVERIFY(!service->control_intervention_if_owned(token+1U,retire));
                     QVERIFY(service->control_intervention_if_owned(token,retire));
                     QVERIFY(wa.expired()&&wb.expired());
+                    QVERIFY(!service->verify_stopped_intervention_owner(token));
                     QVERIFY(!service->intervention_snapshot_if_owned(token));
                     QVERIFY(!service->revalidate_retired_intervention_device(*d));
                     const auto after=service->snapshot();
@@ -241,11 +245,14 @@ void PcmPlaybackTest::interventionStoppedOnlyRetirementRecovery()
     a.reset();b.reset();
     state->endpoint_current=false;
     QVERIFY(!service->intervention_snapshot_if_owned(token));
+    QVERIFY(service->verify_stopped_intervention_owner(token));
     state->endpoint_current=true;
     QVERIFY(!service->intervention_snapshot_if_owned(token));
+    QVERIFY(service->verify_stopped_intervention_owner(token));
     state->refuse_stop=true;
     InterventionTransportRequest retire;retire.action=InterventionTransportAction::RETIRE;
     QVERIFY(!service->control_intervention_if_owned(token,retire));
+    QVERIFY(service->verify_stopped_intervention_owner(token));
     QVERIFY(!wa.expired()&&!wb.expired()&&!service->snapshot()&&!service->clear());
     state->refuse_stop=false;
     QVERIFY(service->control_intervention_if_owned(token,retire));
@@ -260,7 +267,10 @@ void PcmPlaybackTest::interventionStoppedOnlyRetirementRecovery()
         {},Arm::without_intervention,false,.5,false,*current.value());
     QVERIFY(fresh&&*fresh.value()==token+1U);
     QVERIFY(!service->control_intervention_if_owned(token,retire));
+    QVERIFY(!service->verify_stopped_intervention_owner(token));
+    QVERIFY(service->verify_stopped_intervention_owner(*fresh.value()));
     QVERIFY(service->control_intervention_if_owned(*fresh.value(),retire));
+    QVERIFY(!service->verify_stopped_intervention_owner(*fresh.value()));
     QCOMPARE(state->candidates.load(),2U);
     QCOMPARE(state->starts.load(),0U);
     QCOMPARE(state->enqueues.load(),0U);
