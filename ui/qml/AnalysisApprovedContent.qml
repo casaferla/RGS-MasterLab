@@ -418,7 +418,9 @@ Item {
                     objectName: "m20MissingSpectrumNotice"
                     visible: !root.hasSpectrum
                     anchors.centerIn: spectrumCanvas
-                    text: root.lifecycle === "STALE"
+                    text: root.lifecycle === "PENDING"
+                        ? "SPECTRUM MEASUREMENT PENDING"
+                        : root.lifecycle === "STALE"
                         ? "SPECTRUM STALE\nREANALYSIS REQUIRED"
                         : "SPECTRUM UNAVAILABLE\nAUTHENTICATED PCM REQUIRED"
                     color: root.amber
@@ -613,7 +615,9 @@ Item {
                     anchors.leftMargin: 10
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 9
-                    text: root.lifecycle === "STALE"
+                    text: root.lifecycle === "PENDING"
+                        ? "BAND ENERGY MEASUREMENT PENDING"
+                        : root.lifecycle === "STALE"
                         ? "BAND ENERGY STALE · REANALYZE"
                         : "NO MEASURED BAND ENERGY"
                     color: root.dim
@@ -673,7 +677,10 @@ Item {
                     objectName: "m21MissingComparisonNotice"
                     width: parent.width
                     height: 22
-                    text: root.anyRowValue()
+                    text: root.lifecycle === "PENDING"
+                        ? (root.anyRowValue() ? "CURRENT MEASUREMENTS · ANALYSIS UPDATING"
+                                             : "METRICS MEASUREMENT PENDING")
+                        : root.anyRowValue()
                         ? "CURRENT MEASUREMENTS · MISSING CELLS SHOWN AS —"
                         : root.lifecycle === "STALE"
                         ? "METRICS STALE · REANALYZE ALL SELECTED SOURCES"
