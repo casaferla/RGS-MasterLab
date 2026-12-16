@@ -827,6 +827,8 @@ jobs:
                 if ($activeRows.Count -ne 15) { throw "AH_WINDOWS_ACTIVE_PROJECT_COUNT=$rate/$channels/$loop/$($activeRows.Count)" }
                 $presentationRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_PRESENTATION_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
                 if ($presentationRows.Count -ne 15) { throw "AH_WINDOWS_PRESENTATION_COUNT=$rate/$channels/$loop/$($presentationRows.Count)" }
+                $privateGuiRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_PRIVATE_GUI_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
+                if ($privateGuiRows.Count -ne 15) { throw "AH_WINDOWS_PRIVATE_GUI_COUNT=$rate/$channels/$loop/$($privateGuiRows.Count)" }
                 foreach ($nativeKind in @('ENDPOINT','AUTHORITY_PASS','IDENTITY_PASS')) {
                   $nativeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PROJECT_$nativeKind rate=$rate channels=$channels family=\d+ loop=$loop kind=(OBSERVED|UNAVAILABLE)\s*$")
                   if ($nativeRows.Count -ne 15) { throw "AH_WINDOWS_NATIVE_PROJECT_${nativeKind}_COUNT=$rate/$channels/$loop/$($nativeRows.Count)" }
@@ -834,6 +836,8 @@ jobs:
                   if ($nativeLabRows.Count -ne 15) { throw "AH_WINDOWS_NATIVE_PROJECT_${nativeKind}_LAB_COUNT=$rate/$channels/$loop/$($nativeLabRows.Count)" }
                 }
               }
+              $privateGuiRecovery=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_PRIVATE_GUI_RECOVERY_PASS rate=$rate channels=$channels\s*$")
+              if ($privateGuiRecovery.Count -ne 1) { throw "AH_WINDOWS_PRIVATE_GUI_RECOVERY_MISSING_OR_DUPLICATED=$rate/$channels" }
               foreach ($kind in @('AUTHORITY','RECOVERY')) {
                 if (!(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_ACTIVE_PROJECT_${kind}_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_WINDOWS_ACTIVE_PROJECT_${kind}_MISSING=$rate/$channels" }
               }
