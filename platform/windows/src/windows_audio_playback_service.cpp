@@ -998,6 +998,19 @@ public:
             make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
                 loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain});
         if(!output)return core::Result<std::uint64_t>::failure(*output.error());
+        if(plan){
+            if(!output.value()->finiteDevice||output.value()->rateAdapter)
+                return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_CANDIDATE_INVALID");
+            auto binding=*output.value()->finiteDevice;
+            binding.installation=interventionSerial_+1U;
+            if(!plan->matches(binding))
+                return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_CANDIDATE_CHANGED");
+            // Last read before engine mutation, also detects a change while
+            // allocating the candidate queue. The output is not started.
+            const auto last=probe_stopped_intervention_endpoint(*gate.value(),withIntervention.format(),commonGain);
+            if(!last||*last.value()!=*plan)
+                return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_PLAN_CHANGED");
+        }
         const auto rate=output.value()->rateAdapter?output.value()->rateAdapter->output_rate():
             withIntervention.format().sample_rate();
         // Deliberately do not attach the canonical analyzer to a mixed-arm
