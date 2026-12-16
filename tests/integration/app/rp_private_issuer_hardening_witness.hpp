@@ -84,4 +84,20 @@ inline bool boundary(const Observation& exact,const Observation& other,
     const auto before=boundaries;
     return !sealed(other)&&!sealed(exact)&&boundaries==before;
 }
+
+inline bool retained_identity(const Observation& exact,
+    const std::weak_ptr<const void>& protection,const std::weak_ptr<const void>& audition){
+    Session p(Purpose::physical_protection,protection,[](const auto&){return true;});
+    Session a(Purpose::audition_permission,audition,[](const auto&){return true;});
+    if(!p.approve(exact,true)||!a.approve(exact,true))return false;
+    auto composition=Review::compose_native_admission(p.source(),a.source());
+    const auto grants=composition(exact);
+    if(!grants)return false;
+    const auto identities=grants->identities();
+    const auto held=identities.protection.lock();
+    if(!held||!identities.independent()||!identities.protection_validity)return false;
+    if(!p.revoke()||identities.protection.expired()||identities.protection_validity->live())return false;
+    return !identities.independent()&&!identities.matches(identities)&&!grants->scoped_for(exact)&&
+        !composition(exact);
+}
 }
