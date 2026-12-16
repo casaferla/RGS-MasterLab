@@ -22,6 +22,7 @@ struct MonitoringPcmCandidate;
 }
 
 namespace rgsml::platform::windows {
+namespace internal { struct StoppedPairQualification; class StoppedPairQualificationAccess; }
 
 // PRIVATE monitor commands use MASTER coordinates; one explicit operation
 // includes owner checking on the Windows audio worker thread. These are not
@@ -64,6 +65,7 @@ struct InterventionDeviceBinding final {
     int preferred_rate_hz{}, device_rate_hz{}, channels{};
     InterventionDeviceEncoding encoding{InterventionDeviceEncoding::pcm_s16};
     double common_gain{};
+    bool qualification_only{false}; // never a physical endpoint observation
     bool operator==(const InterventionDeviceBinding&)const=default;
     [[nodiscard]] bool well_formed()const noexcept{
         return installation!=0&&!opaque_endpoint_id.empty()&&preferred_rate_hz>0&&device_rate_hz>0&&
@@ -261,6 +263,8 @@ public:
     void attach_analyzer(analysis::LiveSpectrumAnalyzer* analyzer);
 
 private:
+    friend class internal::StoppedPairQualificationAccess;
+    explicit WindowsAudioPlaybackService(std::shared_ptr<internal::StoppedPairQualification> qualification);
     class Impl;
     std::unique_ptr<Impl> impl_;
 };
