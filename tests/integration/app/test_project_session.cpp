@@ -14809,6 +14809,60 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                             return fail("Windows native project aliased or expired authority");
                     }
                 }
+                // Exercise the real Product entry, not only the underlying
+                // review adapter. These deliberately denying policies cannot
+                // grant native installation or audition, even on real hardware.
+                if(fs==48000&&channels==2){
+                    QObject host;
+                    host.setProperty("masteringWorkspace",false);
+                    host.setProperty("monitorExclusive",false);
+                    host.setProperty("pairedAuditionActive",false);
+                    RpPrivateReviewProductPort port;
+                    if(!port.set_root(host)||!port.ready())return fail("Windows native Product port root");
+                    unsigned parkCalls=0,endpointCalls=0,grantCalls=0,protectCalls=0,commandCalls=0;
+                    const WindowsStopped::Admission parkPolicy=[&](const auto&){++parkCalls;return true;};
+                    const WindowsStopped::EndpointAdmission endpointPolicy=[&](const auto&,const auto&){++endpointCalls;return true;};
+                    const WindowsStopped::NativeAdmission grantPolicy=[&](const auto&)
+                        ->std::optional<WindowsStopped::NativeGrants>{++grantCalls;return {};};
+                    const WindowsStopped::Protection protectPolicy=[&](const auto&,const auto&){++protectCalls;return false;};
+                    const WindowsStopped::CommandAdmission commandPolicy=[&](const auto&,const auto&,const auto&){++commandCalls;return false;};
+                    const auto attempt=[&](const auto& receipt,bool choice,
+                        const std::atomic<bool>* cancel=nullptr){
+                        return port.open_native(serial,tap,input,nativeMode,choice,receipt,parkPolicy,
+                            protectPolicy,endpointPolicy,grantPolicy,commandPolicy,cancel);
+                    };
+                    const auto quiet=[&]{return !parkCalls&&!endpointCalls&&!grantCalls&&!protectCalls&&!commandCalls&&
+                        !port.retained()&&port.ready()&&port.recovery_key().isEmpty();};
+                    auto wrongMode=observed;
+                    wrongMode.parked.mode=nativeMode==WindowsProbe::Mode::finite?
+                        WindowsProbe::Mode::protected_loop:WindowsProbe::Mode::finite;
+                    if(attempt(observed,false)||attempt(labObservation,true)||attempt(wrongInput,true)||
+                       attempt(wrongOwner,true)||attempt(wrongControlBlock,true)||attempt(missingIdentity,true)||
+                       attempt(wrongMode,true)||attempt(observed,true,&cancelledDry)||!quiet())
+                        return fail("Windows native Product port receipt refusal");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_RECEIPT_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    // The initial changed signal is synchronous. A newly
+                    // exclusive workspace must veto opening before policies.
+                    const auto signal=QObject::connect(&port,&RpPrivateReviewProductPort::changed,&host,[&]{
+                        if(port.retained())host.setProperty("monitorExclusive",true);
+                    });
+                    if(attempt(observed,true))return fail("Windows native Product port reentrant host admission");
+                    QObject::disconnect(signal);
+                    host.setProperty("monitorExclusive",false);
+                    if(!quiet())return fail("Windows native Product port reentrant side effect");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_ENTRY_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    if(attempt(observed,true)||port.retained()||!port.ready()||!port.recovery_key().isEmpty()||
+                       protectCalls||commandCalls||grantCalls!=(native?1U:0U))
+                        return fail("Windows native Product port denied grant");
+                    const auto afterPort=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
+                    if(!afterPort||afterPort.value()->worker!=originalReceipt.worker||
+                       !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
+                        return fail("Windows native Product port denied grant changed worker");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_DENIED_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                }
                 WindowsStopped::Command deniedNativePlay;
                 deniedNativePlay.action=platform::windows::InterventionTransportAction::PLAY;
                 const auto afterNative=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
