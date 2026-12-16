@@ -14254,6 +14254,52 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
            !fanout.can_install_full_product_guards()||resources.outstanding()!=charges||
            !serial.review_transport_current(tap,input))
             return fail("Windows dry mutated owner, route or ledger");
+        if(controlledOwner){
+            const auto priorCandidates=controlled->candidates.load();
+            auto previousSerial=dry.value()->worker.last_installation;
+            for(const auto mode:{WindowsProbe::Mode::finite,WindowsProbe::Mode::protected_loop}){
+                const auto admitted=[&](const WindowsProbe::Receipt& receipt){
+                    return receipt.mode==mode&&receipt.worker.last_installation==previousSerial&&
+                        receipt.binding.receipt==evidence->receipt()&&
+                        receipt.binding.predecessor==tap.digest()&&
+                        receipt.binding.candidate==evidence->pin().candidate_digest()&&
+                        !fanout.can_install_full_product_guards();
+                };
+                const auto protectedBinding=[&](const Input::Binding& b,const WindowsStopped::Device& d){
+                    return d.qualification_only&&d.opaque_endpoint_id=="qualification-only/stopped"&&
+                        d.installation==previousSerial+1U&&d.encoding==controlled->encoding&&
+                        d.device_rate_hz==nativeRate&&d.channels==nativeChannels&&
+                        d.common_gain==b.receipt.geometry.common_gain&&b.receipt==evidence->receipt()&&
+                        !fanout.can_install_full_product_guards();
+                };
+                const auto installed=windowsStopped.begin(tap,input,mode,true,admitted,protectedBinding);
+                if(!installed){
+                    qWarning("AH_WINDOWS_STOPPED_CONTROLLED: %s",installed.error()->message().c_str());
+                    return fail("Windows stopped controlled install");
+                }
+                const auto read=windowsStopped.poll();
+                if(!read||!windowsStopped.active()||windowsStopped.revoked()||
+                   session.transport.playback_snapshot()||fanout.can_install_full_product_guards()||
+                   resources.outstanding()!=charges||!input->structurally_live()||
+                   read->transport.state!=core::PlaybackState::STOPPED||read->consumed_arm)
+                    return fail("Windows stopped controlled exact owner");
+                if(!windowsStopped.retire()||windowsStopped.active()||windowsStopped.poll()||
+                   input->structurally_live()||!fanout.can_install_full_product_guards()||
+                   resources.outstanding()!=charges)
+                    return fail("Windows stopped controlled retirement");
+                ++previousSerial;
+                input=serial.prepare_review_transport(tap,evidence,true,admit);
+                if(!input||!serial.review_transport_current(tap,input))
+                    return fail("Windows stopped controlled fresh input");
+            }
+            const auto parked=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
+            if(!parked||parked.value()->worker.last_installation!=previousSerial||
+               controlled->candidates.load()!=priorCandidates+2U||controlled->starts.load()!=0U||
+               controlled->enqueues.load()!=0U||!fanout.can_install_full_product_guards())
+                return fail("Windows stopped controlled post-retirement evidence");
+            qInfo("AH_WINDOWS_STOPPED_CONTROLLED_PASS rate=%d channels=%d family=%d",
+                nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()));
+        }
         const auto fixture=std::make_shared<StoppedFixture>();
         StoppedTransport transport{serial,fixture};
         const auto protect=[&](const auto& b,const auto& d){
