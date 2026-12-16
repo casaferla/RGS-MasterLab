@@ -14742,6 +14742,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 // for negative tests only, never evidence of hardware.
                 if(!observed.current_for(serial,input)||observed.current_for(serial,obsolete))
                     return fail("Windows native receipt owner identity");
+                if(!WindowsProbe::exact_native_observation(observed,observed))
+                    return fail("Windows native observation self identity");
                 unsigned nativeParkCalls=0,nativeEndpointCalls=0,nativeGrantCalls=0;
                 unsigned nativeProtectionCalls=0,nativeCommandCalls=0;
                 const auto nativeParkPolicy=[&](const WindowsProbe::Receipt&){
@@ -14769,6 +14771,13 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 const std::shared_ptr<const Input> sameAddressForeignOwner(grant,input.get());
                 auto wrongControlBlock=observed;wrongControlBlock.input_identity=sameAddressForeignOwner;
                 auto missingIdentity=observed;missingIdentity.input_identity.reset();
+                if(WindowsProbe::exact_native_observation(observed,wrongInput)||
+                   WindowsProbe::exact_native_observation(observed,wrongOwner)||
+                   WindowsProbe::exact_native_observation(observed,wrongControlBlock)||
+                   WindowsProbe::exact_native_observation(observed,missingIdentity)||
+                   WindowsProbe::exact_native_observation(observed,staleObservation)||
+                   WindowsProbe::exact_native_observation(observed,labObservation))
+                    return fail("Windows native observation equality accepted foreign or changed evidence");
                 if(tryNative(wrongInput,true,denyNativeGrant,nativeCommandPolicy)||
                    tryNative(wrongOwner,true,denyNativeGrant,nativeCommandPolicy)||
                    tryNative(wrongControlBlock,true,denyNativeGrant,nativeCommandPolicy)||

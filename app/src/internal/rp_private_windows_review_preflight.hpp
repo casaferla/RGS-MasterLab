@@ -46,6 +46,17 @@ public:
             u.native_format==v.native_format&&u.source_range==v.source_range&&
             u.analysis_range==v.analysis_range&&u.scope_origin==v.scope_origin;
     }
+    // Exact observation equality includes weak owner control blocks, not
+    // merely matching numerical endpoint descriptions or object addresses.
+    [[nodiscard]] static bool exact_native_observation(const NativeEndpointReceipt& a,
+        const NativeEndpointReceipt& b){
+        return !a.input_identity.expired()&&!b.input_identity.expired()&&
+            !a.owner_identity.expired()&&!b.owner_identity.expired()&&
+            !a.input_identity.owner_before(b.input_identity)&&!b.input_identity.owner_before(a.input_identity)&&
+            !a.owner_identity.owner_before(b.owner_identity)&&!b.owner_identity.owner_before(a.owner_identity)&&
+            a.input_identity.lock()==b.input_identity.lock()&&
+            exact_receipt(a.parked,b.parked)&&a.endpoint==b.endpoint;
+    }
     [[nodiscard]] static core::Result<Receipt> inspect(Chain& chain,
         const Chain::DownstreamTap& tap,const std::shared_ptr<const Input>& input,
         Mode mode,bool explicitChoice,const std::atomic<bool>* cancel=nullptr)
