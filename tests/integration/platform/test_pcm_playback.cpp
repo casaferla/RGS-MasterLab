@@ -134,6 +134,7 @@ private slots:
     void interventionStoppedOnlyPositive();
     void interventionStoppedOnlyRetirementRecovery();
     void interventionStoppedEndpointPlanIdentity();
+    void interventionActualStoppedEndpointObservation();
     void interventionWorkerRejectsUnownedCommandsWithoutDevice();
     void clearBeforeOwnerDestructionLeavesNoBorrowedInput();
     void repeatedWavAndPcmReplacementUsesOneEngine();
@@ -337,6 +338,44 @@ void PcmPlaybackTest::interventionStoppedEndpointPlanIdentity()
     QCOMPARE(state->candidates.load(),1U);
     QCOMPARE(state->starts.load(),0U);
     QCOMPARE(state->enqueues.load(),0U);
+}
+
+void PcmPlaybackTest::interventionActualStoppedEndpointObservation()
+{
+    using namespace platform::windows;
+    using Arm=core::AlternatingLoopClock::Arm;
+    WindowsAudioPlaybackService service;
+    unsigned available=0,unavailable=0;
+    for(const int rate:{44100,48000,88200,96000,176400,192000}){
+        for(const auto layout:{audio::ChannelLayout::MONO_C,audio::ChannelLayout::STEREO_LR}){
+            const auto a=stopped_native_buffer(rate,layout);
+            const auto before=service.preflight_intervention_pair(a->view(),a->view(),a,a,
+                {},Arm::without_intervention,false,.5,false);
+            QVERIFY(before);
+            const auto plan=service.probe_stopped_intervention_endpoint(*before.value(),a->view().format(),.5);
+            if(plan){
+                ++available;
+                QVERIFY(plan.value()->well_formed()&&!plan.value()->qualification_only&&
+                    plan.value()->parked==*before.value()&&plan.value()->native_rate_hz==rate&&
+                    plan.value()->channels==static_cast<int>(a->view().format().channel_count())&&
+                    plan.value()->common_gain==.5);
+                qInfo("AH_ACTUAL_NATIVE_ENDPOINT_OBSERVED rate=%d channels=%d",rate,plan.value()->channels);
+            }else{
+                ++unavailable;
+                QVERIFY(plan.error()->message()=="AH_STOPPED_NATIVE_ENDPOINT_UNAVAILABLE"||
+                    plan.error()->message()=="AH_STOPPED_ENDPOINT_CHANGED_DURING_OBSERVATION");
+                qInfo("AH_ACTUAL_NATIVE_ENDPOINT_UNAVAILABLE rate=%d channels=%d",rate,
+                    static_cast<int>(a->view().format().channel_count()));
+            }
+            const auto after=service.preflight_intervention_pair(a->view(),a->view(),a,a,
+                {},Arm::without_intervention,false,.5,false);
+            QVERIFY(after&&*after.value()==*before.value()&&after.value()->last_installation==0U);
+            auto stale=*before.value();++stale.last_installation;
+            QVERIFY(!service.probe_stopped_intervention_endpoint(stale,a->view().format(),.5));
+        }
+    }
+    QCOMPARE(available+unavailable,12U);
+    qInfo("AH_ACTUAL_NATIVE_ENDPOINT_OBSERVATION_COUNTS available=%u unavailable=%u",available,unavailable);
 }
 
 void PcmPlaybackTest::interventionWorkerRejectsUnownedCommandsWithoutDevice()
