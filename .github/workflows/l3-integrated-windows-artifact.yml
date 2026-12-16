@@ -378,17 +378,27 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_pcm_playback_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'RP_PAIRED_WORKER_EXE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-paired-worker.txt'
-          & $exe[0].FullName interventionWorkerRejectsUnownedCommandsWithoutDevice interventionStoppedOnlyPositive interventionStoppedOnlyRetirementRecovery interventionStoppedEndpointPlanIdentity interventionActualStoppedEndpointObservation -maxwarnings 0 -o "$report,txt"
+          & $exe[0].FullName interventionWorkerRejectsUnownedCommandsWithoutDevice interventionStoppedOnlyPositive interventionStoppedOnlyRetirementRecovery interventionStoppedEndpointPlanIdentity interventionActualStoppedEndpointObservation interventionActiveQualificationCapability interventionActiveQualificationMatrix interventionActiveQualificationRevocation interventionActiveQualificationPolicyBoundary -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed, 0 skipped,' -Quiet)) { throw "RP_PAIRED_WORKER_FAILURE=$code" }
-          foreach ($marker in @('interventionWorkerRejectsUnownedCommandsWithoutDevice','interventionStoppedOnlyPositive','interventionStoppedOnlyRetirementRecovery','interventionStoppedEndpointPlanIdentity','interventionActualStoppedEndpointObservation')) {
+          foreach ($marker in @('interventionWorkerRejectsUnownedCommandsWithoutDevice','interventionStoppedOnlyPositive','interventionStoppedOnlyRetirementRecovery','interventionStoppedEndpointPlanIdentity','interventionActualStoppedEndpointObservation','interventionActiveQualificationCapability','interventionActiveQualificationMatrix','interventionActiveQualificationRevocation','interventionActiveQualificationPolicyBoundary')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_PAIRED_WORKER_WITNESS_MISSING=$marker" }
           }
           foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
             foreach ($channels in @(1,2)) {
               $observations=@(Select-String -LiteralPath $report -Pattern "AH_ACTUAL_NATIVE_ENDPOINT_(OBSERVED|UNAVAILABLE) rate=$rate channels=$channels\s*$")
               if ($observations.Count -ne 1) { throw "AH_ACTUAL_NATIVE_ENDPOINT_OBSERVATION_MISSING_OR_DUPLICATED=$rate/$channels" }
+            }
+          }
+          foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
+            foreach ($channels in @(1,2)) {
+              foreach ($encoding in @(0,1)) {
+                foreach ($loop in @(0,1)) {
+                  $active=@(Select-String -LiteralPath $report -Pattern "AH_ACTIVE_QUALIFICATION_PASS rate=$rate channels=$channels encoding=$encoding loop=$loop\s*$")
+                  if ($active.Count -ne 1) { throw "AH_ACTIVE_QUALIFICATION_WITNESS_MISSING_OR_DUPLICATED=$rate/$channels/$encoding/$loop" }
+                }
+              }
             }
           }
       - name: Verify RP actual RAW owner diagnostic seam
