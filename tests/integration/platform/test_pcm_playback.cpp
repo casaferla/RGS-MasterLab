@@ -1,5 +1,6 @@
 #include "playback_support.hpp"
 #include "stopped_pair_qualification.hpp"
+#include "stopped_pair_endpoint.hpp"
 #include "../../unit/audio/wav_test_support.hpp"
 
 #include <rgsml/audio/audio_buffer.hpp>
@@ -132,6 +133,7 @@ private slots:
     void borrowedPartialTimelineAndLoopUseTheExistingEngine();
     void interventionStoppedOnlyPositive();
     void interventionStoppedOnlyRetirementRecovery();
+    void interventionStoppedEndpointPlanIdentity();
     void interventionWorkerRejectsUnownedCommandsWithoutDevice();
     void clearBeforeOwnerDestructionLeavesNoBorrowedInput();
     void repeatedWavAndPcmReplacementUsesOneEngine();
@@ -272,6 +274,67 @@ void PcmPlaybackTest::interventionStoppedOnlyRetirementRecovery()
     QVERIFY(service->control_intervention_if_owned(*fresh.value(),retire));
     QVERIFY(!service->verify_stopped_intervention_owner(*fresh.value()));
     QCOMPARE(state->candidates.load(),2U);
+    QCOMPARE(state->starts.load(),0U);
+    QCOMPARE(state->enqueues.load(),0U);
+}
+
+void PcmPlaybackTest::interventionStoppedEndpointPlanIdentity()
+{
+    using namespace platform::windows;
+    using Arm=core::AlternatingLoopClock::Arm;
+    const auto state=std::make_shared<internal::StoppedPairQualification>(InterventionDeviceEncoding::ieee_f32);
+    auto service=internal::StoppedPairQualificationAccess::make(state);
+    QVERIFY(service);
+    auto a=stopped_native_buffer(48000,audio::ChannelLayout::STEREO_LR);
+    const auto before=service->preflight_intervention_pair(a->view(),a->view(),a,a,
+        {},Arm::without_intervention,false,.5,false);
+    QVERIFY(before);
+    const auto plan=service->probe_stopped_intervention_endpoint(*before.value(),a->view().format(),.5);
+    QVERIFY(plan&&plan.value()->well_formed()&&plan.value()->qualification_only);
+    using Plan=InterventionStoppedEndpointPlan;
+    const auto p=*plan.value();
+    QVERIFY(p.parked==*before.value()&&p.native_rate_hz==48000&&p.channels==2);
+    const auto select=[&](bool f,bool pcm){
+        return internal::stopped_endpoint_plan(*before.value(),"test-native",44100,48000,2,f,pcm,.5);
+    };
+    const auto both=select(true,true),pcm=select(false,true);
+    QVERIFY(both&&both.value()->encoding==InterventionDeviceEncoding::ieee_f32);
+    QVERIFY(pcm&&pcm.value()->encoding==InterventionDeviceEncoding::pcm_s16);
+    QVERIFY(!select(false,false));
+    QVERIFY(!internal::stopped_endpoint_plan(*before.value(),"",44100,48000,2,true,true,.5));
+    QVERIFY(!internal::stopped_endpoint_plan(*before.value(),"x",0,48000,2,true,true,.5));
+    QVERIFY(!internal::stopped_endpoint_plan(*before.value(),"x",44100,48000,3,true,true,.5));
+    QVERIFY(!internal::stopped_endpoint_plan(*before.value(),"x",44100,48000,2,true,true,0.));
+    const auto install=[&](const Plan& expected){
+        return service->prepare_intervention_pair(a->view(),a->view(),a,a,
+            {},Arm::without_intervention,false,.5,false,*before.value(),expected);
+    };
+    auto changed=p;changed.opaque_endpoint_id="different";QVERIFY(!install(changed));
+    changed=p;changed.preferred_rate_hz=44100;QVERIFY(!install(changed));
+    changed=p;changed.native_rate_hz=44100;QVERIFY(!install(changed));
+    changed=p;changed.channels=1;QVERIFY(!install(changed));
+    changed=p;changed.encoding=InterventionDeviceEncoding::pcm_s16;QVERIFY(!install(changed));
+    changed=p;changed.common_gain=.25;QVERIFY(!install(changed));
+    changed=p;changed.qualification_only=false;QVERIFY(!install(changed));
+    changed=p;++changed.parked.last_installation;QVERIFY(!install(changed));
+    QVERIFY(!service->prepare_intervention_pair(a->view(),a->view(),a,a,
+        {},Arm::without_intervention,false,.5,false,std::nullopt,p));
+    QCOMPARE(state->candidates.load(),0U);
+    state->endpoint_current=false;
+    QVERIFY(!service->probe_stopped_intervention_endpoint(*before.value(),a->view().format(),.5));
+    QVERIFY(!install(p));
+    state->endpoint_current=true;
+    const auto installed=install(p);
+    QVERIFY(installed);
+    const auto token=*installed.value();
+    const auto snap=service->intervention_snapshot_if_owned(token);
+    QVERIFY(snap&&snap.value()->finite_device&&p.matches(*snap.value()->finite_device));
+    QVERIFY(!service->probe_stopped_intervention_endpoint(*before.value(),a->view().format(),.5));
+    InterventionTransportRequest retire;retire.action=InterventionTransportAction::RETIRE;
+    QVERIFY(service->control_intervention_if_owned(token,retire));
+    QVERIFY(!install(p));
+    QVERIFY(!service->probe_stopped_intervention_endpoint(*before.value(),a->view().format(),.5));
+    QCOMPARE(state->candidates.load(),1U);
     QCOMPARE(state->starts.load(),0U);
     QCOMPARE(state->enqueues.load(),0U);
 }
