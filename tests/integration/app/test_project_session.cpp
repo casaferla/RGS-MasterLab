@@ -15034,6 +15034,38 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_SESSION_LIFECYCLE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                bool allowRefresh=true;
+                IssuerSession policySession(GrantPurpose::audition_permission,auditionIssuer,
+                    [&](const auto&){return allowRefresh;});
+                if(!policySession.approve(observed,true))return fail("Windows native issuer refresh setup");
+                auto policySource=policySession.source();
+                const auto policyGrant=policySource.query(observed);
+                allowRefresh=false;
+                if(!policyGrant||policySource.query(observed)||!policyGrant->lifetime.expired())
+                    return fail("Windows native issuer policy denial did not revoke");
+                allowRefresh=true;
+                if(policySource.query(observed)||policySession.approve(observed,true))
+                    return fail("Windows native issuer policy denial renewed grant");
+                IssuerSession deniedSession(GrantPurpose::physical_protection,protectionIssuer,
+                    [](const auto&){return false;});
+                IssuerSession exceptionSession(GrantPurpose::physical_protection,protectionIssuer,
+                    [](const auto&)->bool{throw 1;});
+                if(deniedSession.approve(observed,true)||exceptionSession.approve(observed,true)||
+                   deniedSession.phase()!=IssuerSession::Phase::terminal||
+                   exceptionSession.phase()!=IssuerSession::Phase::terminal)
+                    return fail("Windows native issuer false or throwing decision");
+                auto transientIssuer=std::make_shared<const int>(81);
+                IssuerSession transientSession(GrantPurpose::physical_protection,transientIssuer,
+                    [](const auto&){return true;});
+                if(!transientSession.approve(observed,true))return fail("Windows native issuer expiry setup");
+                auto transientSource=transientSession.source();
+                const auto transientGrant=transientSource.query(observed);
+                transientIssuer.reset();
+                if(!transientGrant||transientSource.query(observed)||!transientGrant->lifetime.expired())
+                    return fail("Windows native issuer source expiry did not revoke");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_SESSION_POLICY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
