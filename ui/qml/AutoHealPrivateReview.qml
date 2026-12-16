@@ -77,7 +77,9 @@ Item {
         spacing: 2
         RowLayout {
             Layout.fillWidth: true
+            Layout.minimumHeight: 20
             Layout.preferredHeight: 20
+            Layout.maximumHeight: 20
             spacing: 4
             Label {
                 objectName: "privateReviewStatus"
@@ -93,7 +95,9 @@ Item {
             Button {
                 objectName: "privateReviewClose"
                 text: "Close"
+                Layout.minimumHeight: 0
                 Layout.preferredHeight: 20
+                Layout.maximumHeight: 20
                 Layout.preferredWidth: 52
                 padding: 2
                 font.pixelSize: 10
@@ -107,13 +111,15 @@ Item {
         }
         RowLayout {
             Layout.fillWidth: true
+            Layout.minimumHeight: 25
             Layout.preferredHeight: 25
+            Layout.maximumHeight: 25
             spacing: 3
             Button {
                 objectName: "privateReviewPlay"
                 text: "Play"
                 padding: 2; font.pixelSize: 10
-                Layout.fillWidth: true; Layout.preferredHeight: 25
+                Layout.fillWidth: true; Layout.minimumHeight: 0; Layout.preferredHeight: 25; Layout.maximumHeight: 25
                 enabled: root.allowed("play")
                 property var gesture: null
                 onPressed: gesture = root.capture("play")
@@ -124,7 +130,7 @@ Item {
                 objectName: "privateReviewPause"
                 text: "Pause"
                 padding: 2; font.pixelSize: 10
-                Layout.fillWidth: true; Layout.preferredHeight: 25
+                Layout.fillWidth: true; Layout.minimumHeight: 0; Layout.preferredHeight: 25; Layout.maximumHeight: 25
                 enabled: root.allowed("pause")
                 property var gesture: null
                 onPressed: gesture = root.capture("pause")
@@ -135,7 +141,7 @@ Item {
                 objectName: "privateReviewStop"
                 text: "Stop"
                 padding: 2; font.pixelSize: 10
-                Layout.fillWidth: true; Layout.preferredHeight: 25
+                Layout.fillWidth: true; Layout.minimumHeight: 0; Layout.preferredHeight: 25; Layout.maximumHeight: 25
                 enabled: root.allowed("stop")
                 property var gesture: null
                 onPressed: gesture = root.capture("stop")
@@ -147,7 +153,7 @@ Item {
                 objectName: "privateReviewArm"
                 text: "A / B: " + (root.arm || "—")
                 padding: 2; font.pixelSize: 10
-                Layout.fillWidth: true; Layout.preferredHeight: 25
+                Layout.fillWidth: true; Layout.minimumHeight: 0; Layout.preferredHeight: 25; Layout.maximumHeight: 25
                 enabled: root.manualAllowed
                 property var gesture: null
                 Accessible.name: "Switch intervention arm; A module input, B candidate"
@@ -159,7 +165,7 @@ Item {
                 objectName: "privateReviewAutomatic"
                 text: root.available && reviewModel.automatic ? "Auto ON" : "Auto OFF"
                 padding: 2; font.pixelSize: 10
-                Layout.fillWidth: true; Layout.preferredHeight: 25
+                Layout.fillWidth: true; Layout.minimumHeight: 0; Layout.preferredHeight: 25; Layout.maximumHeight: 25
                 enabled: root.allowed("automatic")
                 property var gesture: null
                 Accessible.name: "Toggle automatic A/B comparison"
@@ -170,7 +176,9 @@ Item {
         }
         RowLayout {
             Layout.fillWidth: true
+            Layout.minimumHeight: 20
             Layout.preferredHeight: 20
+            Layout.maximumHeight: 20
             spacing: 4
             Rectangle {
                 id: rail

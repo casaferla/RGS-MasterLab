@@ -1707,6 +1707,16 @@ Window {
     QVERIFY(status&&play&&close);
     QVERIFY(status->property("text").toString().contains(QStringLiteral("LAB ONLY")));
     QVERIFY(play->isEnabled()&&close->isEnabled());
+    for(const auto* name:{"privateReviewStatus","privateReviewPlay","privateReviewPause",
+                         "privateReviewStop","privateReviewArm","privateReviewAutomatic",
+                         "privateReviewClose","privateReviewSeekRail","privateReviewTime"}){
+        auto* item=panel->findChild<QQuickItem*>(QString::fromLatin1(name));
+        QVERIFY(item&&item->width()>0&&item->height()>0);
+        const auto origin=item->mapToItem(panel,QPointF{0,0});
+        QVERIFY(origin.x()>=-1.0&&origin.y()>=-1.0&&
+                origin.x()+item->width()<=panel->width()+1.0&&
+                origin.y()+item->height()<=panel->height()+1.0);
+    }
     QVERIFY(invoke("savePlay"));
     QVERIFY(window->setProperty("revisionKey",QStringLiteral("9007199254740994")));
     QVERIFY(!invoke("sendSaved"));
@@ -1714,6 +1724,13 @@ Window {
     QVERIFY(invoke("savePlay")&&invoke("sendSaved"));
     QCOMPARE(window->property("request").toString(),QStringLiteral("play/9007199254740994/0/false"));
     QVERIFY(play->isEnabled()); // no optimistic state transition
+    const auto priorClicks=window->property("calls").toInt();
+    window->requestActivate();
+    QTest::qWait(60);
+    QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,
+        play->mapToScene(QPointF{play->width()/2,play->height()/2}).toPoint());
+    QTRY_COMPARE(window->property("calls").toInt(),priorClicks+1);
+    QCOMPARE(window->property("request").toString(),QStringLiteral("play/9007199254740994/0/false"));
     QVERIFY(invoke("sendArm"));
     QCOMPARE(window->property("request").toString(),QStringLiteral("b/9007199254740994/0/false"));
     QCOMPARE(panel->property("arm").toString(),QStringLiteral("A"));
