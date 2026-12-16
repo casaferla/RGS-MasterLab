@@ -36,7 +36,10 @@ Item {
         if (root.linkedModule || !root.viewModel) return false
         // Focus alone is never a numerical edit of a rounded projection.
         if (!gainInput.userEdited) return !root.hasError
-        const accepted = root.viewModel.setGainDbText(gainInput.text)
+        const token = gainInput.text.trim()
+        const normalized = /^[+-]?(?:\d+,\d*|,\d+)$/.test(token)
+            ? token.replace(",", ".") : token
+        const accepted = root.viewModel.setGainDbText(normalized)
         gainInput.userEdited = false
         gainInput.text = root.draftGainText
         return accepted
