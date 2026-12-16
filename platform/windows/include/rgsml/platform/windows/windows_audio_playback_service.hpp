@@ -298,6 +298,18 @@ public:
 
 private:
     friend class internal::StoppedPairQualificationAccess;
+    [[nodiscard]] core::Result<std::uint64_t> prepare_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,const InterventionStoppedEndpointPlan& expected);
+    [[nodiscard]] core::Status control_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,InterventionTransportRequest request);
+    [[nodiscard]] core::Status advance_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,std::uint64_t frames);
     explicit WindowsAudioPlaybackService(std::shared_ptr<internal::StoppedPairQualification> qualification);
     class Impl;
     std::unique_ptr<Impl> impl_;

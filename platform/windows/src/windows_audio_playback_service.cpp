@@ -1825,20 +1825,38 @@ public:
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
         bool automatic,double commonGain,bool protectLoopDevice,
         std::optional<InterventionParkedReadback> expectedStoppedOnly,
-        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint)
+        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint,
+        std::shared_ptr<internal::StoppedPairQualification> activePermit={})
     {
         if(!ready_||!worker_)
             return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
         if(QThread::currentThread()==worker_->thread())
             return worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint);
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint,activePermit);
         std::optional<core::Result<std::uint64_t>> result;
         const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
             result.emplace(worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint));
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint,activePermit));
         },Qt::BlockingQueuedConnection);
         if(!invoked||!result)return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_INSTALL_INVOKE_FAILED");
         return std::move(*result);
+    }
+
+    [[nodiscard]] core::Status control_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,InterventionTransportRequest request)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.control_active_qualification(permit,token,request);
+        });
+    }
+    [[nodiscard]] core::Status advance_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,std::uint64_t frames)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.advance_active_qualification(permit,token,frames);
+        });
     }
 
     [[nodiscard]] core::Status control_intervention_if_owned(
@@ -2565,6 +2583,33 @@ WindowsAudioPlaybackService::preflight_intervention_pair(
 {
     return impl_->preflight_intervention_pair(withIntervention,withoutIntervention,
         withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice);
+}
+
+core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_active_qualification(
+    const std::shared_ptr<internal::StoppedPairQualification>& permit,
+    audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+    std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+    std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+    bool automatic,double commonGain,const InterventionStoppedEndpointPlan& expected)
+{
+    if(!permit)return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_INSTALL_REFUSED");
+    return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
+        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,
+        loop.has_value(),expected.parked,expected,permit);
+}
+
+core::Status WindowsAudioPlaybackService::control_active_qualification(
+    const std::shared_ptr<internal::StoppedPairQualification>& permit,
+    std::uint64_t token,InterventionTransportRequest request)
+{
+    return impl_->control_active_qualification(permit,token,request);
+}
+
+core::Status WindowsAudioPlaybackService::advance_active_qualification(
+    const std::shared_ptr<internal::StoppedPairQualification>& permit,
+    std::uint64_t token,std::uint64_t frames)
+{
+    return impl_->advance_active_qualification(permit,token,frames);
 }
 
 core::Status WindowsAudioPlaybackService::control_intervention_if_owned(
