@@ -934,8 +934,10 @@ public:
             timer_->stop();
         }
         if(interventionOwner_){
+            if(nativeActivePermit_)nativeActivePermit_->revoke();
             auto cleared=engine_.clear();
             if(cleared){interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;
+                nativeActivePermit_.reset();
                 activeQualificationOutput_=nullptr;activeQualificationRevoked_=false;}
             return cleared;
         }
@@ -1043,8 +1045,12 @@ public:
         bool automatic,double commonGain,bool protectLoopDevice,
         std::optional<InterventionParkedReadback> expectedStoppedOnly,
         std::optional<InterventionStoppedEndpointPlan> expectedEndpoint,
-        std::shared_ptr<internal::StoppedPairQualification> activePermit={})
+        std::shared_ptr<internal::StoppedPairQualification> activePermit={},
+        std::shared_ptr<internal::NativePairAuthority> nativePermit={})
     {
+        if(nativePermit&&(qualification_||activePermit||!expectedStoppedOnly||!expectedEndpoint||
+           expectedEndpoint->qualification_only||nativePermit->plan()!=*expectedEndpoint||!nativePermit->live()))
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_INSTALL_REFUSED");
         if(activePermit&&(!qualification_||activePermit!=qualification_||
            !activePermit->active_capable||!activePermit->command_authority.load(std::memory_order_acquire)||
            !expectedStoppedOnly||!expectedEndpoint||!expectedEndpoint->qualification_only))
@@ -1089,6 +1095,8 @@ public:
             if(!last||*last.value()!=*plan)
                 return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_PLAN_CHANGED");
         }
+        if(nativePermit&&(!plan||*plan!=nativePermit->plan()||!nativePermit->live()))
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_INSTALL_REVOKED");
         auto* activeOutput=activePermit?
             dynamic_cast<ActiveQualificationOutput*>(output.value()->output.get()):nullptr;
         if(activePermit&&!activeOutput)
@@ -1107,6 +1115,7 @@ public:
         interventionProtectedLoop_=protectLoopDevice;
         interventionStoppedOnly_=expectedStoppedOnly.has_value();
         activeQualificationOutput_=activeOutput;
+        nativeActivePermit_=std::move(nativePermit);
         activeQualificationRevoked_=false;
         interventionDeviceRevoked_=false;
         if(interventionDevice_)interventionDevice_->installation=interventionOwner_;
@@ -1124,6 +1133,7 @@ public:
             return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_ONLY_NO_COMMAND_AUTHORITY");
         // Even a faulted pair can be retired by its exact owner.
         if(request.action==InterventionTransportAction::RETIRE){
+            if(nativeActivePermit_)nativeActivePermit_->revoke();
             // Preserve only a healthy, actually compared finite binding.
             // No PCM owner, queue, or permission to play survives clear.
             retiredInterventionDevice_.reset();
@@ -1138,6 +1148,7 @@ public:
                 if(compared)retiredInterventionDevice_=std::move(interventionDevice_);
                 interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;
                 activeQualificationOutput_=nullptr;activeQualificationRevoked_=false;
+                nativeActivePermit_.reset();
                 refresh_retired_intervention_device();
             }else if(interventionDevice_){
                 // A failed retirement is not a healthy comparison. A
@@ -1272,7 +1283,7 @@ public:
         // No endpoint query: a disconnected endpoint cannot invalidate
         // the already accepted upstream PCM stage. Exact retirement is
         // still required; no physical protection is asserted here.
-        if(!expected||expected!=interventionOwner_||!interventionStoppedOnly_||activeQualificationOutput_)
+        if(!expected||expected!=interventionOwner_||!interventionStoppedOnly_||activeQualificationOutput_||nativeActivePermit_)
             return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_OWNER_REQUIRED");
         const auto snap=engine_.snapshot();
         const auto policy=engine_.intervention_policy_readback();
@@ -1767,6 +1778,7 @@ private:
     bool interventionDeviceRevoked_{false};
     bool interventionProtectedLoop_{false};
     bool interventionStoppedOnly_{false};
+    std::shared_ptr<internal::NativePairAuthority> nativeActivePermit_;
     ActiveQualificationOutput* activeQualificationOutput_{nullptr}; // borrowed from engine, worker thread only
     bool activeQualificationRevoked_{false};
     std::uint64_t interventionSerial_{0};
