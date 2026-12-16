@@ -902,7 +902,16 @@ public:
         timer_->setTimerType(Qt::PreciseTimer);
         QObject::connect(timer_, &QTimer::timeout, this, [this] {
             // Laboratory transport has an explicit, deterministic clock.
-            if(activeQualificationOutput_)return;
+            if(activeQualificationOutput_){
+                // Watchdog only; no implicit consumption or pumping.
+                if(!activeQualificationRevoked_&&
+                   (!qualification_->command_authority.load(std::memory_order_acquire)||
+                    !check_intervention_device())){
+                    activeQualificationRevoked_=true;
+                    (void)engine_.stop();
+                }
+                return;
+            }
             refresh_retired_intervention_device();
             if(!check_intervention_device())return;
             static_cast<void>(engine_.tick());
@@ -1207,7 +1216,9 @@ public:
     {
         const auto gate=active_qualification_current(permit,token);
         if(!gate)return gate;
-        if(!activeQualificationOutput_->consume(frames))
+        const auto before=engine_.snapshot();
+        if(!before||before.value()->state!=core::PlaybackState::PLAYING||
+           !activeQualificationOutput_->consume(frames))
             return status_failure(core::ErrorCode::InvalidArgument,"AH_ACTIVE_QUALIFICATION_CLOCK_REFUSED");
         engine_.tick();
         const auto snap=engine_.snapshot();
@@ -1220,6 +1231,10 @@ public:
     {
         if(!expected||expected!=interventionOwner_)
             return failure<InterventionTransportSnapshot>(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
+        if(activeQualificationOutput_){
+            const auto gate=active_qualification_current(qualification_,expected);
+            if(!gate)return core::Result<InterventionTransportSnapshot>::failure(*gate.error());
+        }
         if(!check_intervention_device())return failure<InterventionTransportSnapshot>(
             core::ErrorCode::InvalidState,"AH_PAIR_DEVICE_BINDING_REVOKED");
         const auto snap=engine_.snapshot();
