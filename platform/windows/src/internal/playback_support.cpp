@@ -1429,6 +1429,8 @@ core::Status PlaybackEngine::set_loop(std::optional<core::FrameRange> loop)
     }
     if (interventionWithout_){
         if(loop_==loop)return core::Status::success();
+        if(loop_&&interventionCommonGain_!=1.0)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_PROJECTED_LOOP_IMMUTABLE");
         // A finite full-tap audition stays finite. Local comparison keeps
         // its existing explicit loop; neither route silently changes mode.
         if(!loop_||!loop||loop->begin()<sourceBegin_||loop->end().value()>duration_->value()||
