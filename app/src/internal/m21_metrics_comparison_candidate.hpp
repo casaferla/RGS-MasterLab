@@ -71,6 +71,13 @@ struct MeasuredTonalBandEnergy {
     double linear_energy{};
     bool fully_supported{};
 };
+// Supplemental DEVELOPMENT observations; the frozen nine-row comparator
+// and official Phase-6 carrier remain unchanged.
+struct CorrelationDistribution {
+    std::array<std::uint64_t,20> bins{};
+    std::uint64_t valid_windows{};
+    std::uint64_t total_windows{};
+};
 struct Snapshot {
     Column column{Column::prepared};
     std::uint64_t generation_token{};
@@ -87,6 +94,8 @@ struct Snapshot {
     std::vector<TonalBand> tonal_profile{};
     std::vector<SpectrumPoint> average_spectrum{};
     std::vector<MeasuredTonalBandEnergy> measured_band_energy_1_12{};
+    Cell short_term_p50_lufs{};
+    CorrelationDistribution correlation_distribution{};
 };
 // Qt UI STATUS-ONLY projection. A receipt has no double, spectral
 // vector, tonal profile, metric Cell, reference audio or producer permission.
@@ -339,6 +348,14 @@ private:
             return false;
         for(const auto& c:incoming.metrics)
             if(!valid_cell_storage(c))return false;
+        if(!valid_cell_storage(incoming.short_term_p50_lufs))return false;
+        const auto& distribution=incoming.correlation_distribution;
+        std::uint64_t counted=0;
+        for(const auto n:distribution.bins){
+            if(n>distribution.total_windows-counted)return false;
+            counted+=n;
+        }
+        if(counted!=distribution.valid_windows||counted>distribution.total_windows)return false;
         return valid_private_tonal_profile(incoming)&&valid_private_spectrum(incoming);
     }
     std::array<std::uint64_t,3> expected_{};
