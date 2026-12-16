@@ -3401,6 +3401,26 @@ QtObject {
                 unified->property("privateReviewModel").value<QObject*>()==privateFixture.get()&&
                 privateFixture->property("bindingKey").toString()==privateBinding&&
                 privateFixture->property("commands").toInt()==0&&privateFixture->property("closes").toInt()==0);
+            const auto privateTarget=[&]{
+                QVariant result;
+                return QMetaObject::invokeMethod(win,"requestAuditionTarget",Q_RETURN_ARG(QVariant,result),
+                    Q_ARG(QVariant,QVariant{QStringLiteral("PREPARED")}))&&result.toBool();
+            };
+            const auto* privateMasterButton=win->findChild<QQuickItem*>(QStringLiteral("adaptiveModeToggle_Gold"));
+            const auto* privateSourceButton=win->findChild<QQuickItem*>(QStringLiteral("sourceOpenButton"));
+            const auto* privatePlayButton=win->findChild<QQuickItem*>(QStringLiteral("playPauseButton"));
+            const auto* privateStopButton=win->findChild<QQuickItem*>(QStringLiteral("stopButton"));
+            const bool privateRefused=privateOpen&&!requestWorkspace(QStringLiteral("GOLD_AUTOMATCH"))&&
+                !privateTarget()&&!injectPrivate(nullptr)&&
+                privateMasterButton&&!privateMasterButton->isEnabled()&&
+                privateSourceButton&&!privateSourceButton->isEnabled()&&
+                privatePlayButton&&!privatePlayButton->isEnabled()&&
+                privateStopButton&&!privateStopButton->isEnabled();
+            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            logPrivate("autoheal-private-main-exclusion",privateRefused&&privatePanel&&privatePanel->isVisible()&&
+                !win->property("masteringWorkspace").toBool()&&
+                panel->property("activeContextMode").toString()==QStringLiteral("PREPARE_RESTORATION"));
             panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
             settleWorkspace();
             const auto findFloating=[&](const QString& id)->QQuickWindow*{
