@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_delta_permissions.hpp"
 #include "l3_canonical_seed_protected_ids.hpp"
+#include "l3_canonical_deq_default_reuse.hpp"
 
 namespace rgsml::app::l3_automatch::canonical {
 // Independent publication-boundary check for direct Joint / Sequential.
@@ -101,7 +102,9 @@ namespace rgsml::app::l3_automatch::canonical {
             const auto* after=std::get_if<dsp::DynamicEqParameters>(&change.after);
             if(!before||!after||before->bands().size()>after->bands().size())return false;
             if(before->bands().size()!=after->bands().size()){
-                if(!permissions.allow_existing_band_addition||change.prior_bypass)return false;
+                if(!permissions.allow_existing_band_addition)return false;
+                if(change.prior_bypass&&(!permissions.allow_existing_activation||
+                   !deq_factory_default(*before)))return false;
                 for(std::size_t k=0;k<before->bands().size();++k){
                     const auto& a=before->bands()[k].spec();const auto& b=after->bands()[k].spec();
                     if(a.band_id!=b.band_id||a.routing!=b.routing||a.enabled!=b.enabled)return false;
