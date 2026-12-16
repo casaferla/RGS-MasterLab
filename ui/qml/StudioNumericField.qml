@@ -28,8 +28,11 @@ Item {
     // TextInput changes must not be overwritten by a synchronous changed().
     property bool textDirty: false
     property bool committingText: false
+    // Band identity may change without changing the displayed number.
+    readonly property string editBandIdentity: viewModel && viewModel.selectedBandId !== undefined
+        ? String(viewModel.selectedBandId) : ""
     function syncCanonicalText() {
-        if (input.text !== rawText) input.text = rawText
+        if (input && input.text !== rawText) input.text = rawText
         textDirty = false
     }
     onRawTextChanged: {
@@ -41,6 +44,8 @@ Item {
     }
     onViewModelChanged: if (!committingText) syncCanonicalText()
     onFieldNameChanged: if (!committingText) syncCanonicalText()
+    onEditBandIdentityChanged: if (!committingText) syncCanonicalText()
+    onEnabledChanged: if (!enabled && !committingText) syncCanonicalText()
     Component.onCompleted: syncCanonicalText()
     function stageText() {
         if (!viewModel || !textDirty) return false
@@ -64,8 +69,8 @@ Item {
         return accepted !== false
     }
     function commitText() {
-        if (!viewModel) return false
-        if (!textDirty) return true
+        if (!viewModel || !enabled || committingText) return false
+        if (!textDirty) return !isInvalid
         committingText = true
         let accepted = false
         try {
