@@ -14765,6 +14765,37 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                             return fail("Windows actual QML positive crop seek and consumption");
                         qInfo("AH_WINDOWS_QML_WORKER_SEEK_PASS rate=%d channels=%d family=%d",
                             nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()));
+                        // Preserve the actual consumed watermark: changing policy
+                        // must not flush or rewrite already accepted PCM.
+                        const auto policyStep=[&](bool automatic,const QString& expectedArm,bool manualSwitch){
+                            const auto oldArm=gui.consumed_arm();
+                            const auto queued=controlled->queued_frames.load();
+                            const auto consumed=controlled->consumed_frames.load();
+                            const auto before=commands;
+                            if(oldArm.isEmpty()||!queued||
+                               !(manualSwitch?qml->switchArm():qml->send(QStringLiteral("automatic")))||
+                               commands!=before+1U||gui.automatic()!=automatic||
+                               !gui.policy_pending()||gui.consumed_arm()!=oldArm||
+                               controlled->queued_frames.load()!=queued||
+                               controlled->consumed_frames.load()!=consumed||!qml->matches(gui))
+                                return false;
+                            // Pending policy blocks both switch and seek, even
+                            // if another click would target a different arm.
+                            if(qml->switchArm()||qml->send(QStringLiteral("automatic"))||
+                               qml->seekFraction((static_cast<double>(gui.crop_begin())+0.5)/sourceFrames)||
+                               commands!=before+1U)
+                                return false;
+                            if(!windowsStopped.advance_active_qualification(queued)||!gui.refresh()||
+                               !gui.policy_pending()||!qml->matches(gui)||
+                               !windowsStopped.advance_active_qualification(1U)||!gui.refresh()||
+                               gui.policy_pending()||gui.consumed_arm()!=expectedArm||
+                               gui.automatic()!=automatic||!qml->matches(gui))
+                                return false;
+                            return true;
+                        };
+                        const auto pinnedArm=gui.consumed_arm();
+                        if(!policyStep(false,pinnedArm,false))
+                            return fail("Windows actual QML automatic off pins consumed arm");
                     }
                 }else{
                     if(!windowsStopped.advance_active_qualification(length-1U))
