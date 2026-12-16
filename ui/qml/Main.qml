@@ -4002,7 +4002,7 @@ ApplicationWindow {
                         id: autoMatchResultsPanel
                         objectName: "autoMatchResultsPanel"
                         parent: compactEditorSlot
-                        panelAccent: workspaceAccentTheme.amPrimary
+                        panelAccent: root.accent
                         visible: adaptiveContextWorkspace.matching && autoMatchAmounts.resultsRequested && !!root.appAutoMatchModel
                             && (root.appAutoMatchModel.canAdopt || root.appAutoMatchModel.transferBusy
                                 || root.appAutoMatchModel.transferReady || (autoMatchAmounts.historyRequested && autoMatchAmounts.historyAvailable))
@@ -4205,8 +4205,14 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
+                                        Layout.leftMargin: 4
+                                        Layout.rightMargin: 4
+                                        spacing: 8
                                         StudioButton {
                                             objectName: "autoMatchAdoptButton"
+                                            tone: "primary"
+                                            accentColor: root.accent
+                                            illuminatedAction: true
                                             ToolTip.text: "Accept the reviewed match or the indicated removal / suspension."
                                             ToolTip.visible: autoMatchAdoptButtonDwell.ready
                                             ToolTip.delay: 0
