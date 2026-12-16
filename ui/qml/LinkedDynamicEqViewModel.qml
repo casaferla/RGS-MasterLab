@@ -155,13 +155,14 @@ QtObject {
         rememberBand(committedBands[index].bandId)
     }
     function setDraftFieldText(field, text) {
-        if (!manualEditable || !loaded) return
+        if (!manualEditable || !loaded) return false
         if (draftField.length && (draftField !== field || draftBandId !== selectedBandId)
-            && !commitDraft()) return
+            && !commitDraft()) return false
         graphDraft=null
         draftBandId=selectedBandId
         draftField=field
         draftText=String(text)
+        return true
     }
     function setDraftFieldValue(field, value) { setDraftFieldText(field, formatNumber(field, value)) }
     function commitDraft() {
