@@ -732,9 +732,63 @@ def parse_private_iso(report, case, cap, result, expected):
             "iterative":iterative,"residual_guided":guided}
 
 
-def parse_report(report, profile, external_expected=False, iso_online=None):
+def verify_terminal_host(report,case,predictive):
+    fixed=rows(report,"V3_NEAR_NEUTRAL_FIXED",case)
+    expanded=rows(report,"V3_TERMINAL_HOST_FIXED",case)
+    require(len(fixed)==len(expanded)==1 and expanded[0]["equivalent"]=="1",
+            "terminal host Fixed identity witness")
+    for k in "TDSL":
+        require(math.isclose(finite(fixed[0],k),finite(expanded[0],k),
+                    rel_tol=1e-10,abs_tol=1e-10),"terminal host Fixed numerical drift")
+    outcomes=rows(report,"V3_TERMINAL_HOST_END",case)
+    require(len(outcomes)==4,"terminal host comparison incomplete")
+    arms={}
+    for row in outcomes:
+        mode,engine=row["placement"],row["engine"]
+        require(mode in ("upstream","terminal") and engine in ("predictive","iterative"),
+                "unknown terminal host arm")
+        key=mode+"_"+engine
+        require(key not in arms,"duplicate terminal host arm")
+        claims,receipts,fresh,verified=(int(row[k]) for k in ("claims","receipts","fresh","verified"))
+        require(int(row["cap"])==8 and 1<=claims<=8 and 1<=receipts<=claims and
+                0<=fresh<=1 and verified in (0,1) and verified<=fresh,"terminal host accounting")
+        anchor,target=finite(row,"anchor_tds"),finite(row,"target_lufs")
+        require(math.isclose(anchor,predictive["anchor_tds"],rel_tol=0,abs_tol=1e-10) and
+                math.isclose(target,predictive["target_lufs"],rel_tol=0,abs_tol=1e-10),
+                "terminal host anchor drift")
+        tds,lufs=finite(row,"final_tds"),finite(row,"final_lufs")
+        require((verified and 0<=tds<anchor-1e-12 and abs(lufs-target)<=0.05) or
+                (not verified and tds==-1.0),"terminal host final evidence")
+        arms[key]={"claims":claims,"receipts":receipts,"fresh":fresh,"verified":bool(verified),
+                   "tds":tds if verified else None,"lufs":lufs if verified else None}
+    return {"case":case,"anchor_tds":predictive["anchor_tds"],"target_lufs":predictive["target_lufs"],
+            "scope":"native_host_expanded_neutral_fixture_not_apply","arms":arms}
+
+
+
+def parse_private_terminal(report,case,cap,iso,expected):
+    mode=rows(report,"V3_PRIVATE_TERMINAL_MODE",case)
+    require(len(mode)==int(expected),"private terminal mode mismatch")
+    if not expected:
+        require(not rows(report,"V3_TERMINAL_HOST_END",case) and
+                not rows(report,"V3_TERMINAL_HOST_FIXED",case),"unexpected terminal evidence")
+        return None
+    require(cap==8 and iso is not None and mode[0].get("policy")=="neutral_terminal_v1"
+            and mode[0].get("development_only")=="1","unknown private terminal policy")
+    if iso["status"]!="measured":
+        require(not rows(report,"V3_TERMINAL_HOST_END",case) and
+                not rows(report,"V3_TERMINAL_HOST_FIXED",case),"terminal results on refused anchor")
+        return {"policy":"neutral_terminal_v1","status":iso["status"]}
+    return {"policy":"neutral_terminal_v1","status":"measured",
+            **verify_terminal_host(report,case,iso["predictive"])}
+
+
+def parse_report(report, profile, external_expected=False, iso_online=None, terminal_online=None):
     if iso_online is None:
         iso_online=os.environ.get("RGS_V3_ISO_ONLINE")=="1"
+    if terminal_online is None:
+        terminal_online=os.environ.get("RGS_V3_TERMINAL_ONLINE")=="1"
+    require(not terminal_online or (iso_online and profile=="selective"),"terminal pilot requires online iso Selective")
     case, selector, cap = PROFILES[profile]
     require("Maximum amount of warnings exceeded" not in report, "truncated report")
     require("FAIL!" not in report and "QFATAL" not in report, "native test failed")
@@ -772,6 +826,7 @@ def parse_report(report, profile, external_expected=False, iso_online=None):
         require(not eligible and not matches and not domains, "inconsistent Fixed refusal")
         result["status"]="fixed_unavailable"
         result["iso_online"]=parse_private_iso(report,case,cap,result,iso_online)
+        result["terminal_online"]=parse_private_terminal(report,case,cap,result["iso_online"],terminal_online)
         return result
     require(eligible, "comparison without eligible Fixed")
     policy = rows(report, "V3_SIGNED_PROBE_POLICY", case)
@@ -819,16 +874,24 @@ def parse_report(report, profile, external_expected=False, iso_online=None):
     result["controlled_replay"] = parse_controlled_replay(report, case, result["fixed"]["domains"],
                                     {k: engines[k]["receipts"] for k in ("V2", "V3")})
     result["iso_online"]=parse_private_iso(report,case,cap,result,iso_online)
+    result["terminal_online"]=parse_private_terminal(report,case,cap,result["iso_online"],terminal_online)
     return result
 
 
-def execute(exe, prepared, reference, profile, timeout, log, external=None, iso_online=None):
+def execute(exe, prepared, reference, profile, timeout, log, external=None, iso_online=None, terminal_online=None):
     _, selector, _ = PROFILES[profile]
     env = os.environ.copy()
     if iso_online is not None:
         env.pop("RGS_V3_ISO_ONLINE",None)
         if iso_online:
             env["RGS_V3_ISO_ONLINE"]="1"
+    if terminal_online is not None:
+        env.pop("RGS_V3_TERMINAL_ONLINE",None)
+        if terminal_online:
+            env["RGS_V3_TERMINAL_ONLINE"]="1"
+    require(env.get("RGS_V3_TERMINAL_ONLINE")!="1" or
+            (env.get("RGS_V3_ISO_ONLINE")=="1" and profile=="selective"),
+            "terminal pilot requires online iso Selective")
     if env.get("RGS_V3_ISO_ONLINE")=="1":
         require(env.get("RGS_V3_CONTROLLED_LEVEL")!="1",
                 "choose online iso OR retrospective controlled replay")
@@ -1141,6 +1204,8 @@ def selftest_manifest():
 def run_corpus(args):
     iso_online=os.environ.get("RGS_V3_ISO_ONLINE")=="1"
     require(not iso_online or args.partition=="development", "online iso is development only")
+    require(os.environ.get("RGS_V3_TERMINAL_ONLINE")!="1" or (iso_online and args.profile=="selective"),
+            "terminal pilot requires online iso Selective")
     profiles = tuple(PROFILES) if args.profile == "both" else (args.profile,)
     require(args.partition != "holdout" or args.profile != "both",
             "choose one frozen profile before evaluating holdout")
@@ -1265,6 +1330,13 @@ def smoke(args):
         require(parsed["iso_online"]["status"]=="unavailable_fixed",
                 "online iso Fixed refusal not preserved")
         print("V3_PRIVATE_WAV_ISO_FIXED_REFUSAL_OK")
+        code, report = execute(args.exe,p,r,"selective",args.timeout,
+                               args.output / "terminal-fixed-refusal.txt",iso_online=True,terminal_online=True)
+        require(code==0,"terminal pilot synthetic transport failed")
+        parsed=parse_report(report,"selective",iso_online=True,terminal_online=True)
+        require(parsed["terminal_online"]["status"]=="unavailable_fixed",
+                "terminal pilot Fixed refusal not preserved")
+        print("V3_PRIVATE_WAV_TERMINAL_FIXED_REFUSAL_OK")
     return 0
 
 
