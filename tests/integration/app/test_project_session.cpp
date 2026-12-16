@@ -14839,6 +14839,26 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_PURPOSE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                auto wrongGrantEndpoint=scopeOnly;
+                wrongGrantEndpoint.physical_protection.observation.endpoint.opaque_endpoint_id+="-wrong-scope";
+                auto wrongGrantRevision=scopeOnly;
+                ++wrongGrantRevision.audition_permission.observation.parked.binding.source.request_revision;
+                auto wrongGrantMode=scopeOnly;
+                wrongGrantMode.physical_protection.observation.parked.mode=
+                    nativeMode==WindowsProbe::Mode::finite?WindowsProbe::Mode::protected_loop:WindowsProbe::Mode::finite;
+                auto foreignGrantInput=scopeOnly;
+                foreignGrantInput.audition_permission.observation=wrongControlBlock;
+                auto foreignGrantOwner=scopeOnly;
+                foreignGrantOwner.physical_protection.observation=wrongOwner;
+                auto labGrant=scopeOnly;
+                labGrant.audition_permission.observation=labObservation;
+                if(wrongGrantEndpoint.scoped_for(observed)||wrongGrantRevision.scoped_for(observed)||
+                   wrongGrantMode.scoped_for(observed)||foreignGrantInput.scoped_for(observed)||
+                   foreignGrantOwner.scoped_for(observed)||labGrant.scoped_for(observed))
+                    return fail("Windows native grants wrong scoped observation");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_SCOPE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
