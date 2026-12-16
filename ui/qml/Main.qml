@@ -58,6 +58,7 @@ ApplicationWindow {
             && privateReviewProductPort.retained === true)
     readonly property string privateReviewRecoveryKey:
         typeof privateReviewProductPort !== "undefined" && !!privateReviewProductPort
+            && typeof privateReviewProductPort.recoveryKey === "string"
             ? privateReviewProductPort.recoveryKey : ""
     function closePrivateReviewRecovery(key) {
         if (typeof privateReviewProductPort === "undefined" || !privateReviewProductPort
