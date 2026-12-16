@@ -14190,7 +14190,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     originalReceipt,WindowsProbe::EndpointPlan{originalReceipt.worker,
                     "negative-test-not-native",static_cast<int>(fs),static_cast<int>(fs),
                     static_cast<int>(channels),platform::windows::InterventionDeviceEncoding::ieee_f32,
-                    input->views()->common_gain,false}};
+                    input->views()->common_gain,false},input,serial.review_transport_owner_lifetime()};
+                // The fallback is a deliberately false endpoint descriptor
+                // for negative tests only, never evidence of hardware.
+                if(!observed.current_for(serial,input)||observed.current_for(serial,obsolete))
+                    return fail("Windows native receipt owner identity");
                 unsigned nativeParkCalls=0,nativeEndpointCalls=0,nativeGrantCalls=0;
                 unsigned nativeProtectionCalls=0,nativeCommandCalls=0;
                 const auto nativeParkPolicy=[&](const WindowsProbe::Receipt&){
@@ -14213,6 +14217,17 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 };
                 auto labObservation=observed;labObservation.endpoint.qualification_only=true;
                 auto staleObservation=observed;++staleObservation.parked.binding.source.request_revision;
+                auto wrongInput=observed;wrongInput.input_identity=obsolete;
+                auto wrongOwner=observed;wrongOwner.owner_identity=grant;
+                auto missingIdentity=observed;missingIdentity.input_identity.reset();
+                if(tryNative(wrongInput,true,denyNativeGrant,nativeCommandPolicy)||
+                   tryNative(wrongOwner,true,denyNativeGrant,nativeCommandPolicy)||
+                   tryNative(missingIdentity,true,denyNativeGrant,nativeCommandPolicy)||
+                   nativeParkCalls||nativeEndpointCalls||nativeGrantCalls)
+                    return fail("Windows native receipt foreign or missing identity reached callback");
+                qInfo("AH_WINDOWS_NATIVE_PROJECT_IDENTITY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 if(tryNative(observed,false,denyNativeGrant,nativeCommandPolicy)||
                    tryNative(observed,true,{},nativeCommandPolicy)||
                    tryNative(observed,true,denyNativeGrant,{})||
