@@ -107,3 +107,12 @@ La CI verifica l'audit numerico condiviso su tre famiglie sintetiche e il traspo
 
 ### CI096 — headroom-aware calibration, new research policy
 The same opt-in command now selects `anchor_tds_headroom_v2` in the CI096 package. CI095 remains the frozen baseline `anchor_tds_v1`. The admitted anchor's measured linear peak P gives a tentative gain radius in dB: min(original radius, max(0.05, 0.5*(ceiling dB - 20*log10(P)))). This shrinks the gain coordinate box as well as the calibration step; no increase of the original radius. The 0.05 dB exploratory floor is not a safety guarantee. All native gates, charges, tolerance, original non-gain radii, canonical V2 baseline and fresh verification are unchanged. Identical gain radius across the four online iso arms is checked by native assertions and Python audit; no use of refused observations for learning. The initial policy is heuristic, not a normative headroom estimate or production guarantee. Actual positive private WAV evidence requires a subsequent local repeat. Use a new result directory for CI096; do not overwrite CI095. No independent holdout use.
+
+### CI100 — private terminal gain placement pilot
+Development only, Selective only, explicit opt-in:
+```cmd
+set "RGS_V3_CONTROLLED_LEVEL="
+set "RGS_V3_ISO_ONLINE=1"
+set "RGS_V3_TERMINAL_ONLINE=1"
+```
+Use a qualified CI100 package and new output directory. Original CI096 online arms and canonical V2 baseline remain intact. Extra `terminal_online` summary compares V3 predictive and fixed-order iterative using input or terminal gain on the same expanded neutral topology. Each arm has cap 8 and at most one independent fresh replay; extra neutral Fixed setup and baseline research are not part of this cap. Native comparison requires equivalent original Fixed and measured anchor, no P2, no Apply. Retains actual final TDS/LUFS, counts, verification and elapsed time. The ordinary console verified_pair refers to the original V2/V3 pair, not these four arms; inspect `terminal_online` or native TXT. The existing external adapter may not preserve the new field; the native TXT is therefore required for positive pilot evidence. CI transports opt-in identical-WAV Fixed refusal and qualifies positive synthetic host cases; musical positive path remains to be tested locally. Use adequate timeout for the additional four searches. No reserved holdout. To disable only the new comparison, set `RGS_V3_TERMINAL_ONLINE=` in CMD.
