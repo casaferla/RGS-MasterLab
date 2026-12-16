@@ -14620,7 +14620,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QSignalSpy guiChanges(&gui,&Gui::changed);
                 bool reentrantRefused=true;
                 QObject::connect(&gui,&Gui::changed,&duplicateGui,[&]{
-                    reentrantRefused=reentrantRefused&&!gui.refresh()&&!gui.closeReview(gui.binding_id(),true);
+                    reentrantRefused=reentrantRefused&&!gui.refresh()&&!gui.closeReview(gui.binding_id(),true)&&
+                        !gui.start_observation()&&!gui.stop_observation();
                 });
                 if(gui.attach(windowsStopped,false)||gui.attached()||gui.available()||
                    !gui.attach(windowsStopped,true)||duplicateGui.attach(windowsStopped,true)||
@@ -14632,7 +14633,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    gui.crop_begin()!=g.crop.begin().value()||gui.crop_end()!=g.crop.end().value()||
                    gui.cursor_frame()!=g.crop.begin().value()||gui.state_text()!=QStringLiteral("Stopped")||
                    !gui.qualification_only()||gui.protected_loop()!=shown->protected_loop||
-                   gui.property("available").toBool()!=true||guiChanges.count()!=1)
+                   gui.property("available").toBool()!=true||guiChanges.count()!=1||
+                   gui.observation_active()||gui.stop_observation())
                     return fail("Windows active ProjectSession private Qt binding");
                 if(qml&&(!qml->inject(gui)||!qml->matches(gui)||
                    (previousGuiId!=0&&qml->closeCaptured())||!gui.attached()||
@@ -14650,6 +14652,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(priorCandidates==0U){
                     const auto foreignGui=std::async(std::launch::async,[&]{
                         return !gui.attached()&&!gui.available()&&!gui.refresh()&&
+                            !gui.start_observation()&&!gui.stop_observation()&&!gui.observation_active()&&
                             !gui.submit(Gui::Play,initialRevision,0,false,true)&&
                             !gui.closeReview(bindingId,true);
                     }).get();
