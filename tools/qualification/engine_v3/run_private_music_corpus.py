@@ -759,7 +759,9 @@ def verify_terminal_host(report,case,predictive):
         tds,lufs=finite(row,"final_tds"),finite(row,"final_lufs")
         require((verified and 0<=tds<anchor-1e-12 and abs(lufs-target)<=0.05) or
                 (not verified and tds==-1.0),"terminal host final evidence")
-        arms[key]={"claims":claims,"receipts":receipts,"fresh":fresh,"verified":bool(verified),
+        elapsed=int(row["elapsed_us"])
+        require(elapsed>=0,"terminal host elapsed accounting")
+        arms[key]={"claims":claims,"receipts":receipts,"fresh":fresh,"verified":bool(verified),"elapsed_us":elapsed,
                    "tds":tds if verified else None,"lufs":lufs if verified else None}
     return {"case":case,"anchor_tds":predictive["anchor_tds"],"target_lufs":predictive["target_lufs"],
             "scope":"native_host_expanded_neutral_fixture_not_apply","arms":arms}
