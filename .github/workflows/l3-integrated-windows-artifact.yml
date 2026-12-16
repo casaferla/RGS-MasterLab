@@ -810,7 +810,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_project_session_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'RP_PROJECT_TEST_EXECUTABLE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-project-owner.txt'
-          $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpDcO2P1FullTapPrivateQualification','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation','rpDehumSerialProjectPreflight','realNumericEditorBuffersLiteralTextUntilCommit')
+          $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpDcO2P1FullTapPrivateQualification','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation','rpDehumSerialProjectPreflight','realNumericEditorBuffersLiteralTextUntilCommit','amQaDefaultDeqFullBankReuse')
           # Preserve the full native witness matrix and require the real QML
           # composition only in this gate, not the ordinary packaged benchmarks.
           $env:RGSML_AH_QML_WORKER_TEST='1'
@@ -828,6 +828,9 @@ jobs:
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "RP_PROJECT_OWNER_FAILED=$code" }
           foreach ($kind in @('WIDTH','PEQ_COMPRESSOR')) {
             if (!(Select-String -LiteralPath $report -Pattern "AM_QA_NATIVE_${kind}_BUFFER_PASS\s*$" -Quiet)) { throw "AM_QA_NATIVE_NUMERIC_BUFFER_MISSING=$kind" }
+          }
+          foreach ($kind in @('PAYLOAD','GRAPH')) {
+            if (!(Select-String -LiteralPath $report -Pattern "AM_QA_DEQ_FULL_BANK_${kind}_PASS\s*$" -Quiet)) { throw "AM_QA_DEQ_REUSE_MISSING=$kind" }
           }
           foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
             foreach ($channels in @(1,2)) {
