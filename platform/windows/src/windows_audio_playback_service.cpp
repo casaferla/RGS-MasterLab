@@ -901,6 +901,8 @@ public:
         timer_->setInterval(10);
         timer_->setTimerType(Qt::PreciseTimer);
         QObject::connect(timer_, &QTimer::timeout, this, [this] {
+            // Laboratory transport has an explicit, deterministic clock.
+            if(activeQualificationOutput_)return;
             refresh_retired_intervention_device();
             if(!check_intervention_device())return;
             static_cast<void>(engine_.tick());
@@ -924,7 +926,8 @@ public:
         }
         if(interventionOwner_){
             auto cleared=engine_.clear();
-            if(cleared){interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;}
+            if(cleared){interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;
+                activeQualificationOutput_=nullptr;activeQualificationRevoked_=false;}
             return cleared;
         }
         return clear();
@@ -1030,8 +1033,13 @@ public:
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
         bool automatic,double commonGain,bool protectLoopDevice,
         std::optional<InterventionParkedReadback> expectedStoppedOnly,
-        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint)
+        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint,
+        std::shared_ptr<internal::StoppedPairQualification> activePermit={})
     {
+        if(activePermit&&(!qualification_||activePermit!=qualification_||
+           !activePermit->active_capable||!activePermit->command_authority.load(std::memory_order_acquire)||
+           !expectedStoppedOnly||!expectedEndpoint||!expectedEndpoint->qualification_only))
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_INSTALL_REFUSED");
         const auto gate=preflight_intervention_pair(withIntervention,withoutIntervention,
             withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice);
         if(!gate)return core::Result<std::uint64_t>::failure(*gate.error());
@@ -1054,7 +1062,7 @@ public:
             plan=*fresh.value();
         }
         auto output=qualification_?
-            make_stopped_qualification_candidate(withIntervention.format(),commonGain,qualification_):
+            make_stopped_qualification_candidate(withIntervention.format(),commonGain,qualification_,bool(activePermit)):
             plan?make_stopped_endpoint_candidate(withIntervention.format(),*plan):
             make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
                 loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain});
@@ -1072,6 +1080,10 @@ public:
             if(!last||*last.value()!=*plan)
                 return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_PLAN_CHANGED");
         }
+        auto* activeOutput=activePermit?
+            dynamic_cast<ActiveQualificationOutput*>(output.value()->output.get()):nullptr;
+        if(activePermit&&!activeOutput)
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_OUTPUT_REQUIRED");
         const auto rate=output.value()->rateAdapter?output.value()->rateAdapter->output_rate():
             withIntervention.format().sample_rate();
         // Deliberately do not attach the canonical analyzer to a mixed-arm
@@ -1085,6 +1097,8 @@ public:
         interventionDevice_=std::move(output.value()->finiteDevice);
         interventionProtectedLoop_=protectLoopDevice;
         interventionStoppedOnly_=expectedStoppedOnly.has_value();
+        activeQualificationOutput_=activeOutput;
+        activeQualificationRevoked_=false;
         interventionDeviceRevoked_=false;
         if(interventionDevice_)interventionDevice_->installation=interventionOwner_;
         if(analyzer_){analyzer_->set_stream_generation(nextStreamGeneration_++);analyzer_->invalidate_and_clear();}
@@ -1114,6 +1128,7 @@ public:
             if(cleared){
                 if(compared)retiredInterventionDevice_=std::move(interventionDevice_);
                 interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;
+                activeQualificationOutput_=nullptr;activeQualificationRevoked_=false;
                 refresh_retired_intervention_device();
             }else if(interventionDevice_){
                 // A failed retirement is not a healthy comparison. A
@@ -1663,6 +1678,8 @@ private:
     bool interventionDeviceRevoked_{false};
     bool interventionProtectedLoop_{false};
     bool interventionStoppedOnly_{false};
+    ActiveQualificationOutput* activeQualificationOutput_{nullptr}; // borrowed from engine, worker thread only
+    bool activeQualificationRevoked_{false};
     std::uint64_t interventionSerial_{0};
     std::uint64_t interventionOwner_{0};
     rgsml::analysis::LiveSpectrumAnalyzer* analyzer_{nullptr};
