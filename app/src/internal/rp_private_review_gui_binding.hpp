@@ -45,6 +45,11 @@ public:
     ~RpPrivateReviewGuiBinding() override;
     bool attach(RpPrivateWindowsStoppedReview& review,bool explicitChoice);
     Q_INVOKABLE bool refresh();
+    // Private owner-side observation only. Never a QML command or permit.
+    // Explicit opt-in; the existing synchronous path remains the default.
+    bool start_observation();
+    bool stop_observation();
+    [[nodiscard]] bool observation_active()const noexcept;
     Q_INVOKABLE bool submit(int intent,qulonglong revision,qlonglong sourceFrame,bool automatic,bool explicitChoice);
     Q_INVOKABLE bool closeReview(qulonglong bindingId,bool explicitChoice);
     // Lossless string keys at the JavaScript boundary; never round a
