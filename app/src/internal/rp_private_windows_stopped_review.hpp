@@ -24,9 +24,25 @@ public:
     using Protection=std::function<bool(const Input::Binding&,const Device&)>;
     using QualificationPermit=platform::windows::internal::StoppedPairQualification;
     using NativePermit=platform::windows::internal::NativePairAuthority;
+    enum class NativeGrantPurpose { physical_protection, audition_permission };
+    // External attestation envelope. This type does not issue a grant:
+    // lifetime and exact observation must be supplied by each authority.
+    struct NativeGrant final {
+        NativeGrantPurpose purpose;
+        Probe::NativeEndpointReceipt observation;
+        std::weak_ptr<const void> lifetime;
+    };
     struct NativeGrants final {
-        std::weak_ptr<const void> physical_protection;
-        std::weak_ptr<const void> audition_permission;
+        NativeGrant physical_protection;
+        NativeGrant audition_permission;
+        [[nodiscard]] bool scoped_for(const Probe::NativeEndpointReceipt& exact)const{
+            return physical_protection.purpose==NativeGrantPurpose::physical_protection&&
+                audition_permission.purpose==NativeGrantPurpose::audition_permission&&
+                !exact.endpoint.qualification_only&&exact.endpoint.well_formed()&&
+                NativePermit::independent(physical_protection.lifetime,audition_permission.lifetime)&&
+                Probe::exact_native_observation(physical_protection.observation,exact)&&
+                Probe::exact_native_observation(audition_permission.observation,exact);
+        }
     };
     using NativeAdmission=std::function<std::optional<NativeGrants>(const Probe::NativeEndpointReceipt&)>;
     using Command=platform::windows::InterventionTransportRequest;
@@ -165,7 +181,7 @@ private:
                     return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REFUSED");
                 const auto prerequisites=chain_->native_review_prerequisites(*input_);
                 nativePermit_=std::shared_ptr<NativePermit>(new NativePermit(*planned.value(),
-                    grants->physical_protection,grants->audition_permission,prerequisites,
+                    grants->physical_protection.lifetime,grants->audition_permission.lifetime,prerequisites,
                     mode_==Mode::protected_loop?
                         std::optional<core::FrameRange>{input_->binding().receipt.geometry.local}:std::nullopt));
                 if(!nativePermit_->live())return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REVOKED");
@@ -393,8 +409,8 @@ private:
                 chain_->native_review_prerequisites(*input_).independent_external(grant)&&distinct(chainLifetime_)&&
                 distinct(std::weak_ptr<const void>{input_})&&distinct(std::weak_ptr<const void>{exclusion_});
         };
-        return NativePermit::independent(g.physical_protection,g.audition_permission)&&
-            valid(g.physical_protection)&&valid(g.audition_permission);
+        return NativePermit::independent(g.physical_protection.lifetime,g.audition_permission.lifetime)&&
+            valid(g.physical_protection.lifetime)&&valid(g.audition_permission.lifetime);
     }
     [[nodiscard]] bool bind_upstream_readback(){
         if(nativePermit_){
@@ -441,7 +457,7 @@ private:
            !structural_current()||!nativePermit_->live()||
            !nativeObservation_->current_for(*chain_,input_))return false;
         const auto grants=nativeAdmission_(*nativeObservation_);
-        return grants&&nativePermit_->matches_external(grants->physical_protection,grants->audition_permission)&&
+        return grants&&nativePermit_->matches_external(grants->physical_protection.lifetime,grants->audition_permission.lifetime)&&
             structural_current();
     }
     [[nodiscard]] std::optional<Snapshot> revalidate(const std::atomic<bool>* cancel)const{

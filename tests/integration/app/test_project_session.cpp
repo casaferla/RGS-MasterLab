@@ -14805,13 +14805,19 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    WindowsStopped::NativePermit::independent(separateNativeGrant,separateNativeGrant)||
                    WindowsStopped::NativePermit::independent({},secondNativeGrant))
                     return fail("Windows native independent weak grants");
+                using GrantPurpose=WindowsStopped::NativeGrantPurpose;
+                const auto scopedGrants=[&](std::weak_ptr<const void> protection,std::weak_ptr<const void> audition){
+                    return WindowsStopped::NativeGrants{
+                        {GrantPurpose::physical_protection,observed,std::move(protection)},
+                        {GrantPurpose::audition_permission,observed,std::move(audition)}};
+                };
                 if(native){
                     for(const auto& refusedGrants:{
-                        WindowsStopped::NativeGrants{grant,separateNativeGrant},
-                        WindowsStopped::NativeGrants{renderGrant,separateNativeGrant},
-                        WindowsStopped::NativeGrants{reviewGrant,separateNativeGrant},
-                        WindowsStopped::NativeGrants{separateNativeGrant,separateNativeGrant},
-                        WindowsStopped::NativeGrants{{},separateNativeGrant}}){
+                        scopedGrants(grant,separateNativeGrant),
+                        scopedGrants(renderGrant,separateNativeGrant),
+                        scopedGrants(reviewGrant,separateNativeGrant),
+                        scopedGrants(separateNativeGrant,separateNativeGrant),
+                        scopedGrants({},separateNativeGrant)}){
                         if(tryNative(observed,true,[&](const WindowsProbe::NativeEndpointReceipt&)
                            ->std::optional<WindowsStopped::NativeGrants>{return refusedGrants;},
                            nativeCommandPolicy))
