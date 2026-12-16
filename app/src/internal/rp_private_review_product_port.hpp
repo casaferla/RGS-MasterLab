@@ -64,7 +64,9 @@ public:
            !binding->observation_active()||binding->state_text()!=QStringLiteral("Stopped")||
            binding->cursor_frame()!=binding->crop_begin()||binding->a_consumed()||binding->b_consumed())return false;
         retain(std::move(review),std::move(binding));
-        if(root_&&Host::present(*root_,*binding_,true)){presented_=true;return true;}
+        if(root_ready()&&Host::present(*root_,*binding_,true)&&root_admissible()){
+            presented_=true;return true;
+        }
         // Transfer failed after retention. Retire the exact owner, not a
         // detached view; a failed retirement keeps the exclusion in place.
         (void)retire_retained();
@@ -135,7 +137,7 @@ public:
             return false;
         }
         if(current()&&binding_->attach_observed(*review_,true)&&current()&&root_&&
-           Host::present(*root_,*binding_,true)){
+           Host::present(*root_,*binding_,true)&&root_admissible()){
             presented_=true;return true;
         }
         // Never start an unpresentable installation. Failed retirement
