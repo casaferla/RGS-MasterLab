@@ -14406,6 +14406,36 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 return commandAllowed&&activeProtection(b,d)&&request.action!=Action::SET_LOOP&&
                     request.action!=Action::RETIRE;
             };
+            if(priorCandidates==0U){
+                const auto candidates=controlled->candidates.load();
+                const auto starts=controlled->starts.load();
+                const auto attempt=[&](bool choice,std::shared_ptr<WindowsStopped::QualificationPermit> permit,
+                    WindowsStopped::Protection authority,WindowsStopped::CommandAdmission command){
+                    return windowsStopped.begin_active_qualification(tap,input,WindowsProbe::Mode::finite,choice,
+                        activeAdmission,activeProtection,admitEndpoint,std::move(permit),std::move(authority),
+                        std::move(command));
+                };
+                auto foreign=std::make_shared<StoppedPairQualification>(controlled->encoding,true);
+                if(attempt(false,controlled,activeAuthority,commandAuthority)||
+                   attempt(true,{},activeAuthority,commandAuthority)||
+                   attempt(true,controlled,{},commandAuthority)||
+                   attempt(true,controlled,activeAuthority,{})||
+                   attempt(true,foreign,activeAuthority,commandAuthority)||
+                   controlled->candidates.load()!=candidates||controlled->starts.load()!=starts||
+                   windowsStopped.active()||!input->structurally_live()||!fanout.can_install_full_product_guards())
+                    return fail("Windows active ProjectSession missing or foreign authority");
+                activeAllowed=false;
+                if(attempt(true,controlled,activeAuthority,commandAuthority)||
+                   windowsStopped.active()||input->structurally_live()||
+                   controlled->candidates.load()!=candidates+1U||controlled->starts.load()!=starts||
+                   !fanout.can_install_full_product_guards())
+                    return fail("Windows active ProjectSession installed authority refused");
+                activeAllowed=true;
+                ++previousSerial;
+                input=serial.prepare_review_transport(tap,evidence,true,admit);
+                if(!input)return fail("Windows active ProjectSession fresh grant after denial");
+                qInfo("AH_WINDOWS_ACTIVE_PROJECT_AUTHORITY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+            }
             for(const auto mode:{WindowsProbe::Mode::finite,WindowsProbe::Mode::protected_loop}){
                 const auto started=windowsStopped.begin_active_qualification(tap,input,mode,true,
                     activeAdmission,activeProtection,admitEndpoint,controlled,activeAuthority,commandAuthority);
