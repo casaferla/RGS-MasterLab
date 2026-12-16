@@ -133,8 +133,10 @@ private:
                 const auto grants=nativeAdmission(Probe::NativeEndpointReceipt{receipt,*planned.value()});
                 if(!grants||!independent_native_grants(*grants)||!parked_current(cancel))
                     return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REFUSED");
+                const auto prerequisites=Chain::native_review_prerequisites(*input_->evidence_);
                 nativePermit_=std::shared_ptr<NativePermit>(new NativePermit(*planned.value(),
-                    grants->physical_protection,grants->audition_permission));
+                    grants->physical_protection,grants->audition_permission,
+                    {chainLifetime_,input_->generation_,input_->grant_,prerequisites[0],prerequisites[1]}));
                 if(!nativePermit_->live())return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REVOKED");
             }
             const auto exact=Probe::probe(*route_,*views,input_,mode_);
@@ -290,7 +292,8 @@ private:
             const auto distinct=[&](const std::weak_ptr<const void>& other){
                 return grant.owner_before(other)||other.owner_before(grant);
             };
-            return input_&&input_->independent_native_grant(grant)&&distinct(chainLifetime_)&&
+            return input_&&input_->independent_native_grant(grant)&&
+                Chain::distinct_review_transport_grant(*input_->evidence_,grant)&&distinct(chainLifetime_)&&
                 distinct(std::weak_ptr<const void>{input_})&&distinct(std::weak_ptr<const void>{exclusion_});
         };
         return NativePermit::independent(g.physical_protection,g.audition_permission)&&

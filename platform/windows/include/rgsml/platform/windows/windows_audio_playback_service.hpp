@@ -7,6 +7,7 @@
 #include <rgsml/core/alternating_loop_clock.hpp>
 #include <rgsml/platform/windows/windows_consumed_output_prefix.hpp>
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <limits>
@@ -138,17 +139,22 @@ public:
             (protection.owner_before(audition)||audition.owner_before(protection));
     }
     [[nodiscard]] bool live()const noexcept{
-        return !revoked_.load(std::memory_order_acquire)&&plan_.well_formed()&&
-            !plan_.qualification_only&&independent(protection_,audition_);
+        if(revoked_.load(std::memory_order_acquire)||!plan_.well_formed()||
+           plan_.qualification_only||!independent(protection_,audition_))return false;
+        for(const auto& prerequisite:ownerPrerequisites_)if(prerequisite.expired())return false;
+        return true;
     }
     void revoke()noexcept{revoked_.store(true,std::memory_order_release);}
 private:
     friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;
     NativePairAuthority(InterventionStoppedEndpointPlan plan,
-        std::weak_ptr<const void> protection,std::weak_ptr<const void> audition)
-        :plan_(std::move(plan)),protection_(std::move(protection)),audition_(std::move(audition)){}
+        std::weak_ptr<const void> protection,std::weak_ptr<const void> audition,
+        std::array<std::weak_ptr<const void>,5> ownerPrerequisites)
+        :plan_(std::move(plan)),protection_(std::move(protection)),audition_(std::move(audition)),
+         ownerPrerequisites_(std::move(ownerPrerequisites)){}
     const InterventionStoppedEndpointPlan plan_;
     const std::weak_ptr<const void> protection_,audition_;
+    const std::array<std::weak_ptr<const void>,5> ownerPrerequisites_;
     std::atomic<bool> revoked_{false};
 };
 }

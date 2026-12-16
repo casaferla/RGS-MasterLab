@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include "rp_private_serial_plan.hpp"
 #include "rp_private_serial_root.hpp"
 #include "rp_dehum_stage_coordinator.hpp"
@@ -824,6 +825,7 @@ public:
 private:
     friend class RpOrdinaryProjectCommit;
     friend class RpPrivateWindowsReviewPreflight;
+    friend class RpPrivateWindowsStoppedReview;
     [[nodiscard]] bool structural_closure_current(const PrefixPin& pin)const{
         if(!owner()||checking_||unrelated_during_transport()||revoked_||entries_.size()!=plan_->size()||
            !matches_prefix(pin)||!root_current())return false;
@@ -876,6 +878,16 @@ private:
         return std::visit([&](const auto& pair){
             return pair&&!rp_private_impulse_same_grant(grant,pair->reviewGrant_)&&
                 !rp_private_impulse_same_grant(grant,pair->renderGrant_);
+        },evidence.pin_->pair_);
+    }
+    // The native worker observes these weak owner lifetimes without
+    // running Qt-owner callbacks or retaining authority after expiry.
+    [[nodiscard]] static std::array<std::weak_ptr<const void>,2> native_review_prerequisites(
+        const RpPrivateReviewPreflightResult& evidence)noexcept
+    {
+        return std::visit([](const auto& pair){
+            if(!pair)return std::array<std::weak_ptr<const void>,2>{};
+            return std::array<std::weak_ptr<const void>,2>{pair->renderGrant_,pair->reviewGrant_};
         },evidence.pin_->pair_);
     }
     // Only the owner may bind the exact current pair and its full-tap
