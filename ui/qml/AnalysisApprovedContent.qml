@@ -513,9 +513,13 @@ Item {
                 }
                 Text {
                     objectName: "m20MissingSpectrumNotice"
-                    visible: !root.hasSpectrum
+                    visible: !root.spectrumViewHasData
                     anchors.centerIn: spectrumCanvas
-                    text: root.lifecycle === "PENDING"
+                    text: root.spectrumMode===3 && root.selectedRole==="REFERENCE"
+                        ? "SELECT SOURCE OR PROCESSED FOR Δ"
+                        : root.spectrumMode===3 ? "NO COMMON MEASURED BAND Δ"
+                        : root.spectrumMode===4 ? "NO VALID STEREO CORRELATIONS"
+                        : root.lifecycle === "PENDING"
                         ? "SPECTRUM MEASUREMENT PENDING"
                         : root.lifecycle === "STALE"
                         ? "SPECTRUM STALE\nREANALYSIS REQUIRED"
@@ -526,12 +530,38 @@ Item {
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
                 }
-                ToolTip.text: "Static mean power spectral density from the selected real PCM. Logarithmic frequency axis, display-only 72 dB vertical scale relative to its measured maximum. Not a live spectrum or normalized octave-band profile."
+                ToolTip.text: root.spectrumMode===3
+                    ? "REFERENCE minus selected role, 10 log10 of independently measured 1/12-octave energy ratio. Shared fully supported positive bands only. Not a filter response or normalized tonal score."
+                    : root.spectrumMode===4
+                    ? "Actual 400 ms Grid100 L/R correlation observations, 20 equal bins over −1 to +1. Fractions use valid windows only."
+                    : root.spectrumMode===2
+                    ? "Static PSD relative to the selected signal peak within 20 Hz–20 kHz. Shape display only; not a normalized Phase-6 profile."
+                    : "Static mean-channel PSD in dB relative to 1 FS²/Hz. Fixed common absolute axis; SOURCE grey, PROCESSED cyan, REFERENCE accent. Display clipping does not alter values. Not a live spectrum."
                 ToolTip.visible: spectrumDwell.ready
                 ToolTip.delay: 0
                 StudioTooltipDwell {
                     id: spectrumDwell
                     anchors.fill: parent
+                }
+                Column {
+                    anchors.top: spectrumCanvas.top
+                    anchors.bottom: spectrumCanvas.bottom
+                    anchors.left: parent.left
+                    anchors.leftMargin: 3
+                    width: 42
+                    Repeater {
+                        model: 5
+                        delegate: Text {
+                            width: 42
+                            height: spectrumCanvas.height/5
+                            text: root.spectrumMode===4 ? String(100-index*25)+"%"
+                                : root.spectrumMode===3 ? String(root.bandDeltaSpan*(1-index/2).toFixed(1))+" dB"
+                                : String((root.spectrumMode===2?0:root.spectrumTop)-index*root.spectrumSpan/4)+" dB"
+                            font.pixelSize: 9
+                            color: root.dim
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
                 }
                 // The canvas uses a fixed 20..20000 Hz logarithmic axis.
                 // Labels must be placed on those SAME log-frequency grid
@@ -542,6 +572,7 @@ Item {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 7
                     height: 16
+                    visible: root.spectrumMode!==4
                     Repeater {
                         model: [
                             {label:"20 Hz",hz:20},
@@ -566,6 +597,20 @@ Item {
                                 : Text.AlignHCenter
                         }
                     }
+                }
+                Text {
+                    anchors.left: spectrumCanvas.left
+                    anchors.right: spectrumCanvas.right
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 7
+                    visible: root.spectrumMode===4
+                    text: "−1                         0                         +1   ·   valid "
+                        + Number(root.correlationDistribution.valid || 0) + "/"
+                        + Number(root.correlationDistribution.total || 0)
+                    font.pixelSize: 10
+                    color: root.dim
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                 }
             }
             Rectangle {
