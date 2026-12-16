@@ -488,7 +488,8 @@ struct OutputCandidate final {
 
 [[nodiscard]] core::Result<OutputCandidate> make_output_candidate(
     const audio::AudioFormat& sourceFormat,
-    core::FrameCount sourceFrameCount,std::optional<double> finiteGain=std::nullopt)
+    core::FrameCount sourceFrameCount,std::optional<double> finiteGain=std::nullopt,
+    bool exactNativeOnly=false)
 {
     const auto defaultOutput = QMediaDevices::defaultAudioOutput();
     if (defaultOutput.isNull() || defaultOutput.mode() != QAudioDevice::Output) {
@@ -548,6 +549,9 @@ struct OutputCandidate final {
             core::Error{selected.error()->code(),detail});
     }
     const int selectedHz=selected.value()->sampleRateHz;
+    if(exactNativeOnly&&(selectedHz!=sourceRate||selected.value()->srcApplied))
+        return failure<OutputCandidate>(core::ErrorCode::UnsupportedOperation,
+            "AH_PAIR_NATIVE_DEVICE_RATE_REQUIRED");
     const auto qtFormat=make_format(sourceFormat,selectedHz,
         selected.value()->sampleFormat==DeviceSampleFormat::IEEE_F32
             ?QAudioFormat::Float:QAudioFormat::Int16);
@@ -832,7 +836,8 @@ public:
         if(expectedStoppedOnly&&*expectedStoppedOnly!=*gate.value())
             return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_PAIR_PARKED_READBACK_CHANGED");
         auto output=make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
-            loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain});
+            loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain},
+            expectedStoppedOnly.has_value());
         if(!output)return core::Result<std::uint64_t>::failure(*output.error());
         const auto rate=output.value()->rateAdapter?output.value()->rateAdapter->output_rate():
             withIntervention.format().sample_rate();
