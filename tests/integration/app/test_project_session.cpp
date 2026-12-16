@@ -14969,7 +14969,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 }};
                 const auto composed=WindowsStopped::compose_native_admission(pSource,aSource);
                 const auto assembled=composed(observed);
-                if(!assembled||!assembled->scoped_for(observed)||!external.matches(assembled->identities())||
+                auto expectedComposed=external;
+                if(assembled)expectedComposed.composition_validity=assembled->composition_validity;
+                if(!assembled||!assembled->composition_validity||!assembled->scoped_for(observed)||
+                   !expectedComposed.matches(assembled->identities())||external.matches(assembled->identities())||
                    pQueries!=1U||aQueries!=1U)
                     return fail("Windows native issuer software-only composition");
                 const auto rejectShared=WindowsStopped::compose_native_admission(pSource,
@@ -15189,6 +15192,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(!rgsml::app::internal::issuer_witness::boundary(observed,wrongEndpoint,protectionIssuer,auditionIssuer))
                     return fail("Windows native issuer hardening BOUNDARY");
                 qInfo("AH_WINDOWS_NATIVE_GRANT_HARDEN_BOUNDARY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::retained_identity(observed,protectionIssuer,auditionIssuer))
+                    return fail("Windows native revocation RETAINED");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_REVOCATION_RETAINED_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::composer_lifetime(observed,wrongEndpoint,protectionIssuer,auditionIssuer))
+                    return fail("Windows native revocation COMPOSER");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_REVOCATION_COMPOSER_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::latch_substitution(observed,protectionIssuer,auditionIssuer))
+                    return fail("Windows native revocation SUBSTITUTION");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_REVOCATION_SUBSTITUTION_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
