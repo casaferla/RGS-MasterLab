@@ -65,8 +65,8 @@ Item {
     }
     function seekFrame(fraction) {
         if (!exactFrames || !Number.isFinite(fraction) || fraction < 0 || fraction > 1) return -1
-        const n = reviewModel.cropEnd - reviewModel.cropBegin
-        return reviewModel.cropBegin + Math.min(n-1,Math.floor(fraction*n))
+        const frame = Math.floor(fraction*reviewModel.sourceFrames)
+        return frame >= reviewModel.cropBegin && frame < reviewModel.cropEnd ? frame : -1
     }
     function timeText(frame) {
         if (!exactFrames || !(reviewModel.sampleRate > 0)) return "—"
@@ -207,8 +207,7 @@ Item {
                     onCanceled: gesture = null
                     onReleased: function(mouse) {
                         if (width > 0 && mouse.x >= 0 && mouse.x <= width && root.exactFrames) {
-                            const frame = Math.floor(mouse.x/width*reviewModel.sourceFrames)
-                            root.dispatch(gesture,frame)
+                            root.dispatch(gesture,root.seekFrame(mouse.x/width))
                         }
                         gesture = null
                     }
