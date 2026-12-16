@@ -276,7 +276,10 @@ public:
                 evidence_=std::move(done);phase_=Phase::numerical_pass;
             }catch(...){(void)fail(Phase::verification_incomplete,"L3_CANONICAL_VERIFICATION_COMPLETION_EXCEPTION");}
         }
-        if(phase_==Phase::numerical_pass&&!evidence_current()){evidence_.reset();phase_=Phase::stale;}
+        if(phase_==Phase::numerical_pass&&!evidence_current()){
+            error_=actual_invalidation_reason();
+            evidence_.reset();phase_=Phase::stale;
+        }
     }
     // After an owner change, release all previous review/evidence only
     // once the worker has joined. No implicit DSP or history mutation.
@@ -288,6 +291,23 @@ public:
     }
     [[nodiscard]] constexpr bool authorizes_release_verified()const noexcept{return false;}
 private:
+    [[nodiscard]] std::string actual_invalidation_reason()const {
+        // Exact identities, never elapsed time or a guessed hibernation cause.
+        if(!session_||!readback_)return "L3_CANONICAL_RESULT_OWNER_CHANGED";
+        if(selector_.prepared_realization_snapshot()!=session_->capture.current.source.prepared)
+            return "L3_CANONICAL_RESULT_SOURCE_REALIZATION_CHANGED";
+        if(gold_.selection_revision()!=session_->capture.current.reference.selection_revision)
+            return "L3_CANONICAL_RESULT_REFERENCE_CHANGED";
+        const auto& expected=readback_->transaction().typed().staged_ordinary();
+        const auto& live=product_.upstream.chain;
+        if(live.chain().revision()!=expected.chain().revision()||
+           live.execution_bindings()!=expected.execution_bindings())
+            return "L3_CANONICAL_RESULT_DSP_CHANGED";
+        if(selector_.processed_realization_snapshot()!=readback_->actual()||
+           selector_.processed_realization_id()!=std::optional<core::RealizationId>{readback_->realization()})
+            return "L3_CANONICAL_RESULT_PROCESSED_REALIZATION_CHANGED";
+        return "L3_CANONICAL_RESULT_OWNER_CHANGED";
+    }
     [[nodiscard]] bool begin_verification(){
         if(!session_||!review_)return fail(Phase::verification_incomplete,"L3_CANONICAL_APPLIED_REVIEW_MISSING");
         const auto snapshot=project_owner().capture_private_m12_search_baseline();
