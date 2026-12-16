@@ -459,7 +459,8 @@ private:
            !structural_current()||!nativePermit_->live()||
            !nativeObservation_->current_for(*chain_,input_))return false;
         const auto grants=nativeAdmission_(*nativeObservation_);
-        return grants&&nativePermit_->matches_external(grants->physical_protection.lifetime,grants->audition_permission.lifetime)&&
+        return grants&&grants->scoped_for(*nativeObservation_)&&
+            nativePermit_->matches_external(grants->physical_protection.lifetime,grants->audition_permission.lifetime)&&
             structural_current();
     }
     [[nodiscard]] std::optional<Snapshot> revalidate(const std::atomic<bool>* cancel)const{
