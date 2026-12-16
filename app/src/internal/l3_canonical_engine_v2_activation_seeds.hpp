@@ -102,7 +102,8 @@ namespace rgsml::app::l3_automatch::canonical {
 // retained-graph hypothesis. Never replace a custom bypassed payload;
 // EQ identities and terminal ceiling/margin must remain user-owned.
 [[nodiscard]] inline std::optional<dsp::ModuleParameterPayload> v2_default_activation_payload(
-    Slot slot,const dsp::ModuleParameterPayload& original,const dsp::ModuleParameterPayload& hypothesis) {
+    Slot slot,const dsp::ModuleParameterPayload& original,const dsp::ModuleParameterPayload& hypothesis,
+    bool allowGrowth=false,std::span<const core::Uuid> protectedIds={}) {
     switch(slot){
     case Slot::transient:{
         const auto initial=dsp::TransientShaperParameters::create_default();
@@ -125,17 +126,9 @@ namespace rgsml::app::l3_automatch::canonical {
     case Slot::dynamic_eq:{
         const auto* prior=std::get_if<dsp::DynamicEqParameters>(&original);
         const auto* proposed=std::get_if<dsp::DynamicEqParameters>(&hypothesis);
-        if(!prior||prior->bands().size()!=1U||!proposed||proposed->bands().empty())break;
-        const auto& originalSpec=prior->bands().front().spec();
-        const auto initial=dsp::DynamicEqParameters::create_default(originalSpec.band_id);
-        if(!initial||*initial.value()!=*prior)break;
-        auto replacement=proposed->bands().front().spec();
-        if(!replacement.enabled||replacement.routing!=originalSpec.routing)break;
-        replacement.band_id=originalSpec.band_id;
-        const auto band=dsp::DynamicEqBandParameters::create(replacement);
-        if(!band)break;
-        const auto payload=dsp::DynamicEqParameters::create({*band.value()});
-        if(payload)return dsp::ModuleParameterPayload{*payload.value()};
+        if(!prior||!proposed)break;
+        const auto payload=deq_default_reuse_payload(*prior,*proposed,allowGrowth,protectedIds);
+        if(payload)return dsp::ModuleParameterPayload{*payload};
         break;
     }
     default:break;
