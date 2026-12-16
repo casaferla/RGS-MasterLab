@@ -18,14 +18,18 @@ namespace rgsml::app::l3_automatch::canonical {
     if(!deq_factory_default(prior)||proposed.bands().empty()||
        (!allowGrowth&&proposed.bands().size()!=1U))return {};
     const auto retained=prior.bands().front().spec().band_id;
+    if(retained.is_nil())return {};
     std::vector<dsp::DynamicEqBandParameters> bands;
     bands.reserve(proposed.bands().size());
     for(std::size_t k=0;k<proposed.bands().size();++k){
         auto spec=proposed.bands()[k].spec();
-        if(!spec.enabled||spec.routing!=dsp::EqRouting::STEREO)return {};
+        if(spec.band_id.is_nil()||!spec.enabled||spec.routing!=dsp::EqRouting::STEREO)return {};
         if(k==0U)spec.band_id=retained;
         else if(spec.band_id==retained||
             std::find(protectedIds.begin(),protectedIds.end(),spec.band_id)!=protectedIds.end())return {};
+        if(std::any_of(bands.begin(),bands.end(),[&](const auto& band){
+            return band.spec().band_id==spec.band_id;
+        }))return {};
         const auto band=dsp::DynamicEqBandParameters::create(spec);
         if(!band)return {};
         bands.push_back(*band.value());
