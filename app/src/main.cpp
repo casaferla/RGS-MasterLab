@@ -40,6 +40,7 @@
 #include "internal/l3_product_qt_owner_admission.hpp"
 #include "internal/m18_product_complete_binding.hpp"
 #include "internal/rp_product_raw_session.hpp"
+#include "internal/rp_private_review_main_host.hpp"
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
 #include "internal/rp_dc_audition_entry.hpp"
 #include "rp_dc_analysis_view_model.hpp"
@@ -3381,7 +3382,18 @@ QtObject {
                 unified->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateReview")):nullptr;
             const bool privateDefault=privateFixture&&privatePanel&&!privatePanel->isVisible()&&
                 !win->property("privateAutoHealReviewAttached").toBool();
-            const bool privateOpen=privateDefault&&injectPrivate(privateFixture.get());
+            // The typed Product handoff is deliberately non-issuing: a
+            // real but unadmitted C++ binding must not populate Main.
+            rgsml::app::internal::RpPrivateReviewGuiBinding unadmittedReview;
+            using PrivateMainHost=rgsml::app::internal::RpPrivateReviewMainHost;
+            const bool nativeDenied=privateDefault&&
+                !PrivateMainHost::present(*win,unadmittedReview,false)&&
+                !PrivateMainHost::present(*win,unadmittedReview,true)&&
+                !PrivateMainHost::release(*win,unadmittedReview,true)&&
+                PrivateMainHost::current(*win)==nullptr&&
+                !win->property("privateAutoHealReviewAttached").toBool();
+            logPrivate("autoheal-private-main-native-denied",nativeDenied);
+            const bool privateOpen=privateDefault&&nativeDenied&&injectPrivate(privateFixture.get());
             settleWorkspace();
             logPrivate("autoheal-private-main-attach",privateOpen&&privatePanel&&privatePanel->isVisible()&&
                 privatePanel->property("available").toBool()&&
