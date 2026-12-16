@@ -357,6 +357,7 @@ Rectangle {
                     minimumControlWidth: 100
                     property string capturedKey: ""
                     onPressed: capturedKey = editor.privateRecoveryKey
+                    onCanceled: capturedKey = ""
                     onClicked: {
                         const key = capturedKey
                         capturedKey = ""
