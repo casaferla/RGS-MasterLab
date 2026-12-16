@@ -14852,9 +14852,18 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    resources.outstanding()!=charges||!input->structurally_live())
                     return fail("Windows active ProjectSession stop and exclusion");
                 previousGuiId=bindingId;previousGuiRevision=gui.revision();
+                if(observe){
+                    if(!gui.start_observation())return fail("Windows actual QML observer restart");
+                    const auto stoppedChanges=guiChanges.count();
+                    const auto stoppedCommands=commands;
+                    QTest::qWait(75);
+                    if(!gui.observation_active()||guiChanges.count()!=stoppedChanges||commands!=stoppedCommands)
+                        return fail("Windows actual QML idle observer churn");
+                }
                 if((qml&&!qml->matches(gui))||
                    !(qml?qml->close():gui.closeKey(bindingKey,true))||
                    (qml&&!qml->matches(gui))||gui.attached()||gui.available()||gui.binding_id()||gui.revision()||
+                   gui.observation_active()||gui.start_observation()||
                    !gui.binding_key().isEmpty()||!gui.revision_key().isEmpty()||gui.closeKey(bindingKey,true)||
                    gui.submit(Gui::Play,previousGuiRevision,0,false,true)||gui.closeReview(bindingId,true)||
                    !reentrantRefused||gui.can_play()||gui.can_stop()||gui.can_seek()||
@@ -14863,6 +14872,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    windowsStopped.command_presented(*lastView,Presented{Intent::stop},true)||
                    !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
                     return fail("Windows active ProjectSession exact retirement and presentation expiry");
+                if(observe){
+                    const auto closedChanges=guiChanges.count();
+                    const auto closedCommands=commands;
+                    QTest::qWait(75);
+                    if(guiChanges.count()!=closedChanges||commands!=closedCommands)
+                        return fail("Windows actual QML detached observer callback");
+                    qInfo("AH_WINDOWS_QML_OBSERVER_PASS rate=%d channels=%d loop=%d",
+                        nativeRate,nativeChannels,mode==WindowsProbe::Mode::protected_loop?1:0);
+                }
                 if(qml)qInfo("AH_WINDOWS_QML_WORKER_PASS rate=%d channels=%d family=%d loop=%d",
                     nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
                     mode==WindowsProbe::Mode::protected_loop?1:0);
