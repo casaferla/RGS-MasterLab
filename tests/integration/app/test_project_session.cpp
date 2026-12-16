@@ -14751,6 +14751,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     const auto other=windowsStopped.poll();
                     if(!other||other->consumed_arm!=Arm::with_intervention)
                         return fail("Windows active ProjectSession loop alternate");
+                    if(qml){
+                        // Use the center of the target frame's fraction cell,
+                        // so floor(fraction * sourceFrames) is exact.
+                        const auto sourceFrames=static_cast<double>(gui.source_frames());
+                        const auto seekTo=[&](qlonglong frame){
+                            return sourceFrames>0&&qml->seekFraction((static_cast<double>(frame)+0.5)/sourceFrames)&&
+                                gui.cursor_frame()==frame&&qml->matches(gui);
+                        };
+                        if(!gui.refresh()||!qml->matches(gui)||!seekTo(gui.crop_end()-1)||
+                           !seekTo(gui.crop_begin())||!windowsStopped.advance_active_qualification(1U)||
+                           !gui.refresh()||gui.consumed_arm().isEmpty()||!qml->matches(gui))
+                            return fail("Windows actual QML positive crop seek and consumption");
+                        qInfo("AH_WINDOWS_QML_WORKER_SEEK_PASS rate=%d channels=%d family=%d",
+                            nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()));
+                    }
                 }else{
                     if(!windowsStopped.advance_active_qualification(length-1U))
                         return fail("Windows active ProjectSession finite completion");
