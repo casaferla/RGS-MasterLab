@@ -136,6 +136,7 @@ private slots:
     void interventionStoppedEndpointPlanIdentity();
     void interventionActualStoppedEndpointObservation();
     void interventionActiveQualificationCapability();
+    void interventionActiveQualificationMatrix();
     void interventionWorkerRejectsUnownedCommandsWithoutDevice();
     void clearBeforeOwnerDestructionLeavesNoBorrowedInput();
     void repeatedWavAndPcmReplacementUsesOneEngine();
@@ -438,6 +439,85 @@ void PcmPlaybackTest::interventionActiveQualificationCapability()
     QVERIFY(!Access::command(*service,state,token,play));
     QCOMPARE(state->queued_frames.load(),0U);
     QVERIFY(service->snapshot()&&service->snapshot().value()->state==core::PlaybackState::NO_SOURCE);
+}
+
+void PcmPlaybackTest::interventionActiveQualificationMatrix()
+{
+    using namespace platform::windows;
+    using Access=internal::StoppedPairQualificationAccess;
+    using Arm=core::AlternatingLoopClock::Arm;
+    using Action=InterventionTransportAction;
+    const auto crop=*core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{32}).value();
+    for(const int rate:{44100,48000,88200,96000,176400,192000}){
+        for(const auto layout:{audio::ChannelLayout::MONO_C,audio::ChannelLayout::STEREO_LR}){
+            for(const auto encoding:{InterventionDeviceEncoding::pcm_s16,InterventionDeviceEncoding::ieee_f32}){
+                const auto state=std::make_shared<internal::StoppedPairQualification>(encoding,true);
+                auto service=Access::make(state);
+                QVERIFY(service);
+                for(const bool loopMode:{false,true}){
+                    auto a=stopped_native_buffer(rate,layout),b=stopped_native_buffer(rate,layout);
+                    const std::weak_ptr<const void> wa=a,wb=b;
+                    const auto loop=loopMode?std::optional<core::FrameRange>{crop}:std::nullopt;
+                    const auto dry=service->preflight_intervention_pair(a->view(),b->view(),a,b,
+                        loop,Arm::without_intervention,loopMode,.5,loopMode);
+                    QVERIFY(dry);
+                    const auto plan=service->probe_stopped_intervention_endpoint(*dry.value(),a->view().format(),.5);
+                    QVERIFY(plan&&plan.value()->qualification_only);
+                    const auto installed=Access::install_active(*service,state,a->view(),b->view(),a,b,
+                        loop,Arm::without_intervention,loopMode,.5,*plan.value());
+                    QVERIFY(installed);
+                    const auto token=*installed.value();
+                    const auto cmd=[&](Action action,Arm arm=Arm::without_intervention){
+                        InterventionTransportRequest req;req.action=action;req.arm=arm;
+                        return Access::command(*service,state,token,req);
+                    };
+                    const auto read=[&]{return service->intervention_snapshot_if_owned(token);};
+                    QVERIFY(read()&&read().value()->transport.state==core::PlaybackState::STOPPED);
+                    QVERIFY(!cmd(Action::SET_LOOP)&&!cmd(Action::PAUSE));
+                    QVERIFY(cmd(Action::PLAY));
+                    QVERIFY(read()&&read().value()->transport.state==core::PlaybackState::PLAYING&&
+                        !read().value()->consumed_arm);
+                    QVERIFY(!Access::advance(*service,state,token,0U));
+                    QVERIFY(Access::advance(*service,state,token,1U));
+                    QVERIFY(read()&&read().value()->consumed_arm==Arm::without_intervention);
+                    QVERIFY(cmd(Action::PAUSE));
+                    const auto clock=state->consumed_frames.load();
+                    QVERIFY(!Access::advance(*service,state,token,1U));
+                    QCOMPARE(state->consumed_frames.load(),clock);
+                    QVERIFY(read()&&read().value()->transport.state==core::PlaybackState::PAUSED);
+                    QVERIFY(cmd(Action::PLAY));
+                    if(loopMode){
+                        QVERIFY(Access::advance(*service,state,token,32U));
+                        QVERIFY(read()&&read().value()->consumed_arm==Arm::with_intervention);
+                        QVERIFY(Access::advance(*service,state,token,32U));
+                        QVERIFY(read()&&read().value()->consumed_arm==Arm::without_intervention);
+                    }else{
+                        QVERIFY(Access::advance(*service,state,token,31U));
+                        QVERIFY(read()&&read().value()->transport.state==core::PlaybackState::STOPPED&&
+                            read().value()->without_consumed);
+                        QVERIFY(cmd(Action::TOGGLE_ARM,Arm::with_intervention));
+                        QVERIFY(cmd(Action::PLAY));
+                        QVERIFY(Access::advance(*service,state,token,32U));
+                        QVERIFY(read()&&read().value()->with_consumed&&read().value()->without_consumed);
+                    }
+                    QVERIFY(cmd(Action::STOP));
+                    a.reset();b.reset();
+                    QVERIFY(!wa.expired()&&!wb.expired());
+                    InterventionTransportRequest retire;retire.action=Action::RETIRE;
+                    QVERIFY(service->control_intervention_if_owned(token,retire));
+                    QVERIFY(wa.expired()&&wb.expired());
+                    QVERIFY(!cmd(Action::PLAY));
+                    QVERIFY(!Access::advance(*service,state,token,1U));
+                    QVERIFY(service->snapshot()&&service->snapshot().value()->state==core::PlaybackState::NO_SOURCE);
+                    qInfo("AH_ACTIVE_QUALIFICATION_PASS rate=%d channels=%d encoding=%d loop=%d",
+                        rate,layout==audio::ChannelLayout::MONO_C?1:2,static_cast<int>(encoding),loopMode?1:0);
+                }
+                QCOMPARE(state->candidates.load(),2U);
+                QCOMPARE(state->pauses.load(),2U);
+                QCOMPARE(state->resumes.load(),2U);
+            }
+        }
+    }
 }
 
 void PcmPlaybackTest::interventionWorkerRejectsUnownedCommandsWithoutDevice()
