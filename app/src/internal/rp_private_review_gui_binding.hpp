@@ -44,6 +44,11 @@ public:
     explicit RpPrivateReviewGuiBinding(QObject* parent=nullptr);
     ~RpPrivateReviewGuiBinding() override;
     bool attach(RpPrivateWindowsStoppedReview& review,bool explicitChoice);
+    // Compose an already admitted STOPPED owner with its observer.
+    // False means no usable observed view; attached() may still retain
+    // an exact unavailable lease if retirement failed. Explicit close
+    // remains required. This is not an installation or permission API.
+    bool attach_observed(RpPrivateWindowsStoppedReview& review,bool explicitChoice);
     Q_INVOKABLE bool refresh();
     // Private owner-side observation only. Never a QML command or permit.
     // Explicit opt-in; the existing synchronous path remains the default.
@@ -93,6 +98,8 @@ private:
     std::unique_ptr<State> state_;
     [[nodiscard]] bool owner()const noexcept;
     [[nodiscard]] bool refresh_locked();
+    [[nodiscard]] bool attach_impl(RpPrivateWindowsStoppedReview& review,bool explicitChoice,bool observe);
+    [[nodiscard]] bool observation_dispatcher()const noexcept;
     void clear_locked()noexcept;
 };
 }
