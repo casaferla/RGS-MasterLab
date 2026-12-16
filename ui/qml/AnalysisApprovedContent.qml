@@ -363,7 +363,9 @@ Item {
                 Text {
                     text: root.spectrumMode===3 ? "BAND ENERGY Δ"
                         : root.spectrumMode===4 ? "CORRELATION DISTRIBUTION"
-                        : "STATIC PSD"
+                        : root.spectrumMode===2 ? "PSD · RELATIVE dB"
+                        : root.spectrumMode===1 ? "PSD · OVERLAY"
+                        : "PSD · dB re FS²/Hz"
                     anchors.left: parent.left
                     anchors.top: parent.top
                     anchors.margins: 11
@@ -446,7 +448,7 @@ Item {
                             ctx.lineTo(width,height*i/4)
                             ctx.stroke()
                         }
-                        for(const x of [0.0,0.233,0.566,0.899,1.0]) {
+                        for(const x of (root.spectrumMode===4?[0,0.25,0.5,0.75,1]:[0.0,0.233,0.566,0.899,1.0])) {
                             ctx.beginPath()
                             ctx.moveTo(width*x,0)
                             ctx.lineTo(width*x,height)
@@ -479,7 +481,7 @@ Item {
                             return
                         }
                         const roles=root.spectrumMode===1?["PREPARED","PROCESSED","REFERENCE"]:[root.selectedRole]
-                        const colors={"PREPARED":"#B4C9D6","PROCESSED":root.cyan,"REFERENCE":root.referenceAccent}
+                        const colors={"PREPARED":signalPalette.source,"PROCESSED":signalPalette.processed,"REFERENCE":root.referenceAccent}
                         for(const role of roles) {
                             const points=root.roleSpectrum(role)
                             let top=root.spectrumTop
@@ -536,14 +538,14 @@ Item {
                     ? "Actual 400 ms Grid100 L/R correlation observations, 20 equal bins over −1 to +1. Fractions use valid windows only."
                     : root.spectrumMode===2
                     ? "Static PSD relative to the selected signal peak within 20 Hz–20 kHz. Shape display only; not a normalized Phase-6 profile."
-                    : "Static mean-channel PSD in dB relative to 1 FS²/Hz. Fixed common absolute axis; SOURCE grey, PROCESSED cyan, REFERENCE accent. Display clipping does not alter values. Not a live spectrum."
+                    : "Static mean-channel PSD in dB relative to 1 FS²/Hz. Fixed common absolute axis; SOURCE cyan, PROCESSED violet, REFERENCE green. Display clipping does not alter values. Not a live spectrum."
                 ToolTip.visible: spectrumDwell.ready
                 ToolTip.delay: 0
                 StudioTooltipDwell {
                     id: spectrumDwell
                     anchors.fill: parent
                 }
-                Column {
+                Item {
                     anchors.top: spectrumCanvas.top
                     anchors.bottom: spectrumCanvas.bottom
                     anchors.left: parent.left
@@ -553,9 +555,10 @@ Item {
                         model: 5
                         delegate: Text {
                             width: 42
-                            height: spectrumCanvas.height/5
+                            height: 12
+                            y: index*spectrumCanvas.height/4-height/2
                             text: root.spectrumMode===4 ? String(100-index*25)+"%"
-                                : root.spectrumMode===3 ? String(root.bandDeltaSpan*(1-index/2).toFixed(1))+" dB"
+                                : root.spectrumMode===3 ? (root.bandDeltaSpan*(1-index/2)).toFixed(1)+" dB"
                                 : String((root.spectrumMode===2?0:root.spectrumTop)-index*root.spectrumSpan/4)+" dB"
                             font.pixelSize: 9
                             color: root.dim
@@ -595,6 +598,22 @@ Item {
                             horizontalAlignment: index===0 ? Text.AlignLeft
                                 : index===4 ? Text.AlignRight
                                 : Text.AlignHCenter
+                        }
+                    }
+                }
+                Row {
+                    anchors.left: spectrumCanvas.left
+                    anchors.top: spectrumCanvas.top
+                    anchors.margins: 5
+                    spacing: 8
+                    visible: root.spectrumMode===1
+                    Repeater {
+                        model: [{role:"PREPARED",name:"SOURCE",accent:signalPalette.source},
+                                {role:"PROCESSED",name:"PROCESSED",accent:signalPalette.processed},
+                                {role:"REFERENCE",name:"REFERENCE",accent:root.referenceAccent}]
+                        delegate: Text {
+                            text: modelData.name + (root.hasPositivePsd(root.roleSpectrum(modelData.role)) ? "" : " —")
+                            font.pixelSize: 9; font.bold: true; color: modelData.accent
                         }
                     }
                 }
