@@ -124,6 +124,28 @@ struct InterventionStoppedEndpointPlan final {
 };
 
 namespace internal {
+// The same non-audible lifetime predicate is used by the native worker
+// and its deterministic tests. It cannot issue an installation permit.
+struct NativePairPrerequisites final {
+    enum Index : std::size_t {
+        chain_owner, transport_generation, transport_grant, preflight_generation,
+        pair_generation, prefix_generation, render_grant, review_grant, count
+    };
+    using Weak=std::weak_ptr<const void>;
+    std::array<Weak,count> leases{};
+    [[nodiscard]] static bool same_owner(const Weak& a,const Weak& b)noexcept{
+        return !a.owner_before(b)&&!b.owner_before(a);
+    }
+    [[nodiscard]] bool live()const noexcept{
+        for(const auto& lease:leases)if(lease.expired())return false;
+        return true;
+    }
+    [[nodiscard]] bool independent_external(const Weak& external)const noexcept{
+        if(external.expired())return false;
+        for(const auto& lease:leases)if(same_owner(lease,external))return false;
+        return true;
+    }
+};
 // Private capability for a fresh native-endpoint review installation.
 // The two grants must come from independent external authorities. No
 // issuer is registered in Product and the permit never represents repair
@@ -141,20 +163,20 @@ public:
     [[nodiscard]] bool live()const noexcept{
         if(revoked_.load(std::memory_order_acquire)||!plan_.well_formed()||
            plan_.qualification_only||!independent(protection_,audition_))return false;
-        for(const auto& prerequisite:ownerPrerequisites_)if(prerequisite.expired())return false;
-        return true;
+        return ownerPrerequisites_.live()&&ownerPrerequisites_.independent_external(protection_)&&
+            ownerPrerequisites_.independent_external(audition_);
     }
     void revoke()noexcept{revoked_.store(true,std::memory_order_release);}
 private:
     friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;
     NativePairAuthority(InterventionStoppedEndpointPlan plan,
         std::weak_ptr<const void> protection,std::weak_ptr<const void> audition,
-        std::array<std::weak_ptr<const void>,5> ownerPrerequisites)
+        NativePairPrerequisites ownerPrerequisites)
         :plan_(std::move(plan)),protection_(std::move(protection)),audition_(std::move(audition)),
          ownerPrerequisites_(std::move(ownerPrerequisites)){}
     const InterventionStoppedEndpointPlan plan_;
     const std::weak_ptr<const void> protection_,audition_;
-    const std::array<std::weak_ptr<const void>,5> ownerPrerequisites_;
+    const NativePairPrerequisites ownerPrerequisites_;
     std::atomic<bool> revoked_{false};
 };
 }

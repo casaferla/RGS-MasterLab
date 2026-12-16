@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <rgsml/platform/windows/windows_audio_playback_service.hpp>
 #include "rp_private_serial_plan.hpp"
 #include "rp_private_serial_root.hpp"
 #include "rp_dehum_stage_coordinator.hpp"
@@ -882,12 +883,23 @@ private:
     }
     // The native worker observes these weak owner lifetimes without
     // running Qt-owner callbacks or retaining authority after expiry.
-    [[nodiscard]] static std::array<std::weak_ptr<const void>,2> native_review_prerequisites(
-        const RpPrivateReviewPreflightResult& evidence)noexcept
+    [[nodiscard]] platform::windows::internal::NativePairPrerequisites native_review_prerequisites(
+        const RpPrivateReviewTransportInput& input)const noexcept
     {
-        return std::visit([](const auto& pair){
-            if(!pair)return std::array<std::weak_ptr<const void>,2>{};
-            return std::array<std::weak_ptr<const void>,2>{pair->renderGrant_,pair->reviewGrant_};
+        using P=platform::windows::internal::NativePairPrerequisites;
+        const auto& evidence=*input.evidence_;
+        return std::visit([&](const auto& pair){
+            if(!pair)return P{};
+            P p;
+            p.leases[P::chain_owner]=reviewTransportOwnerLifetime_;
+            p.leases[P::transport_generation]=input.generation_;
+            p.leases[P::transport_grant]=input.grant_;
+            p.leases[P::preflight_generation]=evidence.generation_;
+            p.leases[P::pair_generation]=pair->generation_;
+            p.leases[P::prefix_generation]=pair->result_->input().prefix_generation;
+            p.leases[P::render_grant]=pair->renderGrant_;
+            p.leases[P::review_grant]=pair->reviewGrant_;
+            return p;
         },evidence.pin_->pair_);
     }
     // Only the owner may bind the exact current pair and its full-tap
