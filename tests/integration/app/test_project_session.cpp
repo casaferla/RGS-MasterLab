@@ -14853,6 +14853,19 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     if(!quiet())return fail("Windows native Product port reentrant side effect");
                     qInfo("AH_WINDOWS_NATIVE_PORT_ENTRY_PASS family=%d loop=%d kind=%s",
                         static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    // Even an initially valid park policy cannot change the
+                    // presentation boundary and then continue to endpoint admission.
+                    const WindowsStopped::Admission changedPark=[&](const auto&){
+                        ++parkCalls;host.setProperty("pairedAuditionActive",true);return true;
+                    };
+                    if(port.open_native(serial,tap,input,nativeMode,true,observed,changedPark,
+                        protectPolicy,endpointPolicy,grantPolicy,commandPolicy))
+                        return fail("Windows native Product port park callback host change");
+                    host.setProperty("pairedAuditionActive",false);
+                    if(parkCalls!=1U||endpointCalls||grantCalls||protectCalls||commandCalls||
+                       port.retained()||!port.ready())return fail("Windows native Product port park callback crossed boundary");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_POLICY_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                     if(attempt(observed,true)||port.retained()||!port.ready()||!port.recovery_key().isEmpty()||
                        protectCalls||commandCalls||grantCalls!=(native?1U:0U))
                         return fail("Windows native Product port denied grant");
