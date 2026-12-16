@@ -1908,6 +1908,11 @@ private slots:
         // The signed synthetic witnesses always exercise the new research
         // replay. Music is explicitly opt-in: it re-renders admitted drafts.
         const bool privateIso=privateMusic&&qEnvironmentVariable("RGS_V3_ISO_ONLINE")=="1";
+        const bool privateTerminal=privateMusic&&qEnvironmentVariable("RGS_V3_TERMINAL_ONLINE")=="1";
+        QVERIFY2(!privateTerminal||(privateIso&&selectiveProbes&&qEnvironmentVariable("RGS_V3_CONTROLLED_LEVEL")!="1"),
+            "Terminal gain pilot requires online iso, Selective and no retrospective replay");
+        if(privateTerminal)
+            qInfo("V3_PRIVATE_TERMINAL_MODE case=%d policy=neutral_terminal_v1 development_only=1",nonlinear);
         const bool isoLevel=(nonlinear&536870912)!=0||privateIso;
         if(privateIso)
             qInfo("V3_PRIVATE_ISO_MODE case=%d policy=anchor_tds_headroom_v2 development_only=1",nonlinear);
@@ -2776,7 +2781,7 @@ private slots:
                 // Native host integration of the independent gain actuator.
                 // Both placement arms use the same neutral expanded graph,
                 // freshly bound Fixed and same original target. No P2 or Apply.
-                if(!privateMusic&&selectiveProbes){
+                if(selectiveProbes&&(!privateMusic||privateTerminal)){
                     const auto terminal=id("be000000-0000-4000-8000-00000000079d");
                     const auto expanded=v3::iso_terminal_gain_baseline(*base,terminal);QVERIFY(expanded);
                     QVERIFY(!v3::iso_terminal_gain_baseline(*expanded,terminal));
