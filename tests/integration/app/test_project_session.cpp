@@ -14611,7 +14611,6 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    commands!=beforePresentedCommands)
                     return fail("Windows active ProjectSession presentation invalid intent");
                 WindowsStopped::Command play;play.action=Action::PLAY;
-                WindowsStopped::Command stop;stop.action=Action::STOP;
                 const auto previousCommands=commands;
                 if(windowsStopped.command_native_active_review(play,true)||
                    windowsStopped.command_active_qualification(play,false)||commands!=previousCommands||
@@ -14643,6 +14642,18 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 const auto length=static_cast<std::uint64_t>(evidence->receipt().geometry.local.end().value());
                 if(length<2U)return fail("Windows active ProjectSession fixture too short");
                 if(mode==WindowsProbe::Mode::protected_loop){
+                    const auto loopView=windowsStopped.presentation();
+                    if(!loopView)return fail("Windows active ProjectSession presented loop");
+                    const auto startSeek=rp_private_review_presentation_request(*loopView,
+                        Presented{Intent::seek_source,g.crop.begin()});
+                    const auto endSeek=rp_private_review_presentation_request(*loopView,
+                        Presented{Intent::seek_source,core::FrameIndex{g.crop.end().value()-1}});
+                    const auto outside=rp_private_review_presentation_request(*loopView,
+                        Presented{Intent::seek_source,g.crop.end()});
+                    if(!startSeek||!endSeek||outside||startSeek->frame.value()!=0||
+                       endSeek->frame.value()!=static_cast<std::int64_t>(length-1U)||
+                       rp_private_review_presentation_request(*loopView,Presented{Intent::select_b}))
+                        return fail("Windows active ProjectSession source seek bounds and auto arm guard");
                     if(!windowsStopped.advance_active_qualification(length))
                         return fail("Windows active ProjectSession loop advance");
                     const auto other=windowsStopped.poll();
@@ -14652,23 +14663,35 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     if(!windowsStopped.advance_active_qualification(length-1U))
                         return fail("Windows active ProjectSession finite completion");
                     const auto completed=windowsStopped.poll();
-                    WindowsStopped::Command toggle;toggle.action=Action::TOGGLE_ARM;toggle.arm=Arm::with_intervention;
-                    if(!completed||!completed->without_consumed||
-                       !windowsStopped.command_active_qualification(toggle,true)||
-                       !windowsStopped.command_active_qualification(play,true)||
+                    const auto completedView=windowsStopped.presentation();
+                    if(!completed||!completedView||!completed->without_consumed||
+                       completedView->source_position!=g.crop.end()||
+                       !completedView->without_consumed||completedView->with_consumed||
+                       rp_private_review_presentation_request(*completedView,Presented{Intent::seek_source,g.crop.begin()})||
+                       !windowsStopped.command_presented(*completedView,Presented{Intent::select_b},true))
+                        return fail("Windows active ProjectSession finite presented EOF and opposite arm");
+                    const auto selectedView=windowsStopped.presentation();
+                    if(!selectedView||selectedView->selected_finite_arm!=Arm::with_intervention||
+                       !windowsStopped.command_presented(*selectedView,Presented{Intent::play},true)||
                        !windowsStopped.advance_active_qualification(length))
                         return fail("Windows active ProjectSession finite opposite arm");
                     const auto compared=windowsStopped.poll();
                     if(!compared||!compared->with_consumed||!compared->without_consumed)
                         return fail("Windows active ProjectSession finite consumed arms");
                 }
-                if(!windowsStopped.command_active_qualification(stop,true)||
+                const auto lastView=windowsStopped.presentation();
+                if(!lastView||!windowsStopped.command_presented(*lastView,Presented{Intent::stop},true)||
                    session.transport.playback_snapshot()||fanout.can_install_full_product_guards()||
                    resources.outstanding()!=charges||!input->structurally_live())
                     return fail("Windows active ProjectSession stop and exclusion");
                 if(!windowsStopped.retire()||windowsStopped.active()||input->structurally_live()||
+                   windowsStopped.presentation()||!shown->epoch.expired()||
+                   windowsStopped.command_presented(*lastView,Presented{Intent::stop},true)||
                    !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
-                    return fail("Windows active ProjectSession exact retirement");
+                    return fail("Windows active ProjectSession exact retirement and presentation expiry");
+                qInfo("AH_WINDOWS_PRESENTATION_PASS rate=%d channels=%d family=%d loop=%d",
+                    nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
+                    mode==WindowsProbe::Mode::protected_loop?1:0);
                 ++previousSerial;
                 input=serial.prepare_review_transport(tap,evidence,true,admit);
                 if(!input||!serial.review_transport_current(tap,input))
