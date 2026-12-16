@@ -2815,10 +2815,12 @@ private slots:
                         QVERIFY(!canonical::search_coordinates(*expanded,*expandedCenter,*requests,48000,allow));
                         const auto expandedInv=canonical::search_coordinates(*expanded,*expandedCenter,*requests,48000,expandedAllow);
                         QVERIFY(expandedInv);
+                        const auto expandedStarted=std::chrono::steady_clock::now();
                         const auto expandedRun=v3::run_multi_secant_round(*expanded,*expandedCenter,*expandedInv,radii,expandedAllow,
                             expandedOwners,*pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,
                             nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,initialSigns,
                             nullptr,true,false,true);
+                        const auto expandedElapsed=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-expandedStarted).count();
                         QVERIFY(expandedRun&&!expandedRun->authorizes_apply()&&expandedRun->anchor_index&&expandedRun->iso_anchor_lufs&&expandedRun->iso_anchor_tds);
                         QVERIFY(std::abs(*expandedRun->iso_anchor_lufs-*result->iso_anchor_lufs)<=1e-10);
                         QVERIFY(std::abs(*expandedRun->iso_anchor_tds-*result->iso_anchor_tds)<=1e-10);
@@ -2829,13 +2831,15 @@ private slots:
                                 v3::iso_level_within(expandedRun->iso_fresh_lufs,*result->iso_anchor_lufs)&&
                                 *expandedRun->iso_fresh_tds+1e-12<*result->iso_anchor_tds);
                         }
-                        qInfo("V3_TERMINAL_HOST_END case=%d placement=%s engine=predictive cap=8 claims=%zu receipts=%zu fresh=%zu verified=%d anchor_tds=%.17g target_lufs=%.17g final_tds=%.17g final_lufs=%.17g",
+                        qInfo("V3_TERMINAL_HOST_END case=%d placement=%s engine=predictive cap=8 claims=%zu receipts=%zu fresh=%zu verified=%d anchor_tds=%.17g target_lufs=%.17g final_tds=%.17g final_lufs=%.17g elapsed_us=%lld",
                             nonlinear,placement,er.claims,er.receipts,er.fresh_attempts,er.verified()?1:0,
                             *expandedRun->iso_anchor_tds,*expandedRun->iso_anchor_lufs,
-                            er.verified()?expandedRun->iso_fresh_tds.value_or(-1.0):-1.0,er.verified()?expandedRun->iso_fresh_lufs.value_or(0.0):0.0);
+                            er.verified()?expandedRun->iso_fresh_tds.value_or(-1.0):-1.0,er.verified()?expandedRun->iso_fresh_lufs.value_or(0.0):0.0,static_cast<long long>(expandedElapsed));
+                        const auto iterativeStarted=std::chrono::steady_clock::now();
                         const auto iterative=v3::run_iso_iterative_round(*expanded,*expandedCenter,*expandedInv,radii,
                             probeAxes,initialSigns,expandedAllow,expandedOwners,*pair.value(),*expandedFixed,spec,expandedGeneration,
                             amount,requested,0.0,8U,nullptr,false,true);
+                        const auto iterativeElapsed=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-iterativeStarted).count();
                         QVERIFY(iterative&&!iterative->authorizes_apply()&&iterative->anchor_tds&&iterative->target_lufs);
                         QVERIFY(std::abs(*iterative->anchor_tds-*result->iso_anchor_tds)<=1e-10&&
                             std::abs(*iterative->target_lufs-*result->iso_anchor_lufs)<=1e-10);
@@ -2846,10 +2850,10 @@ private slots:
                                 v3::iso_level_within(iterative->fresh_lufs,*result->iso_anchor_lufs)&&
                                 *iterative->fresh_tds+1e-12<*result->iso_anchor_tds);
                         }
-                        qInfo("V3_TERMINAL_HOST_END case=%d placement=%s engine=iterative cap=8 claims=%zu receipts=%zu fresh=%zu verified=%d anchor_tds=%.17g target_lufs=%.17g final_tds=%.17g final_lufs=%.17g",
+                        qInfo("V3_TERMINAL_HOST_END case=%d placement=%s engine=iterative cap=8 claims=%zu receipts=%zu fresh=%zu verified=%d anchor_tds=%.17g target_lufs=%.17g final_tds=%.17g final_lufs=%.17g elapsed_us=%lld",
                             nonlinear,placement,iterative->claims,iterative->receipts,iterative->fresh_attempts,iterative->verified()?1:0,
                             *iterative->anchor_tds,*iterative->target_lufs,
-                            iterative->fresh_tds.value_or(-1.0),iterative->fresh_lufs.value_or(0.0));
+                            iterative->fresh_tds.value_or(-1.0),iterative->fresh_lufs.value_or(0.0),static_cast<long long>(iterativeElapsed));
                     }
                 }
                 QVERIFY(result->iso_gain_radius&&result->trial_safety[0].full_peak);
