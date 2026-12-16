@@ -69,6 +69,7 @@
 #include <QLibraryInfo>
 #include <QUuid>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickWindow>
 #include <QPointer>
@@ -3101,7 +3102,7 @@ int main(int argc, char* argv[])
     if(!contextShotDir.isEmpty() && !engine.rootObjects().isEmpty()) {
         auto* win=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         if(!win)return EXIT_FAILURE;
-        QTimer::singleShot(900,&application,[win,&application,&dspChainAdapterModel,&autoMatchViewModel,contextShotDir] {
+        QTimer::singleShot(900,&application,[win,&application,&engine,&dspChainAdapterModel,&autoMatchViewModel,contextShotDir] {
             auto* panel=win->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
             QFile manifest(contextShotDir+QStringLiteral("/capture-geometry.txt"));
             if(!panel || !manifest.open(QIODevice::WriteOnly | QIODevice::Text)){
@@ -3324,6 +3325,68 @@ int main(int argc, char* argv[])
                 .arg(healRoundTrip?QStringLiteral("PASS"):QStringLiteral("FAIL")).toUtf8();
             ok=(manifest.write(healRecord)==healRecord.size())&&healRoundTrip&&ok;
             ok=capture(QStringLiteral("minimum-autoheal-redocked"))&&ok;
+            // Presentation-only fixture in the existing no-source Product
+            // screenshot qualification. It cannot install or operate audio.
+            QQmlComponent privateFixtureComponent{&engine};
+            privateFixtureComponent.setData(R"qml(
+import QtQml
+QtObject {
+    property bool attached: true
+    property bool available: true
+    property string bindingKey: "9007199254740995"
+    property string revisionKey: available ? "9007199254740993" : ""
+    property string familyText: "Declip"
+    property string stateText: "Stopped"
+    property bool qualificationOnly: true
+    property bool protectedLoop: false
+    property bool automatic: false
+    property bool policyPending: false
+    property string selectedArm: "A"
+    property string consumedArm: ""
+    property real sourceFrames: 1000
+    property real cropBegin: 100
+    property real cropEnd: 400
+    property real cursorFrame: 100
+    property real sampleRate: 48000
+    property bool canPlay: available
+    property bool canPause: false
+    property bool canStop: available
+    property bool canSelectA: false
+    property bool canSelectB: available
+    property bool canChangeAutomatic: false
+    property bool canSeek: false
+    property int commands: 0
+    property int closes: 0
+    function submitKey(intent,key,frame,automatic,explicitChoice) { commands++; return false }
+    function closeKey(key,explicitChoice) { closes++; return false }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/main-private-review-fixture.qml")});
+            std::unique_ptr<QObject> privateFixture{privateFixtureComponent.create()};
+            const auto injectPrivate=[&](QObject* model){
+                QVariant result;
+                return QMetaObject::invokeMethod(win,"setPrivateAutoHealReview",Q_RETURN_ARG(QVariant,result),
+                    Q_ARG(QVariant,QVariant::fromValue(model)))&&result.toBool();
+            };
+            const auto requestWorkspace=[&](const QString& mode){
+                QVariant result;
+                return QMetaObject::invokeMethod(win,"requestWorkspaceMode",Q_RETURN_ARG(QVariant,result),
+                    Q_ARG(QVariant,QVariant{mode}))&&result.toBool();
+            };
+            const auto logPrivate=[&](const char* key,bool pass){
+                const auto row=QStringLiteral("%1=%2\n").arg(QString::fromLatin1(key),
+                    pass?QStringLiteral("PASS"):QStringLiteral("FAIL")).toUtf8();
+                ok=(manifest.write(row)==row.size())&&pass&&ok;
+            };
+            QPointer<QQuickItem> privatePanel=unified?
+                unified->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateReview")):nullptr;
+            const bool privateDefault=privateFixture&&privatePanel&&!privatePanel->isVisible()&&
+                !win->property("privateAutoHealReviewAttached").toBool();
+            const bool privateOpen=privateDefault&&injectPrivate(privateFixture.get());
+            settleWorkspace();
+            logPrivate("autoheal-private-main-attach",privateOpen&&privatePanel&&privatePanel->isVisible()&&
+                privatePanel->property("available").toBool()&&
+                win->property("privateAutoHealReviewAttached").toBool()&&
+                unified->property("privateReviewModel").value<QObject*>()==privateFixture.get());
             panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
             settleWorkspace();
             const auto findFloating=[&](const QString& id)->QQuickWindow*{
