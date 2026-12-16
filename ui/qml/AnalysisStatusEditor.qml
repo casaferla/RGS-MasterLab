@@ -73,6 +73,14 @@ Item {
                 color: "#A4BBCB"
             }
             Item { Layout.fillWidth: true }
+            Button {
+                objectName: "amQaSupplementalMetrics"
+                visible: root.panelIndex===2
+                text: approvedContent.supplementalMetrics ? "Core metrics" : "More metrics"
+                font.pixelSize: 10
+                Layout.preferredHeight: 18
+                onClicked: approvedContent.supplementalMetrics=!approvedContent.supplementalMetrics
+            }
             // This explicit data-availability status always occupies the
             // same header row, including at 1184x688. Genuine development
             // data remains distinct from formal numerical Gate G release.

@@ -98,14 +98,14 @@ Item {
         case "rms": return 6.0
         case "samplePeak": return 6.0
         case "truePeak": return 6.0
-        case "crest": return 6.0
+        case "crest": case "plr": case "shortP50": return 6.0
         case "width": return 1.0
         case "P10": case "P50": case "P90": return 2.0
         default: return NaN
         }
     }
     function deltaDisplayUnit(key) {
-        return key === "lufs" ? "LU"
+        return key === "lufs" || key === "shortP50" ? "LU"
             : key === "width" || key === "P10"
               || key === "P50" || key === "P90"
               ? "ratio" : "dB"
@@ -117,6 +117,8 @@ Item {
         case "samplePeak": return "Largest discrete PCM sample magnitude, in dBFS. Not interpolated True Peak."
         case "truePeak": return "M16 True Peak, in dBTP. No numeric substitute is permitted without its own supported measurement."
         case "crest": return "Discrete sample peak minus full-scope RMS, in dB."
+        case "plr": return "Peak-to-loudness ratio: genuine M16 dBTP minus integrated LUFS. Development observation, not formal M16 qualification."
+        case "shortP50": return "Native median of finite complete ungated 3 s short-term loudness windows at 100 ms steps. Not LRA or momentary loudness."
         case "width": return "Stereo side/mid energy ratio on the retained gated scope; may exceed unity."
         case "P10": return "10th percentile of local 400 ms centred stereo correlations, at 100 ms intervals."
         case "P50": return "Median of local Grid100 stereo correlations, not a global full-track correlation."
@@ -131,9 +133,10 @@ Item {
         return false
     }
     function anyRowValue() {
-        if(!m21Rows || !m21Rows.length) return false
-        for(let i=0;i<m21Rows.length;++i) {
-            const row=m21Rows[i]
+        const rows=supplementalMetrics?supplementalRows:m21Rows
+        if(!rows || !rows.length) return false
+        for(let i=0;i<rows.length;++i) {
+            const row=rows[i]
             if(hasNumber(row.prepared)||hasNumber(row.reference)
                 ||hasNumber(row.processed)
                 ||hasNumber(row.deltaPrepared)
@@ -861,7 +864,9 @@ Item {
                     width: m21.width
                     spacing: 0
                     Repeater {
-                        model: ["Integrated LUFS","RMS Level","Sample Peak",
+                        model: root.supplementalMetrics
+                            ? ["LOUDNESS · PLR (dB)","DYNAMICS · ST P50 (LUFS)"]
+                            : ["Integrated LUFS","RMS Level","Sample Peak",
                                 "True Peak · M16","Crest Factor","Stereo Width",
                                 "Correlation P10","Correlation P50","Correlation P90"]
                         delegate: Rectangle {
@@ -869,8 +874,9 @@ Item {
                             objectName: "m21MetricRow_" + index
                             readonly property int metricIndex: index
                             readonly property string metricName: modelData
-                            readonly property var observed: root.m21Rows.length > metricIndex
-                                ? root.m21Rows[metricIndex] : ({})
+                            readonly property var rows: root.supplementalMetrics?root.supplementalRows:root.m21Rows
+                            readonly property var observed: rows.length > metricIndex
+                                ? rows[metricIndex] : ({})
                             width: m21.width
                             height: root.m21RowHeight
                             color: index%2===0 ? "#14232F" : "#0E1C26"
