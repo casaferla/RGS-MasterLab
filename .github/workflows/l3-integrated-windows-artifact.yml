@@ -852,6 +852,12 @@ jobs:
                     if ($rows.Count -ne 15 -or ($families -join ',') -ne ($nativeFamilies -join ',')) { throw "AH_WINDOWS_QML_WORKER_${kind}_MATRIX=$rate/$channels/$($rows.Count)" }
                   }
                 }
+                if ($rate -eq 48000 -and $channels -eq 2) {
+                  $mainRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_FULL_MAIN_PASS rate=48000 channels=2 loop=$loop\s*$")
+                  if ($mainRows.Count -ne 1) { throw "AH_WINDOWS_FULL_MAIN_COUNT=$loop/$($mainRows.Count)" }
+                  $mainRecovery=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_FULL_MAIN_RECOVERY_PASS rate=48000 channels=2 endpointLoss=$loop\s*$")
+                  if ($mainRecovery.Count -ne 1) { throw "AH_WINDOWS_FULL_MAIN_RECOVERY_COUNT=$loop/$($mainRecovery.Count)" }
+                }
                 $hostRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_MAIN_HOST_PASS rate=$rate channels=$channels loop=$loop\s*$")
                 if ($hostRows.Count -ne 1) { throw "AH_WINDOWS_QML_MAIN_HOST_COUNT=$rate/$channels/$loop/$($hostRows.Count)" }
                 $hostRecovery=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_MAIN_HOST_RECOVERY_PASS rate=$rate channels=$channels endpointLoss=$loop\s*$")
