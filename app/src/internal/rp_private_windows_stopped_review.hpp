@@ -68,6 +68,8 @@ public:
             const auto first=readback();
             if(!first)return reject("AH_WINDOWS_STOPPED_READBACK_REFUSED");
             device_=loop?first->protected_loop_device:first->finite_device;
+            if(!Probe::bind_stopped_readback(*route_,exclusion_,token_))
+                return reject("AH_WINDOWS_STOPPED_UPSTREAM_READBACK_REFUSED");
             if(!revalidate(cancel))return reject("AH_WINDOWS_STOPPED_DEVICE_POLICY_REFUSED");
             return core::Status::success();
         }catch(...){return reject("AH_WINDOWS_STOPPED_EXCEPTION");}
@@ -131,8 +133,12 @@ private:
         return *result.value();
     }
     [[nodiscard]] std::optional<Snapshot> revalidate(const std::atomic<bool>* cancel)const{
-        if(!device_||!installed_current(cancel)||!readback()||
-           !protection_(input_->binding(),*device_)||!installed_current(cancel))return {};
+        // Endpoint loss revokes the downstream transport, not the
+        // previously accepted upstream stage. Check it before invoking
+        // stage authority; the separate liveness bridge is not a device
+        // protection witness.
+        if(!device_||!readback()||!installed_current(cancel)||!readback()||
+           !protection_(input_->binding(),*device_)||!readback()||!installed_current(cancel))return {};
         return readback();
     }
     [[nodiscard]] core::Status retire_locked(){
@@ -144,6 +150,7 @@ private:
                 request.action=platform::windows::InterventionTransportAction::RETIRE;
                 const auto result=route_->service->control_intervention_if_owned(token_,request);
                 if(!result)return result;
+                Probe::unbind_stopped_readback(*route_,token_);
                 if(!chainLifetime_.expired()&&input_)chain_->retire_review_transport_if_current(input_);
             }
             token_=0;device_.reset();held_.reset();exclusion_.reset();input_.reset();tap_.reset();

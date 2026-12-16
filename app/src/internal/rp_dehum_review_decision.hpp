@@ -104,6 +104,15 @@ private:
                ap_->fanout_.can_install_full_product_guards()))return false;
         auto* playback=ap_->selector_.playback_;
         if(!playback||playback->thread()!=owner_||playback->paired_audition_active())return false;
+        // Only a previously accepted stage, via current_for_stage(), may
+        // read through the exact downstream exclusion. The ordinary
+        // retired route and public decision admission remain unchanged.
+        if(exclusion&&playback->downstreamStoppedToken_){
+            const auto held=playback->downstreamStoppedExclusion_.lock();
+            return held&&!held.owner_before(exclusion)&&!exclusion.owner_before(held)&&
+                !playback->sourceDerivedActive_&&!playback->terminalGate_&&
+                playback->downstreamStoppedReadback_&&playback->downstreamStoppedReadback_();
+        }
         const auto state=playback->playback_snapshot();
         return state&&state.value()->state==core::PlaybackState::NO_SOURCE&&
             !state.value()->duration&&!state.value()->loop&&

@@ -16,7 +16,7 @@
 #include <utility>
 
 namespace rgsml::app {
-namespace internal { class RpDcReviewCoordinator; template<class Service> class RpDehumFiniteTransport; class RpPrivateWindowsReviewPreflight; }
+namespace internal { class RpDcReviewCoordinator; template<class Service> class RpDehumFiniteTransport; class RpPrivateWindowsReviewPreflight; class RpDehumReviewDecision; }
 
 class PlaybackTransportViewModel final : public QObject {
     Q_OBJECT
@@ -131,6 +131,7 @@ private:
     friend class internal::RpDcReviewCoordinator;
     template<class Service> friend class internal::RpDehumFiniteTransport;
     friend class internal::RpPrivateWindowsReviewPreflight;
+    friend class internal::RpDehumReviewDecision;
     void refresh();
     void refresh_paired();
     [[nodiscard]] core::Status paired_command(PairedAuditionTransportPort::Request request);
@@ -147,6 +148,11 @@ private:
     std::weak_ptr<const void> terminalLease_;
     PairedAuditionTransportPort* pairGate_{nullptr};
     std::weak_ptr<const void> pairLease_;
+    // Private upstream liveness bridge, not a GUI paired port. Only the
+    // stopped-owner adapter binds it to the exact downstream exclusion.
+    std::weak_ptr<const void> downstreamStoppedExclusion_;
+    std::uint64_t downstreamStoppedToken_{0};
+    std::function<bool()> downstreamStoppedReadback_;
     std::optional<core::FrameRange> pairDisplayLoop_;
     QVariantMap pairSelector_;
     bool pairNavigation_{false};

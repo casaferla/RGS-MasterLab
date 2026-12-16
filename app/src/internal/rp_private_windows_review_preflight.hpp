@@ -77,6 +77,29 @@ private:
         return route.playback&&route.service&&route.playback->thread()==QThread::currentThread()&&
             route.playback->service_.get()==route.service;
     }
+    [[nodiscard]] static bool bind_stopped_readback(const Route& route,
+        const std::shared_ptr<const void>& exclusion,std::uint64_t token){
+        if(!service_current(route)||!exclusion||!token||
+           route.playback->downstreamStoppedToken_||
+           !route.service->verify_stopped_intervention_owner(token))return false;
+        // No chain pointer or external authority callback is retained.
+        // Weak Qt owner protects the service pointer; worker verifies the
+        // exact non-audible installation in a serialized action.
+        auto readback=[route,token]{
+            return service_current(route)&&
+                bool(route.service->verify_stopped_intervention_owner(token));
+        };
+        route.playback->downstreamStoppedReadback_=std::move(readback);
+        route.playback->downstreamStoppedExclusion_=exclusion;
+        route.playback->downstreamStoppedToken_=token;
+        return true;
+    }
+    static void unbind_stopped_readback(const Route& route,std::uint64_t token)noexcept{
+        if(!service_current(route)||route.playback->downstreamStoppedToken_!=token)return;
+        route.playback->downstreamStoppedReadback_={};
+        route.playback->downstreamStoppedExclusion_.reset();
+        route.playback->downstreamStoppedToken_=0;
+    }
     [[nodiscard]] static bool exclusion_current(Chain& chain,const std::shared_ptr<const void>& exclusion)noexcept{
         return chain.owner()&&chain.fanout_.private_audition_readback_current(exclusion);
     }
