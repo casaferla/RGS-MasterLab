@@ -14977,6 +14977,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         if(!recoveryQml->initialize()||!recoveryQml->inject(recoveryGui)||!recoveryQml->matches(recoveryGui))
                             return fail("Windows actual QML recovery scene");
                     }
+                    std::unique_ptr<PrivateFullMainWitness> recoveryMain;
+                    if(recoveryQml&&nativeRate==48000&&nativeChannels==2){
+                        recoveryMain=std::make_unique<PrivateFullMainWitness>();
+                        if(!recoveryMain->initialize(session)||!recoveryMain->present(recoveryGui))
+                            return fail("Windows actual Main recovery attach");
+                    }
                     const auto recoveryId=recoveryGui.binding_id(),recoveryRevision=recoveryGui.revision();
                     WindowsStopped::Command play;play.action=Action::PLAY;
                     if(!(recoveryQml?recoveryQml->send(QStringLiteral("play")):
@@ -15010,19 +15016,29 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         recoveryQml->send(QStringLiteral("play"))||fanout.status_admission()("switch_target")||
                         fanout.status_admission()("gain_parameters")))
                         return fail("Windows actual QML revoked projection");
+                    if(recoveryMain&&(!recoveryMain->matches(recoveryGui)||!recoveryMain->excludes(recoveryGui)||
+                        recoveryMain->send(QStringLiteral("play"))))
+                        return fail("Windows actual Main retained unavailable owner");
                     controlled->endpoint_current=true;activeAllowed=true;
                     const bool sticky=!windowsStopped.command_active_qualification(play,true)&&
                         !windowsStopped.advance_active_qualification(1U)&&
-                        !(recoveryQml?recoveryQml->close():recoveryGui.closeReview(recoveryId,true))&&
+                        !(recoveryMain?recoveryMain->closeReview():
+                          recoveryQml?recoveryQml->close():recoveryGui.closeReview(recoveryId,true))&&
                         recoveryGui.attached()&&!recoveryGui.available()&&windowsStopped.active()&&
                         !fanout.can_install_full_product_guards();
                     controlled->refuse_stop=false;
                     if(!retained||!sticky||(recoveryQml&&!recoveryQml->matches(recoveryGui))||
-                       !(recoveryQml?recoveryQml->close():recoveryGui.closeReview(recoveryId,true))||
+                       !(recoveryMain?recoveryMain->closeReview():
+                         recoveryQml?recoveryQml->close():recoveryGui.closeReview(recoveryId,true))||
                        (recoveryQml&&!recoveryQml->matches(recoveryGui))||recoveryGui.attached()||windowsStopped.active()||
                        input->structurally_live()||!fanout.can_install_full_product_guards()||
                        resources.outstanding()!=charges)
                         return fail("Windows active ProjectSession revocation and retained exclusion");
+                    if(recoveryMain){
+                        if(!recoveryMain->release(recoveryGui))return fail("Windows actual Main recovered release");
+                        qInfo("AH_WINDOWS_FULL_MAIN_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
+                            nativeRate,nativeChannels,endpointLoss?1:0);
+                    }
                     if(recoveryQml){
                         if(recoveryGui.observation_active()||recoveryGui.start_observation()||
                            !recoveryQml->release(recoveryGui))
