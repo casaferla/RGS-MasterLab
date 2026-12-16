@@ -14625,6 +14625,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    gui.property("available").toBool()!=true||guiChanges.count()!=1)
                     return fail("Windows active ProjectSession private Qt binding");
                 const auto initialRevision=gui.revision(),bindingId=gui.binding_id();
+                const auto initialKey=gui.revision_key(),bindingKey=gui.binding_key();
+                if(initialKey!=QString::number(initialRevision)||bindingKey!=QString::number(bindingId)||
+                   gui.submitKey(QStringLiteral("play"),QStringLiteral("0")+initialKey,QStringLiteral("0"),false,true)||
+                   gui.submitKey(QStringLiteral("play"),initialKey,QStringLiteral("00"),false,true)||
+                   gui.submitKey(QStringLiteral("play"),initialKey,QStringLiteral("1"),false,true)||
+                   gui.submitKey(QStringLiteral("play"),initialKey,QStringLiteral("0"),false,false)||
+                   gui.closeKey(QStringLiteral("0")+bindingKey,true))
+                    return fail("Windows active ProjectSession QML exact key admission");
                 if(priorCandidates==0U){
                     const auto foreignGui=std::async(std::launch::async,[&]{
                         return !gui.attached()&&!gui.available()&&!gui.refresh()&&
@@ -14685,7 +14693,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    windowsStopped.command_presented(*shown,Presented{Intent::pause},true)||commands!=beforeStale)
                     return fail("Windows active ProjectSession presented cursor and stale state");
                 if(!first||first->consumed_arm!=Arm::without_intervention||
-                   !gui.submit(Gui::Pause,gui.revision(),0,false,true)||
+                   gui.submitKey(QStringLiteral("pause"),initialKey,QStringLiteral("0"),false,true)||
+                   !gui.submitKey(QStringLiteral("pause"),gui.revision_key(),QStringLiteral("0"),false,true)||
                    gui.state_text()!=QStringLiteral("Paused")||
                    windowsStopped.advance_active_qualification(1U))
                     return fail("Windows active ProjectSession pause");
@@ -14744,7 +14753,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    resources.outstanding()!=charges||!input->structurally_live())
                     return fail("Windows active ProjectSession stop and exclusion");
                 previousGuiId=bindingId;previousGuiRevision=gui.revision();
-                if(!gui.closeReview(bindingId,true)||gui.attached()||gui.available()||gui.binding_id()||gui.revision()||
+                if(!gui.closeKey(bindingKey,true)||gui.attached()||gui.available()||gui.binding_id()||gui.revision()||
+                   !gui.binding_key().isEmpty()||!gui.revision_key().isEmpty()||gui.closeKey(bindingKey,true)||
                    gui.submit(Gui::Play,previousGuiRevision,0,false,true)||gui.closeReview(bindingId,true)||
                    !reentrantRefused||gui.can_play()||gui.can_stop()||gui.can_seek()||
                    windowsStopped.active()||input->structurally_live()||
@@ -14752,6 +14762,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    windowsStopped.command_presented(*lastView,Presented{Intent::stop},true)||
                    !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
                     return fail("Windows active ProjectSession exact retirement and presentation expiry");
+                qInfo("AH_WINDOWS_QML_KEY_PASS rate=%d channels=%d family=%d loop=%d",
+                    nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
+                    mode==WindowsProbe::Mode::protected_loop?1:0);
                 qInfo("AH_WINDOWS_PRIVATE_GUI_PASS rate=%d channels=%d family=%d loop=%d",
                     nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
                     mode==WindowsProbe::Mode::protected_loop?1:0);
