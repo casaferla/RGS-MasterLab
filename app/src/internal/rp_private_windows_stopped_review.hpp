@@ -218,9 +218,21 @@ public:
             return fail("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_REFUSED");
         Scope guard{checking_};
         try{
+            // STOP must not wait for policy callbacks which may throw,
+            // block or revoke their own authority. It is not a new audition.
+            if(command.action==Action::STOP){
+                if(!route_||!Probe::service_current(*route_))
+                    return reject("AH_WINDOWS_NATIVE_ACTIVE_STOP_OWNER_LOST");
+                if(revoked_||!nativePermit_->live())
+                    return reject("AH_WINDOWS_NATIVE_ACTIVE_STOP_REVOKED");
+                const auto stopped=route_->service->control_native_active_review(nativePermit_,token_,command);
+                if(!stopped)return reject("AH_WINDOWS_NATIVE_ACTIVE_STOP_REFUSED");
+                if(!revalidate(nullptr))return reject("AH_WINDOWS_NATIVE_ACTIVE_STOP_STALE");
+                return stopped;
+            }
             if(revoked_||!revalidate(nullptr))
                 return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_STALE");
-            if(command.action!=Action::STOP&&!commandAdmission_(input_->binding(),*device_,command)){
+            if(!commandAdmission_(input_->binding(),*device_,command)){
                 if(!revalidate(nullptr))return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_STALE");
                 return fail("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_POLICY_REFUSED");
             }
@@ -245,7 +257,11 @@ public:
     }
     [[nodiscard]] core::Status retire(){
         if(!owner())return fail("AH_WINDOWS_STOPPED_WRONG_OWNER");
-        if(checking_){revoked_=true;return fail("AH_WINDOWS_STOPPED_REENTRANT_RETIRE");}
+        if(checking_){
+            revoked_=true;
+            if(nativePermit_)nativePermit_->revoke();
+            return fail("AH_WINDOWS_STOPPED_REENTRANT_RETIRE");
+        }
         Scope guard{checking_};return retire_locked();
     }
 private:
