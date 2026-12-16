@@ -36,9 +36,39 @@ Item {
         if (!committingText && !textDirty) syncCanonicalText()
     }
     Component.onCompleted: syncCanonicalText()
-    function commitFromKeyboard() {
+    function stageText() {
+        if (!viewModel || !textDirty) return false
+        const value = input.text
+        let accepted = false
+        if (typeof viewModel.setDraftFieldText === "function") {
+            accepted = viewModel.setDraftFieldText(fieldName, value)
+        } else if (fieldName === "frequency") {
+            accepted = viewModel.setDraftFrequencyText(value)
+        } else if (fieldName === "gain") {
+            accepted = viewModel.setDraftGainText(value)
+        } else if (fieldName === "q") {
+            accepted = viewModel.setDraftQText(value)
+        } else if (fieldName === "shelfSlope") {
+            accepted = viewModel.setDraftShelfSlopeText(value)
+        } else return false
+        // Legacy EQ draft setters return void; commitDraft validates them.
+        return accepted !== false
+    }
+    function commitText() {
         if (!viewModel) return false
-        const accepted = viewModel.commitDraft()
+        if (!textDirty) return true
+        committingText = true
+        let accepted = false
+        try {
+            accepted = stageText() && viewModel.commitDraft() === true
+            if (accepted) syncCanonicalText()
+        } finally {
+            committingText = false
+        }
+        return accepted
+    }
+    function commitFromKeyboard() {
+        const accepted = commitText()
         if (accepted === true && commitFocusTarget) {
             transferringCommitFocus = true
             commitFocusTarget.forceActiveFocus(Qt.OtherFocusReason)
@@ -134,22 +164,9 @@ Item {
                     selectedTextColor: "#F5F8FC"
                     activeFocusOnTab: true
 
-                    onTextEdited: {
-                        control.textDirty = true
-                        if (control.viewModel) {
-                            if (typeof control.viewModel.setDraftFieldText === "function") {
-                                control.viewModel.setDraftFieldText(control.fieldName, input.text)
-                            } else if (control.fieldName === "frequency") {
-                                control.viewModel.setDraftFrequencyText(input.text)
-                            } else if (control.fieldName === "gain") {
-                                control.viewModel.setDraftGainText(input.text)
-                            } else if (control.fieldName === "q") {
-                                control.viewModel.setDraftQText(input.text)
-                            } else if (control.fieldName === "shelfSlope") {
-                                control.viewModel.setDraftShelfSlopeText(input.text)
-                            }
-                        }
-                    }
+                    // Partial tokens (empty, sign, decimal point) stay local.
+                    // Validate the completed token only on Enter or focus loss.
+                    onTextEdited: control.textDirty = true
 
                     Keys.onReturnPressed: function(event) {
                         control.commitFromKeyboard()
@@ -172,7 +189,7 @@ Item {
                         if (activeFocus) {
                             Qt.callLater(selectAcquiredValue)
                         } else if (control.viewModel && !control.transferringCommitFocus) {
-                            control.viewModel.commitDraft()
+                            control.commitText()
                         }
                     }
 
