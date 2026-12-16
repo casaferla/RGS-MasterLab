@@ -14903,6 +14903,22 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     qInfo("AH_WINDOWS_NATIVE_PORT_MALFORMED_PASS family=%d loop=%d kind=%s",
                         static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
 
+                    if(port.open_native(serial,tap,{},nativeMode,true,observed,
+                           parkPolicy,protectPolicy,endpointPolicy,grantPolicy,commandPolicy)||
+                       port.open_native(serial,tap,input,nativeMode,true,observed,
+                           {},protectPolicy,endpointPolicy,grantPolicy,commandPolicy)||
+                       port.open_native(serial,tap,input,nativeMode,true,observed,
+                           parkPolicy,{},endpointPolicy,grantPolicy,commandPolicy)||
+                       port.open_native(serial,tap,input,nativeMode,true,observed,
+                           parkPolicy,protectPolicy,{},grantPolicy,commandPolicy)||
+                       port.open_native(serial,tap,input,nativeMode,true,observed,
+                           parkPolicy,protectPolicy,endpointPolicy,{},commandPolicy)||
+                       port.open_native(serial,tap,input,nativeMode,true,observed,
+                           parkPolicy,protectPolicy,endpointPolicy,grantPolicy,{})||!quiet())
+                        return fail("Windows native Product port missing independent admission input");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_MISSING_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+
                     const auto afterPort=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
                     if(!afterPort||afterPort.value()->worker!=originalReceipt.worker||
                        !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
