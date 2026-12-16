@@ -14859,6 +14859,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_SCOPE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                const std::shared_ptr<const void> aliasedGrant(separateNativeGrant,secondNativeGrant.get());
+                auto expiredScope=scopeOnly;
+                {
+                    const std::shared_ptr<const void> temporary=std::make_shared<const int>(73);
+                    expiredScope.audition_permission.lifetime=temporary;
+                    if(!expiredScope.scoped_for(observed))
+                        return fail("Windows native grant live test lease");
+                }
+                if(expiredScope.scoped_for(observed)||scopedGrants({},secondNativeGrant).scoped_for(observed)||
+                   scopedGrants(separateNativeGrant,{}).scoped_for(observed)||
+                   scopedGrants(separateNativeGrant,aliasedGrant).scoped_for(observed))
+                    return fail("Windows native grant expired or aliased lifetime");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_LIFETIME_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
