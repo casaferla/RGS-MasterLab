@@ -14581,6 +14581,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(!input)return fail("Windows active ProjectSession fresh grant after denial");
                 qInfo("AH_WINDOWS_ACTIVE_PROJECT_AUTHORITY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
             }
+            RpPrivateReviewGuiBinding gui;
+            qulonglong previousGuiId=0,previousGuiRevision=0;
             for(const auto mode:{WindowsProbe::Mode::finite,WindowsProbe::Mode::protected_loop}){
                 const auto started=windowsStopped.begin_active_qualification(tap,input,mode,true,
                     activeAdmission,activeProtection,admitEndpoint,controlled,activeAuthority,commandAuthority);
@@ -14603,9 +14605,13 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    shown->protected_loop!=(mode==WindowsProbe::Mode::protected_loop)||shown->consumed_arm||
                    shown->with_consumed||shown->without_consumed)
                     return fail("Windows active ProjectSession presentation initial");
-                RpPrivateReviewGuiBinding gui,duplicateGui;
+                RpPrivateReviewGuiBinding duplicateGui;
                 using Gui=RpPrivateReviewGuiBinding;
                 QSignalSpy guiChanges(&gui,&Gui::changed);
+                bool reentrantRefused=true;
+                QObject::connect(&gui,&Gui::changed,&duplicateGui,[&]{
+                    reentrantRefused=reentrantRefused&&!gui.refresh()&&!gui.closeReview(gui.binding_id(),true);
+                });
                 if(gui.attach(windowsStopped,false)||gui.attached()||gui.available()||
                    !gui.attach(windowsStopped,true)||duplicateGui.attach(windowsStopped,true)||
                    !gui.attached()||!gui.available()||!gui.binding_id()||!gui.revision()||
@@ -14618,6 +14624,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 const auto initialRevision=gui.revision(),bindingId=gui.binding_id();
                 const auto beforePresentedCommands=commands;
                 if(!gui.refresh()||guiChanges.count()!=1||gui.revision()!=initialRevision||
+                   !reentrantRefused||bindingId<=previousGuiId||initialRevision<=previousGuiRevision||
+                   gui.closeReview(previousGuiId,true)||gui.submit(Gui::Play,previousGuiRevision,0,false,true)||
                    gui.submit(Gui::Play,initialRevision,0,false,false)||
                    gui.submit(Gui::Play,0,0,false,true)||
                    gui.submit(-1,initialRevision,0,false,true)||
@@ -14676,7 +14684,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(length<2U)return fail("Windows active ProjectSession fixture too short");
                 if(mode==WindowsProbe::Mode::protected_loop){
                     const auto loopView=windowsStopped.presentation();
-                    if(!loopView)return fail("Windows active ProjectSession presented loop");
+                    if(!loopView||!gui.protected_loop()||!gui.automatic()||
+                       gui.submit(Gui::SeekSource,gui.revision(),static_cast<qlonglong>(g.crop.end().value()),false,true)||
+                       gui.submit(Gui::SelectB,gui.revision(),0,false,true))
+                        return fail("Windows active ProjectSession presented loop");
                     const auto startSeek=rp_private_review_presentation_request(*loopView,
                         Presented{Intent::seek_source,g.crop.begin()});
                     const auto endSeek=rp_private_review_presentation_request(*loopView,
@@ -14701,11 +14712,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                        completedView->source_position!=g.crop.end()||
                        !completedView->without_consumed||completedView->with_consumed||
                        rp_private_review_presentation_request(*completedView,Presented{Intent::seek_source,g.crop.begin()})||
-                       !windowsStopped.command_presented(*completedView,Presented{Intent::select_b},true))
+                       !gui.refresh()||gui.cursor_frame()!=gui.crop_end()||!gui.a_consumed()||gui.b_consumed()||
+                       !gui.submit(Gui::SelectB,gui.revision(),0,false,true)||gui.selected_arm()!=QStringLiteral("B"))
                         return fail("Windows active ProjectSession finite presented EOF and opposite arm");
                     const auto selectedView=windowsStopped.presentation();
                     if(!selectedView||selectedView->selected_finite_arm!=Arm::with_intervention||
-                       !windowsStopped.command_presented(*selectedView,Presented{Intent::play},true)||
+                       !gui.submit(Gui::Play,gui.revision(),0,false,true)||
                        !windowsStopped.advance_active_qualification(length))
                         return fail("Windows active ProjectSession finite opposite arm");
                     const auto compared=windowsStopped.poll();
@@ -14713,15 +14725,22 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return fail("Windows active ProjectSession finite consumed arms");
                 }
                 const auto lastView=windowsStopped.presentation();
-                if(!lastView||!windowsStopped.command_presented(*lastView,Presented{Intent::stop},true)||
+                if(!lastView||!gui.refresh()||
+                   !gui.submit(Gui::Stop,gui.revision(),0,false,true)||gui.state_text()!=QStringLiteral("Stopped")||
                    session.transport.playback_snapshot()||fanout.can_install_full_product_guards()||
                    resources.outstanding()!=charges||!input->structurally_live())
                     return fail("Windows active ProjectSession stop and exclusion");
-                if(!windowsStopped.retire()||windowsStopped.active()||input->structurally_live()||
+                previousGuiId=bindingId;previousGuiRevision=gui.revision();
+                if(!gui.closeReview(bindingId,true)||gui.attached()||gui.available()||gui.binding_id()||gui.revision()||
+                   gui.submit(Gui::Play,previousGuiRevision,0,false,true)||gui.closeReview(bindingId,true)||
+                   !reentrantRefused||windowsStopped.active()||input->structurally_live()||
                    windowsStopped.presentation()||!shown->epoch.expired()||
                    windowsStopped.command_presented(*lastView,Presented{Intent::stop},true)||
                    !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
                     return fail("Windows active ProjectSession exact retirement and presentation expiry");
+                qInfo("AH_WINDOWS_PRIVATE_GUI_PASS rate=%d channels=%d family=%d loop=%d",
+                    nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
+                    mode==WindowsProbe::Mode::protected_loop?1:0);
                 qInfo("AH_WINDOWS_PRESENTATION_PASS rate=%d channels=%d family=%d loop=%d",
                     nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
                     mode==WindowsProbe::Mode::protected_loop?1:0);
