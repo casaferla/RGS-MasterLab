@@ -76,6 +76,12 @@ ApplicationWindow {
     property bool autoHealDetached: false
     property real autoHealDockReferenceWidth: 0
     property real autoHealDockReferenceHeight: 0
+    function requestWorkspaceMode(mode) {
+        if (mode !== "PREPARE_RESTORATION" && mode !== "GOLD_AUTOMATCH") return false
+        if (mode === "GOLD_AUTOMATCH" && root.privateAutoHealReviewAttached) return false
+        adaptiveContextWorkspace.activeContextMode = mode
+        return true
+    }
     function detachAutoHealEditor() {
         if (root.masteringWorkspace || root.autoHealDetached) return
         root.autoHealDockReferenceWidth = Math.max(0, Math.ceil(rpUnifiedEditor.width))
@@ -2584,7 +2590,7 @@ ApplicationWindow {
                             id: adaptiveModeToggle_RestorationDwell
                             anchors.fill: parent
                         }
-                        onClicked: adaptiveContextWorkspace.activeContextMode = "PREPARE_RESTORATION"
+                        onClicked: root.requestWorkspaceMode("PREPARE_RESTORATION")
                     }
                     StudioWorkspaceButton {
                         id: masteringWorkspaceButton
@@ -2597,6 +2603,7 @@ ApplicationWindow {
                         accentBright: workspaceAccentTheme.amBright
                         accentDark: workspaceAccentTheme.amDark
                         selected: adaptiveContextWorkspace.matching
+                        enabled: !root.privateAutoHealReviewAttached
                         accentColor: workspaceAccentTheme.amPrimary
                         KeyNavigation.backtab: restoreWorkspaceButton
                         KeyNavigation.tab: sourceOpenButton
@@ -2608,8 +2615,8 @@ ApplicationWindow {
                             anchors.fill: parent
                         }
                         onClicked: {
-                            prepareAdviceDialog.close()
-                            adaptiveContextWorkspace.activeContextMode = "GOLD_AUTOMATCH"
+                            if (root.requestWorkspaceMode("GOLD_AUTOMATCH"))
+                                prepareAdviceDialog.close()
                         }
                     }
                 }
