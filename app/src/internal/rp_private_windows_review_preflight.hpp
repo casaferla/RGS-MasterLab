@@ -26,6 +26,16 @@ public:
         Receipt parked;
         EndpointPlan endpoint;
     };
+    [[nodiscard]] static bool exact_receipt(const Receipt& a,const Receipt& b){
+        const auto& x=a.binding;const auto& y=b.binding;
+        const auto& u=x.source;const auto& v=y.source;
+        return a.mode==b.mode&&a.worker==b.worker&&x.family==y.family&&x.ordinal==y.ordinal&&
+            x.predecessor==y.predecessor&&x.candidate==y.candidate&&x.receipt==y.receipt&&
+            u.resource.same_resource_identity(v.resource)&&u.owner_epoch==v.owner_epoch&&
+            u.source_generation==v.source_generation&&u.request_revision==v.request_revision&&
+            u.native_format==v.native_format&&u.source_range==v.source_range&&
+            u.analysis_range==v.analysis_range&&u.scope_origin==v.scope_origin;
+    }
     [[nodiscard]] static core::Result<Receipt> inspect(Chain& chain,
         const Chain::DownstreamTap& tap,const std::shared_ptr<const Input>& input,
         Mode mode,bool explicitChoice,const std::atomic<bool>* cancel=nullptr)

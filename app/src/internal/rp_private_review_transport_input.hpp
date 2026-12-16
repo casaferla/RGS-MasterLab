@@ -29,6 +29,16 @@ public:
     }
 private:
     friend class RpPrivateSerialClosure;
+    friend class RpPrivateWindowsStoppedReview;
+    // An external hardware/audition grant must not reuse a transport
+    // grant, generation or evidence object as its lifetime authority.
+    [[nodiscard]] bool independent_native_grant(const std::weak_ptr<const void>& g)const noexcept{
+        const auto distinct=[&](const std::weak_ptr<const void>& other){
+            return g.owner_before(other)||other.owner_before(g);
+        };
+        return !g.expired()&&distinct(grant_)&&distinct(generation_)&&
+            distinct(std::weak_ptr<const void>{evidence_});
+    }
     RpPrivateReviewTransportInput(std::shared_ptr<const Evidence> evidence,Binding binding,
         std::weak_ptr<const void> generation,std::weak_ptr<const void> grant,Authority authority)
         :evidence_(std::move(evidence)),binding_(std::move(binding)),
