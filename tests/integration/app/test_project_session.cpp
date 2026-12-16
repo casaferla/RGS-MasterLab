@@ -14796,6 +14796,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         const auto pinnedArm=gui.consumed_arm();
                         if(!policyStep(false,pinnedArm,false))
                             return fail("Windows actual QML automatic off pins consumed arm");
+                        const auto opposite=pinnedArm==QStringLiteral("A")?QStringLiteral("B"):QStringLiteral("A");
+                        if(!policyStep(false,opposite,true)||!policyStep(false,pinnedArm,true))
+                            return fail("Windows actual QML manual A/B consumed boundary");
+                        qInfo("AH_WINDOWS_QML_WORKER_MANUAL_PASS rate=%d channels=%d family=%d",
+                            nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()));
                     }
                 }else{
                     if(!windowsStopped.advance_active_qualification(length-1U))
