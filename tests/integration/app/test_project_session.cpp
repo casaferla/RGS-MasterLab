@@ -10,6 +10,7 @@
 #include "rp_private_full_main_witness.hpp"
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QClipboard>
 #include "stopped_pair_qualification.hpp"
 #include "internal/rp_dc_review_candidate.hpp"
 #include "internal/rp_dc_review_coordinator.hpp"
@@ -410,6 +411,7 @@ class ProjectSessionTest final : public QObject {
     Q_OBJECT
 private slots:
     void sharedOfflinePreferencePreservesLegacyAndOneLiveRequest();
+    void realNumericEditorBuffersLiteralTextUntilCommit();
     void source_save_open_existing_fail();
     void rpRuntimePreparedCannotSaveAsUnrepairedSource();
     void rpDcPrototypeArchiveRoundtrip();
@@ -542,6 +544,79 @@ m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen()
              M18MasterWavPreferenceCodec::default_pcm24_seed());
     QVERIFY(project::MasterOutputRatePreference::only_known_fields(
         persisted.value()->document().output));
+}
+
+void ProjectSessionTest::realNumericEditorBuffersLiteralTextUntilCommit()
+{
+    if(!qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST"))
+        QSKIP("Explicit GUI qualification only");
+    const auto id=[](const char* value){
+        return *dsp::ModuleInstanceId::from_uuid(*core::Uuid::parse(value).value()).value();
+    };
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto defaults=dsp::StereoMsParameters::create_default();
+    QVERIFY(defaults);
+    const auto gain=id("54000000-0000-4000-8000-000000000310");
+    const auto eq=id("54000000-0000-4000-8000-000000000320");
+    const auto compressor=id("54000000-0000-4000-8000-000000000330");
+    const auto stereo=id("54000000-0000-4000-8000-000000000340");
+    auto state=app::MasteringChainState::create_with_stereo_ms(*registry.value(),
+        *core::Uuid::parse("54000000-0000-4000-8000-000000000301").value(),
+        gain,eq,compressor,stereo,*defaults.value(),false);
+    QVERIFY(state);
+    app::MasteringPreviewController preview(state.value());
+    app::StereoMsViewModel vm(state.value(),&preview);
+    vm.setSignalFormat(48000.0,2);
+    QVERIFY(vm.available());
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    engine.rootContext()->setContextProperty(QStringLiteral("nativeStereo"),&vm);
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    width: 420; height: 190; visible: false
+    Item {
+        objectName: "numericNeutral"
+        focus: true
+        StudioNumericSliderPair {
+            x: 10; y: 10
+            fieldName: "widthPercent"
+            labelText: "WIDTH"
+            rawText: nativeStereo.draftWidthPercent.toFixed(1)
+            viewModel: nativeStereo
+            from: 0; to: 200; value: nativeStereo.draftWidthPercent
+        }
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/native-numeric-buffer.qml")});
+    std::unique_ptr<QObject> root{component.create()};
+    QVERIFY2(root,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(root.get());
+    auto* field=root->findChild<QQuickItem*>(QStringLiteral("widthPercentInput"));
+    auto* neutral=root->findChild<QQuickItem*>(QStringLiteral("numericNeutral"));
+    QVERIFY(window&&field&&neutral);
+    window->show();window->requestActivate();QTest::qWait(60);
+    const auto text=[&]{return field->property("text").toString();};
+    const auto focus=[&]{field->forceActiveFocus(Qt::OtherFocusReason);QCoreApplication::processEvents();};
+    const auto initial=preview.preview_generation();
+    focus();
+    QTRY_COMPARE(field->property("selectedText").toString(),text());
+    QTest::keyClick(window,Qt::Key_9);
+    QCOMPARE(text(),QStringLiteral("9"));
+    QCOMPARE(field->property("cursorPosition").toInt(),1);
+    QCOMPARE(vm.draft_width_percent(),100.0);
+    QTest::keyClick(window,Qt::Key_0);
+    QCOMPARE(text(),QStringLiteral("90"));
+    QCOMPARE(preview.preview_generation(),initial);
+    QTest::keyClick(window,Qt::Key_Return);
+    QTRY_COMPARE(text(),QStringLiteral("90.0"));
+    QVERIFY(std::abs(vm.width_percent()-90.0)<1e-8);
+    QCOMPARE(preview.preview_generation(),initial+1U);
+    qInfo("AM_QA_NATIVE_WIDTH_BUFFER_PASS");
 }
 
 void ProjectSessionTest::sharedOfflinePreferencePreservesLegacyAndOneLiveRequest()
