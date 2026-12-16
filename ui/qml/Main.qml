@@ -788,6 +788,7 @@ ApplicationWindow {
         // The shared chain preview is one operation, not N copies of it.
         const modules = typeof dspChainAdapterModel !== "undefined" && dspChainAdapterModel
             ? dspChainAdapterModel.modules : []
+        let chainRendering = false
         for (let index = 0; index < modules.length; ++index) {
             const module = modules[index]
             if (!module) continue
@@ -819,8 +820,10 @@ ApplicationWindow {
                 add("chain:" + module.previewError, "ERROR", "DSP Chain: " + module.previewError)
             else if (module.hasError && module.previewError)
                 add(key + ":error", "ERROR", name + ": " + module.previewError)
-            if (module.previewStatus === "RENDERING")
+            if (module.previewStatus === "RENDERING") {
+                chainRendering = true
                 add("chainRender", "BUSY", "DSP Chain: Rendering")
+            }
         }
         if (terminal) {
             if (terminal.validationMessage)
@@ -882,15 +885,29 @@ ApplicationWindow {
         if (referenceWaveform.state === "BUILDING") add("referenceWaveform", "BUSY", "Analyzing Reference waveform")
         else if (referenceWaveform.state === "FAILED") add("referenceWaveform", "ERROR", "Reference waveform: " + referenceWaveform.statusText)
         const analysis = typeof m21ProductStatusViewModel !== "undefined" ? m21ProductStatusViewModel : null
-        if (analysis && analysis.runningAnalysisRole)
-            add("analysis", "BUSY", "Analyzing " + analysis.runningAnalysisRole)
-        // Stale evidence is a warning, not an invented analysis error.
-        if (analysis && sourceSelection.hasSource) {
-            const panels = [analysis.m19, analysis.m20, analysis.m21]
-            const names = ["Levels", "Spectrum / Stereo", "Metrics / Delta"]
-            for (let i = 0; i < panels.length; ++i)
-                if (panels[i] && panels[i].privateEvidenceStatus === "STALE")
-                    add("analysisStale:" + i, "WARNING", names[i] + ": Measurements stale")
+        const runningRole = analysis && analysis.runningAnalysisRole
+            ? String(analysis.runningAnalysisRole) : ""
+        if (runningRole)
+            add("analysis", "BUSY", "Analyzing " + (runningRole === "PREPARED" ? "SOURCE" : runningRole))
+        // Per-role lifecycle, independent of editor selection. An active
+        // worker suppresses only the obsolete warning for its own role;
+        // it does not authorize or expose the previous measurements.
+        if (analysis && analysis.analysisRoleStatuses && sourceSelection.hasSource) {
+            const roles = ["PREPARED", "REFERENCE", "PROCESSED"]
+            for (const role of roles) {
+                if (role === "REFERENCE" && !goldSelection.hasGold) continue
+                const lifecycle = String(analysis.analysisRoleStatuses[role] || "MISSING")
+                const label = role === "PREPARED" ? "SOURCE" : role
+                if (lifecycle === "CURRENT" || role === runningRole) continue
+                if (role === "PROCESSED" && chainRendering) {
+                    add("analysisPending:" + role, "BUSY", label + ": awaiting current render")
+                    continue
+                }
+                if (lifecycle === "STALE")
+                    add("analysisStale:" + role, "WARNING", label + ": Measurements stale")
+                else if (lifecycle === "INVALID")
+                    add("analysisInvalid:" + role, "WARNING", label + ": Measurements invalid")
+            }
         }
         entries.sort(function(a, b) { return a.rank - b.rank || a.order - b.order })
         return entries
