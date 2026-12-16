@@ -53,6 +53,20 @@ public:
             !Host::present(*root_,owner,false)&&Host::present(*root_,owner,true)&&
             await([&]{return matches(owner);});
     }
+    bool dockRoundTrip(Binding& owner){
+        if(!matches(owner)||!window_||editor_->window()!=window_.data())return false;
+        const auto key=owner.binding_key(),revision=owner.revision_key();
+        if(!QMetaObject::invokeMethod(root_.get(),"detachAutoHealEditor")||
+           !await([&]{return editor_&&editor_->window()&&editor_->window()!=window_.data()&&
+               panel_&&panel_->window()==editor_->window()&&editor_->window()->isVisible();}))return false;
+        QPointer<QQuickWindow> floating=editor_->window();
+        if(!floating||floating->objectName()!=QStringLiteral("autoHealFloatingWindow")||
+           !matches(owner)||owner.binding_key()!=key||owner.revision_key()!=revision)return false;
+        floating->close();
+        return await([&]{return editor_&&panel_&&editor_->window()==window_.data()&&
+            panel_->window()==window_.data()&&floating&&!floating->isVisible()&&matches(owner);})&&
+            owner.binding_key()==key&&owner.revision_key()==revision;
+    }
     template<class Session> bool initialize(Session& session){
         engine_.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
         auto* ctx=engine_.rootContext();
