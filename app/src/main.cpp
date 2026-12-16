@@ -41,6 +41,7 @@
 #include "internal/m18_product_complete_binding.hpp"
 #include "internal/rp_product_raw_session.hpp"
 #include "internal/rp_private_review_main_host.hpp"
+#include "internal/rp_private_review_product_port.hpp"
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
 #include "internal/rp_dc_audition_entry.hpp"
 #include "rp_dc_analysis_view_model.hpp"
@@ -1796,7 +1797,11 @@ int main(int argc, char* argv[])
         [&waveformPresentation, &auditionRegion] {
             auditionRegion.set_waveform_ready(waveformPresentation.ready());
         });
+    // Dormant until an independently authorized native review is supplied.
+    // No UI installation entry or authority provider is registered.
+    rgsml::app::internal::RpPrivateReviewProductPort privateReviewPort;
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("privateReviewProductPort"),&privateReviewPort);
     engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
     engine.rootContext()->setContextProperty(
         QStringLiteral("rpDcAnalysisViewModel"),&rpDcViewModel);
@@ -1911,6 +1916,8 @@ int main(int argc, char* argv[])
         &QCoreApplication::quit,
         Qt::QueuedConnection);
     engine.loadFromModule("Rgsml.Ui", "Main");
+    if(!engine.rootObjects().isEmpty()&&!privateReviewPort.set_root(*engine.rootObjects().first()))
+        return EXIT_FAILURE;
 
     // Explicit, local Windows evidence harness. Requires a usable native
     // output device; never counted as a headless CI or formal audio proof.
