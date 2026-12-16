@@ -130,4 +130,50 @@ bool RpPrivateReviewGuiBinding::closeReview(qulonglong id,bool explicitChoice){
     emit changed();
     return bool(retired)&&!attached();
 }
+QString RpPrivateReviewGuiBinding::family_text()const{
+    if(!available())return {};
+    using Family=View::Family;
+    switch(state_->shown->family){
+    case Family::declip:return QStringLiteral("Declip");
+    case Family::declick:return QStringLiteral("Declick");
+    case Family::decrackle:return QStringLiteral("Decrackle");
+    case Family::denoise:return QStringLiteral("Denoise");
+    case Family::dehiss:return QStringLiteral("Dehiss");
+    }
+    return {};
+}
+QString RpPrivateReviewGuiBinding::state_text()const{
+    if(!available())return attached()?QStringLiteral("Unavailable — close or retry"):QStringLiteral("Not attached");
+    using Playback=core::PlaybackState;
+    switch(state_->shown->state){
+    case Playback::STOPPED:return QStringLiteral("Stopped");
+    case Playback::PLAYING:return QStringLiteral("Playing");
+    case Playback::PAUSED:return QStringLiteral("Paused");
+    default:return {};
+    }
+}
+qlonglong RpPrivateReviewGuiBinding::source_frames()const noexcept{
+    return available()?static_cast<qlonglong>(state_->shown->source.end().value()):0;
+}
+qlonglong RpPrivateReviewGuiBinding::crop_begin()const noexcept{
+    return available()?static_cast<qlonglong>(state_->shown->crop.begin().value()):0;
+}
+qlonglong RpPrivateReviewGuiBinding::crop_end()const noexcept{
+    return available()?static_cast<qlonglong>(state_->shown->crop.end().value()):0;
+}
+qlonglong RpPrivateReviewGuiBinding::cursor_frame()const noexcept{
+    return available()?static_cast<qlonglong>(state_->shown->source_position.value()):0;
+}
+QString RpPrivateReviewGuiBinding::selected_arm()const{
+    return available()?arm_text(state_->shown->selected_finite_arm):QString{};
+}
+QString RpPrivateReviewGuiBinding::consumed_arm()const{
+    return available()?arm_text(state_->shown->consumed_arm):QString{};
+}
+bool RpPrivateReviewGuiBinding::protected_loop()const noexcept{return available()&&state_->shown->protected_loop;}
+bool RpPrivateReviewGuiBinding::automatic()const noexcept{return available()&&state_->shown->automatic;}
+bool RpPrivateReviewGuiBinding::policy_pending()const noexcept{return available()&&state_->shown->policy_pending;}
+bool RpPrivateReviewGuiBinding::qualification_only()const noexcept{return available()&&state_->shown->qualification_only;}
+bool RpPrivateReviewGuiBinding::a_consumed()const noexcept{return available()&&state_->shown->without_consumed;}
+bool RpPrivateReviewGuiBinding::b_consumed()const noexcept{return available()&&state_->shown->with_consumed;}
 }
