@@ -49,6 +49,7 @@ RpPrivateReviewGuiBinding::RpPrivateReviewGuiBinding(QObject* parent)
     });
 }
 RpPrivateReviewGuiBinding::~RpPrivateReviewGuiBinding(){
+    if(QThread::currentThread()==thread())state_->observer->stop();
     if(owner()&&state_->current()&&!state_->busy)
         (void)state_->review->retire_gui_binding(state_->lease);
 }
@@ -68,6 +69,7 @@ QString RpPrivateReviewGuiBinding::revision_key()const{
     const auto id=revision();return id?QString::number(id):QString{};
 }
 void RpPrivateReviewGuiBinding::clear_locked()noexcept{
+    state_->observer->stop();
     state_->shown.reset();state_->lease.reset();state_->ownerLifetime.reset();
     state_->review=nullptr;state_->bindingId=0;state_->revision=0;
 }
@@ -96,6 +98,8 @@ bool RpPrivateReviewGuiBinding::refresh_locked(){
     }
     const auto now=state_->review->presentation();
     if(!now||!state_->current()){
+        // No repeated retirement or automatic retry after loss.
+        state_->observer->stop();
         const bool changedState=bool(state_->shown);
         state_->shown.reset();state_->revision=0;
         if(!state_->current())clear_locked();
@@ -107,6 +111,7 @@ bool RpPrivateReviewGuiBinding::refresh_locked(){
     if(semantic)state_->revision=state_->next();
     state_->shown=now;
     if(!state_->revision){
+        state_->observer->stop();
         state_->shown.reset();
         (void)state_->review->retire_gui_binding(state_->lease);
         if(!state_->current())clear_locked();
@@ -159,6 +164,7 @@ bool RpPrivateReviewGuiBinding::submit(int intent,qulonglong rev,qlonglong sourc
 bool RpPrivateReviewGuiBinding::closeReview(qulonglong id,bool explicitChoice){
     if(!owner()||state_->busy||!explicitChoice||!attached()||id!=state_->bindingId)return false;
     Busy guard{state_->busy};
+    state_->observer->stop();
     const auto retired=state_->review->retire_gui_binding(state_->lease);
     state_->shown.reset();state_->revision=0;
     if(!state_->current())clear_locked();
