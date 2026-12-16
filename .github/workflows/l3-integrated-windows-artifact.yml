@@ -820,6 +820,12 @@ jobs:
               foreach ($loop in @(0,1)) {
                 $activeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_ACTIVE_PROJECT_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
                 if ($activeRows.Count -ne 15) { throw "AH_WINDOWS_ACTIVE_PROJECT_COUNT=$rate/$channels/$loop/$($activeRows.Count)" }
+                foreach ($nativeKind in @('ENDPOINT','AUTHORITY_PASS')) {
+                  $nativeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PROJECT_$nativeKind rate=$rate channels=$channels family=\d+ loop=$loop kind=(OBSERVED|UNAVAILABLE)\s*$")
+                  if ($nativeRows.Count -ne 15) { throw "AH_WINDOWS_NATIVE_PROJECT_${nativeKind}_COUNT=$rate/$channels/$loop/$($nativeRows.Count)" }
+                  $nativeLabRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PROJECT_$nativeKind rate=$rate channels=$channels family=\d+ loop=$loop kind=LAB_REFUSED\s*$")
+                  if ($nativeLabRows.Count -ne 15) { throw "AH_WINDOWS_NATIVE_PROJECT_${nativeKind}_LAB_COUNT=$rate/$channels/$loop/$($nativeLabRows.Count)" }
+                }
               }
               foreach ($kind in @('AUTHORITY','RECOVERY')) {
                 if (!(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_ACTIVE_PROJECT_${kind}_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_WINDOWS_ACTIVE_PROJECT_${kind}_MISSING=$rate/$channels" }
