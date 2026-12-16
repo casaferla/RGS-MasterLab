@@ -817,6 +817,13 @@ jobs:
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_STOPPED_DENIAL_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_WINDOWS_STOPPED_DENIAL_WITNESS_MISSING=$rate/$channels" }
               $controlledRows=@(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_STOPPED_CONTROLLED_PASS rate=$rate channels=$channels family=")
               if ($controlledRows.Count -ne 15) { throw "AH_WINDOWS_STOPPED_CONTROLLED_COUNT=$rate/$channels/$($controlledRows.Count)" }
+              foreach ($loop in @(0,1)) {
+                $activeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_ACTIVE_PROJECT_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
+                if ($activeRows.Count -ne 15) { throw "AH_WINDOWS_ACTIVE_PROJECT_COUNT=$rate/$channels/$loop/$($activeRows.Count)" }
+              }
+              foreach ($kind in @('AUTHORITY','RECOVERY')) {
+                if (!(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_ACTIVE_PROJECT_${kind}_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_WINDOWS_ACTIVE_PROJECT_${kind}_MISSING=$rate/$channels" }
+              }
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_STOPPED_ENDPOINT_POLICY_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_WINDOWS_STOPPED_ENDPOINT_POLICY_MISSING=$rate/$channels" }
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_STOPPED_CONTROLLED_RECOVERY_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_WINDOWS_STOPPED_CONTROLLED_RECOVERY_MISSING=$rate/$channels" }
               if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::rpDehumSerialProjectPreflight\($rate-$channels-windows-stopped-controlled\)" -Quiet)) { throw "AH_WINDOWS_STOPPED_CONTROLLED_ROW_MISSING=$rate/$channels" }
