@@ -391,8 +391,6 @@ jobs:
             if ($lifetime.Count -ne 1) { throw "AH_NATIVE_LIFETIME_PREREQUISITE_MISSING_OR_DUPLICATED=$index" }
           }
           if (!(Select-String -LiteralPath $report -SimpleMatch 'AH_NATIVE_LIFETIME_EXTERNAL_PASS exact=1 alias=1 expiry=1 sticky=1' -Quiet)) { throw 'AH_NATIVE_LIFETIME_EXTERNAL_MISSING' }
-          python tools/qualification/am_qa_graphics_convergence.py
-          if ($LASTEXITCODE -ne 0) { throw 'AM_QA_GRAPHICS_STATIC_AUDIT_FAILED' }
           foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
             foreach ($channels in @(1,2)) {
               $observations=@(Select-String -LiteralPath $report -Pattern "AH_ACTUAL_NATIVE_ENDPOINT_(OBSERVED|UNAVAILABLE) rate=$rate channels=$channels\s*$")
@@ -813,6 +811,8 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_project_session_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'RP_PROJECT_TEST_EXECUTABLE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-project-owner.txt'
+          python tools/qualification/am_qa_graphics_convergence.py
+          if ($LASTEXITCODE -ne 0) { throw 'AM_QA_GRAPHICS_STATIC_AUDIT_FAILED' }
           $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpDcO2P1FullTapPrivateQualification','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation','rpDehumSerialProjectPreflight','realNumericEditorBuffersLiteralTextUntilCommit','amQaDefaultDeqFullBankReuse','amQaStaleRecoveryPresentation','amQaAnalysisRepresentation','amQaGraphicsConvergence')
           # Preserve the full native witness matrix and require the real QML
           # composition only in this gate, not the ordinary packaged benchmarks.
