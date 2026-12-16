@@ -569,9 +569,13 @@ void ProjectSessionTest::realNumericEditorBuffersLiteralTextUntilCommit()
     app::StereoMsViewModel vm(state.value(),&preview);
     vm.setSignalFormat(48000.0,2);
     QVERIFY(vm.available());
+    app::EqViewModel eqVm(state.value(),&preview);
+    app::CompressorViewModel compressorVm(state.value(),&preview);
     QQmlEngine engine;
     engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
     engine.rootContext()->setContextProperty(QStringLiteral("nativeStereo"),&vm);
+    engine.rootContext()->setContextProperty(QStringLiteral("nativeEq"),&eqVm);
+    engine.rootContext()->setContextProperty(QStringLiteral("nativeCompressor"),&compressorVm);
     QQmlComponent component{&engine};
     component.setData(R"qml(
 import QtQuick
@@ -589,6 +593,20 @@ Window {
             rawText: nativeStereo.draftWidthPercent.toFixed(1)
             viewModel: nativeStereo
             from: 0; to: 200; value: nativeStereo.draftWidthPercent
+        }
+        StudioNumericField {
+            x: 10; y: 80
+            fieldName: "frequency"
+            labelText: "FREQUENCY"
+            rawText: nativeEq.frequencyText
+            viewModel: nativeEq
+        }
+        StudioNumericField {
+            x: 210; y: 80
+            fieldName: "threshold"
+            labelText: "THRESHOLD"
+            rawText: nativeCompressor.thresholdText
+            viewModel: nativeCompressor
         }
     }
 }
@@ -647,6 +665,29 @@ Window {
     neutral->forceActiveFocus(Qt::OtherFocusReason);
     QCOMPARE(preview.preview_generation(),initial+2U);
     qInfo("AM_QA_NATIVE_WIDTH_BUFFER_PASS");
+    const auto edit=[&](const char* name,const QString& token){
+        auto* item=root->findChild<QQuickItem*>(QString::fromLatin1(name));
+        if(!item)return false;
+        item->forceActiveFocus(Qt::OtherFocusReason);
+        QCoreApplication::processEvents();
+        QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier);
+        QGuiApplication::clipboard()->setText(token);
+        QTest::keyClick(window,Qt::Key_V,Qt::ControlModifier);
+        return item->property("text").toString()==token;
+    };
+    const auto beforeEq=preview.preview_generation();
+    QVERIFY(edit("frequencyInput",QStringLiteral("917")));
+    QCOMPARE(preview.preview_generation(),beforeEq);
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(eqVm.frequency(),917.0);
+    QCOMPARE(preview.preview_generation(),beforeEq+1U);
+    const auto beforeCompressor=preview.preview_generation();
+    QVERIFY(edit("thresholdInput",QStringLiteral("-18,5")));
+    QCOMPARE(preview.preview_generation(),beforeCompressor);
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(compressorVm.threshold_dbfs(),-18.5);
+    QCOMPARE(preview.preview_generation(),beforeCompressor+1U);
+    qInfo("AM_QA_NATIVE_PEQ_COMPRESSOR_BUFFER_PASS");
 }
 
 void ProjectSessionTest::sharedOfflinePreferencePreservesLegacyAndOneLiveRequest()
