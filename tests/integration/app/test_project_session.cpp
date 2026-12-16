@@ -14806,10 +14806,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    WindowsStopped::NativePermit::independent({},secondNativeGrant))
                     return fail("Windows native independent weak grants");
                 using GrantPurpose=WindowsStopped::NativeGrantPurpose;
+                const std::shared_ptr<const void> protectionIssuer=std::make_shared<const int>(74);
+                const std::shared_ptr<const void> auditionIssuer=std::make_shared<const int>(75);
                 const auto scopedGrants=[&](std::weak_ptr<const void> protection,std::weak_ptr<const void> audition){
                     return WindowsStopped::NativeGrants{
-                        {GrantPurpose::physical_protection,observed,std::move(protection)},
-                        {GrantPurpose::audition_permission,observed,std::move(audition)}};
+                        {GrantPurpose::physical_protection,observed,std::move(protection),protectionIssuer},
+                        {GrantPurpose::audition_permission,observed,std::move(audition),auditionIssuer}};
                 };
                 if(native){
                     for(const auto& refusedGrants:{

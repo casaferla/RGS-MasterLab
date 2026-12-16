@@ -24,6 +24,7 @@ public:
     using Protection=std::function<bool(const Input::Binding&,const Device&)>;
     using QualificationPermit=platform::windows::internal::StoppedPairQualification;
     using NativePermit=platform::windows::internal::NativePairAuthority;
+    using ExternalIdentities=platform::windows::internal::NativeExternalIdentities;
     enum class NativeGrantPurpose { physical_protection, audition_permission };
     // External attestation envelope. This type does not issue a grant:
     // lifetime and exact observation must be supplied by each authority.
@@ -31,17 +32,22 @@ public:
         NativeGrantPurpose purpose;
         Probe::NativeEndpointReceipt observation;
         std::weak_ptr<const void> lifetime;
+        std::weak_ptr<const void> issuer;
     };
     struct NativeGrants final {
         NativeGrant physical_protection;
         NativeGrant audition_permission;
+        [[nodiscard]] ExternalIdentities identities()const noexcept{
+            return {physical_protection.lifetime,audition_permission.lifetime,
+                physical_protection.issuer,audition_permission.issuer};
+        }
         [[nodiscard]] bool scoped_for(const Probe::NativeEndpointReceipt& exact)const{
             return physical_protection.purpose==NativeGrantPurpose::physical_protection&&
                 audition_permission.purpose==NativeGrantPurpose::audition_permission&&
                 (exact.parked.mode==Mode::finite||exact.parked.mode==Mode::protected_loop)&&
                 !exact.endpoint.qualification_only&&exact.endpoint.well_formed()&&
                 exact.endpoint.parked==exact.parked.worker&&
-                NativePermit::independent(physical_protection.lifetime,audition_permission.lifetime)&&
+                identities().independent()&&
                 Probe::exact_native_observation(physical_protection.observation,exact)&&
                 Probe::exact_native_observation(audition_permission.observation,exact);
         }
