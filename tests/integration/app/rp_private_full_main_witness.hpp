@@ -1,5 +1,6 @@
 #pragma once
 #include "internal/rp_private_review_main_host.hpp"
+#include "internal/rp_private_review_product_port.hpp"
 #include "waveform_presentation.hpp"
 #include <QCoreApplication>
 #include <QDebug>
@@ -20,6 +21,7 @@ namespace {
 // The real Main.qml component, in the existing controlled ProjectSession
 // fixture. No new permission, endpoint, or Product launch switch.
 class PrivateFullMainWitness final {
+    app::internal::RpPrivateReviewProductPort port_;
     ui::WaveformPresentation sourceWaveform_,referenceWaveform_,healWaveform_;
     QQmlEngine engine_;
     std::unique_ptr<QObject> root_;
@@ -48,10 +50,16 @@ public:
         return status&&status->property("text").toString().contains(owner.available()?
             QStringLiteral("LAB ONLY"):QStringLiteral("unavailable"),Qt::CaseInsensitive);
     }
-    bool present(Binding& owner){
-        return root_&&owner.qualification_only()&&owner.observation_active()&&
-            !Host::present(*root_,owner,false)&&Host::present(*root_,owner,true)&&
-            await([&]{return matches(owner);});
+    bool present(const std::shared_ptr<app::internal::RpPrivateWindowsStoppedReview>& review,
+        const std::shared_ptr<Binding>& owner){
+        if(!root_||!review||!owner||!owner->qualification_only()||!owner->observation_active()||
+           !port_.ready()||port_.retained()||port_.present_admitted(review,owner,false)||
+           port_.present_admitted(review,std::make_shared<Binding>(),true)||
+           !port_.present_admitted(review,owner,true))return false;
+        return port_.retained()&&!port_.ready()&&!port_.release_retired(true)&&
+            !port_.present_admitted(review,owner,true)&&
+            root_->property("privateAutoHealReviewBlocked").toBool()&&
+            await([&]{return matches(*owner);});
     }
     bool dockRoundTrip(Binding& owner){
         if(!matches(owner)||!window_||editor_->window()!=window_.data())return false;
@@ -96,8 +104,8 @@ public:
             Q_ARG(QVariant,gesture))&&result.toBool();
     }
     bool release(Binding& owner){
-        if(!matches(owner)||owner.attached()||owner.available()||
-           !Host::release(*root_,owner,true)||Host::current(*root_)!=nullptr)return false;
+        if(owner.attached()||owner.available()||!port_.release_retired(true)||port_.retained()||
+           Host::current(*root_)!=nullptr||root_->property("privateAutoHealReviewBlocked").toBool())return false;
         return workspace(QStringLiteral("GOLD_AUTOMATCH"))&&await([&]{
             const auto* source=root_->findChild<QQuickItem*>(QStringLiteral("sourceOpenButton"));
             return root_->property("masteringWorkspace").toBool()&&panel_&&!panel_->isVisible()&&
@@ -107,6 +115,7 @@ public:
     template<class Session> bool initialize(Session& session){
         engine_.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
         auto* ctx=engine_.rootContext();
+        ctx->setContextProperty(QStringLiteral("privateReviewProductPort"),&port_);
         ctx->setContextProperty(QStringLiteral("sourceSelection"),&session.source);
         ctx->setContextProperty(QStringLiteral("playbackTransport"),&session.transport);
         ctx->setContextProperty(QStringLiteral("auditionSelector"),&session.selector);
@@ -128,12 +137,12 @@ public:
         window_=qobject_cast<QQuickWindow*>(root_.get());
         editor_=root_->findChild<QQuickItem*>(QStringLiteral("autoHealUnifiedEditor"));
         panel_=editor_?editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateReview")):nullptr;
-        if(!window_||!editor_||!panel_)return false;
+        if(!window_||!editor_||!panel_||!port_.set_root(*root_))return false;
         window_->show();
         return workspace(QStringLiteral("PREPARE_RESTORATION"))&&await([&]{
             return window_&&window_->isVisible()&&editor_&&editor_->isVisible()&&panel_&&
                 !panel_->isVisible()&&!root_->property("masteringWorkspace").toBool()&&
-                Host::current(*root_)==nullptr;
+                Host::current(*root_)==nullptr&&port_.ready()&&!port_.retained();
         });
     }
 };

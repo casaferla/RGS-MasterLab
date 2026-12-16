@@ -14106,7 +14106,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         }else if(dry||WindowsProbe::inspect_native_endpoint(serial,tap,input,WindowsProbe::Mode::finite,true))
             return fail("foreign playback service admitted");
         using WindowsStopped=RpPrivateWindowsStoppedReview;
-        WindowsStopped windowsStopped{serial};
+        auto windowsStoppedOwner=std::make_shared<WindowsStopped>(serial);
+        auto& windowsStopped=*windowsStoppedOwner;
         int admissions=0,protections=0;
         const auto denyInstall=[&](const WindowsProbe::Receipt&){
             ++admissions;
@@ -14586,7 +14587,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(!input)return fail("Windows active ProjectSession fresh grant after denial");
                 qInfo("AH_WINDOWS_ACTIVE_PROJECT_AUTHORITY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
             }
-            RpPrivateReviewGuiBinding gui;
+            auto guiOwner=std::make_shared<RpPrivateReviewGuiBinding>();
+            auto& gui=*guiOwner;
             // Every native pair now qualifies the real scene in both modes.
             // No QML scene is constructed in ordinary headless runs.
             std::unique_ptr<PrivateQmlWorkerWitness> qml;
@@ -14661,7 +14663,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 // broad established editor matrix, no new Cartesian sweep.
                 if(observe&&nativeRate==48000&&nativeChannels==2){
                     fullMain=std::make_unique<PrivateFullMainWitness>();
-                    if(!fullMain->initialize(session)||!fullMain->present(gui)||
+                    if(!fullMain->initialize(session)||!fullMain->present(windowsStoppedOwner,guiOwner)||
                        !fullMain->dockRoundTrip(gui)||!fullMain->excludes(gui))
                         return fail("Windows actual Main native attach and dock");
                 }
@@ -14965,7 +14967,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     if(!windowsStopped.begin_active_qualification(tap,input,WindowsProbe::Mode::protected_loop,true,
                         activeAdmission,activeProtection,admitEndpoint,controlled,activeAuthority,commandAuthority))
                         return fail("Windows active ProjectSession recovery install");
-                    RpPrivateReviewGuiBinding recoveryGui;
+                    auto recoveryGuiOwner=std::make_shared<RpPrivateReviewGuiBinding>();
+                    auto& recoveryGui=*recoveryGuiOwner;
                     using RecoveryGui=RpPrivateReviewGuiBinding;
                     const bool observedRecovery=qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST");
                     if(!(observedRecovery?recoveryGui.attach_observed(windowsStopped,true):
@@ -14980,7 +14983,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     std::unique_ptr<PrivateFullMainWitness> recoveryMain;
                     if(recoveryQml&&nativeRate==48000&&nativeChannels==2){
                         recoveryMain=std::make_unique<PrivateFullMainWitness>();
-                        if(!recoveryMain->initialize(session)||!recoveryMain->present(recoveryGui))
+                        if(!recoveryMain->initialize(session)||!recoveryMain->present(windowsStoppedOwner,recoveryGuiOwner))
                             return fail("Windows actual Main recovery attach");
                     }
                     const auto recoveryId=recoveryGui.binding_id(),recoveryRevision=recoveryGui.revision();
