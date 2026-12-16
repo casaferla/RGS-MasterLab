@@ -812,6 +812,8 @@ public:
 
     [[nodiscard]] core::Status prepare(const core::ResourceReference& source)
     {
+        if(qualification_||interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_ORDINARY_INSTALL_REFUSED");
         auto resource = WindowsResourceReader::open_read_only(source);
         if (!resource) {
             return core::Status::failure(*resource.error());
@@ -1009,6 +1011,8 @@ public:
     [[nodiscard]] core::Status preflight_source_pcm(
         audio::AudioBufferView source) const
     {
+        if(qualification_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_QUALIFICATION_STOPPED_ONLY");
         // A read-only candidate admission while the MASTER monitor owns
         // the actual device. No engine methods, SOURCE epoch or sink change.
         if(source.timebase().frame_domain_id()
@@ -1027,6 +1031,8 @@ public:
         std::shared_ptr<const void> lifetime = nullptr,
         std::optional<core::RealizationId> realizationId = std::nullopt)
     {
+        if(qualification_||interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_ORDINARY_INSTALL_REFUSED");
         auto output = make_output_candidate(
             source.format(), source.frame_count());
         if (!output) {
@@ -1092,6 +1098,8 @@ public:
         std::shared_ptr<const void> lifetime,
         core::RealizationId identity)
     {
+        if(qualification_||interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_ORDINARY_INSTALL_REFUSED");
         if(!lifetime||identity.value==0
            ||pcm.timebase().frame_domain_id()!=audio::FrameDomainId::OUTPUT_RATE
            ||pcm.absolute_start_frame().value()!=0
@@ -1127,6 +1135,8 @@ public:
     [[nodiscard]] core::Status prepare_monitoring_output_pcm(
         std::shared_ptr<const audio::MonitoringPcmCandidate> candidate)
     {
+        if(qualification_||interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_ORDINARY_INSTALL_REFUSED");
         if(!candidate)
             return status_failure(core::ErrorCode::InvalidArgument,
                 "MONITOR_CANDIDATE_OWNER_MISSING");
@@ -1218,6 +1228,8 @@ public:
         std::shared_ptr<const void> lifetime = nullptr,
         std::optional<core::RealizationId> realizationId = std::nullopt)
     {
+        if(qualification_||interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_ORDINARY_INSTALL_REFUSED");
         auto handedOff = engine_.handoff_pcm(
             source, lifetime, realizationId);
         if (!handedOff) {
