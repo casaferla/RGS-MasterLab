@@ -14585,10 +14585,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_ACTIVE_PROJECT_AUTHORITY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
             }
             RpPrivateReviewGuiBinding gui;
-            // One real scene per rate/channel row; the full 360 native cases
-            // remain mandatory. No QML scene is constructed in ordinary runs.
+            // Every native pair now qualifies the real scene in both modes.
+            // No QML scene is constructed in ordinary headless runs.
             std::unique_ptr<PrivateQmlWorkerWitness> qml;
-            if(priorCandidates==0U&&qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST")){
+            if(qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST")){
                 qml=std::make_unique<PrivateQmlWorkerWitness>();
                 if(!qml->initialize())return fail("Windows actual QML worker scene");
             }
@@ -14788,8 +14788,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    windowsStopped.command_presented(*lastView,Presented{Intent::stop},true)||
                    !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
                     return fail("Windows active ProjectSession exact retirement and presentation expiry");
-                if(qml)qInfo("AH_WINDOWS_QML_WORKER_PASS rate=%d channels=%d loop=%d",
-                    nativeRate,nativeChannels,mode==WindowsProbe::Mode::protected_loop?1:0);
+                if(qml)qInfo("AH_WINDOWS_QML_WORKER_PASS rate=%d channels=%d family=%d loop=%d",
+                    nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
+                    mode==WindowsProbe::Mode::protected_loop?1:0);
                 qInfo("AH_WINDOWS_QML_KEY_PASS rate=%d channels=%d family=%d loop=%d",
                     nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
                     mode==WindowsProbe::Mode::protected_loop?1:0);
