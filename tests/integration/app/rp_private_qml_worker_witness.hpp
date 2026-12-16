@@ -42,6 +42,9 @@ Window {
     property var nativeOwner: null
     property var panel: null
     property var saved: null
+    property var savedClose: null
+    function saveClose() { savedClose=panel.captureClose(); return savedClose!==null }
+    function sendSavedClose() { return panel.dispatchClose(savedClose) }
     function saveIntent(intent) { saved=panel.capture(intent); return saved!==null }
     function sendSaved() { return panel.dispatch(saved,0) }
     function sendIntent(intent) { return panel.dispatch(panel.capture(intent),0) }
@@ -63,6 +66,9 @@ Window {
     }
     bool capture(const QString& intent){return call("saveIntent",QVariant{intent});}
     bool replay(){return call("sendSaved");}
+    bool captureClose(){return call("saveClose");}
+    bool closeCaptured(){return call("sendSavedClose");}
+    bool close(){return captureClose()&&closeCaptured();}
     bool send(const QString& intent){return call("sendIntent",QVariant{intent});}
     bool outside(qlonglong frame){return call("seekOutside",QVariant{static_cast<double>(frame)});}
     bool matches(const app::internal::RpPrivateReviewGuiBinding& owner)const{
