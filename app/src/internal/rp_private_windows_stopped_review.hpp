@@ -53,6 +53,43 @@ public:
         }
     };
     using NativeAdmission=std::function<std::optional<NativeGrants>(const Probe::NativeEndpointReceipt&)>;
+    // Two separately supplied external query channels. The collector does
+    // not create a lease, grant permission or attest physical protection.
+    struct NativeIssuer final {
+        std::weak_ptr<const void> identity;
+        std::function<std::optional<NativeGrant>(const Probe::NativeEndpointReceipt&)> query;
+    };
+    [[nodiscard]] static NativeAdmission compose_native_admission(NativeIssuer protection,NativeIssuer audition){
+        const auto ownerThread=std::this_thread::get_id();
+        const auto busy=std::make_shared<bool>(false);
+        return [protection=std::move(protection),audition=std::move(audition),ownerThread,busy]
+            (const Probe::NativeEndpointReceipt& exact)->std::optional<NativeGrants>{
+            if(std::this_thread::get_id()!=ownerThread||*busy)return {};
+            Scope guard{*busy};
+            const auto current=[&]{
+                return protection.query&&audition.query&&NativePermit::independent(protection.identity,audition.identity)&&
+                    (exact.parked.mode==Mode::finite||exact.parked.mode==Mode::protected_loop)&&
+                    !exact.endpoint.qualification_only&&exact.endpoint.well_formed()&&
+                    exact.endpoint.parked==exact.parked.worker&&Probe::exact_native_observation(exact,exact);
+            };
+            const auto matches=[&](const NativeGrant& g,const NativeIssuer& issuer,NativeGrantPurpose purpose){
+                return g.purpose==purpose&&NativePermit::independent(g.lifetime,issuer.identity)&&
+                    !g.issuer.expired()&&!g.issuer.owner_before(issuer.identity)&&!issuer.identity.owner_before(g.issuer)&&
+                    Probe::exact_native_observation(g.observation,exact);
+            };
+            try{
+                if(!current())return {};
+                const auto p=protection.query(exact);
+                if(!current()||!p||!matches(*p,protection,NativeGrantPurpose::physical_protection)||
+                    !NativePermit::independent(p->lifetime,audition.identity))return {};
+                const auto a=audition.query(exact);
+                if(!current()||!a||!matches(*a,audition,NativeGrantPurpose::audition_permission)||
+                    !matches(*p,protection,NativeGrantPurpose::physical_protection))return {};
+                NativeGrants combined{*p,*a};
+                return combined.scoped_for(exact)?std::optional<NativeGrants>{std::move(combined)}:std::nullopt;
+            }catch(...){return {};}
+        };
+    }
     using Command=platform::windows::InterventionTransportRequest;
     using CommandAdmission=std::function<bool(const Input::Binding&,const Device&,const Command&)>;
     explicit RpPrivateWindowsStoppedReview(Chain& chain)
