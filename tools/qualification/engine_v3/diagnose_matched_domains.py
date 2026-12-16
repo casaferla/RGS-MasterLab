@@ -317,6 +317,83 @@ def verify_preventive_staging(report,case,predictive):
             "renders":6,"arms":arms}
 
 
+def verify_staging_search(report,case,predictive):
+    plans=native_rows(report,"V3_STAGE_SEARCH_PLAN",case)
+    outcomes=native_rows(report,"V3_STAGE_RESULT",case)
+    ends=native_rows(report,"V3_STAGE_SEARCH_END",case)
+    modes={"upstream":(0.0,0.0),"postgain":(0.0,0.0),"translated":(-3.0,-3.0)}
+    probes=((1.05,0.0),(1.0,1.5),(1.05,1.5))
+    require(len(plans)==9 and len(ends)==3 and
+            {r["placement"] for r in ends}==set(modes),"incomplete placement comparison")
+    by_label={r["arm"]:r for r in outcomes}
+    require(len(by_label)==len(outcomes),"duplicate placement observation")
+    fixed=native_rows(report,"V3_NEAR_NEUTRAL_FIXED",case)
+    require(len(fixed)==1,"placement original Fixed missing")
+    scales={k:max(1.0,number(fixed[0],k)) for k in "TDSL"}
+    target=predictive["target_lufs"]
+    anchor=predictive["anchor_tds"]
+    expected_labels=set()
+    def read(label,restore):
+        expected_labels.add(label)
+        row=by_label[label]
+        require(row.get("status")=="measured","placement full-chain measurement unavailable")
+        require(number(row,"target_lufs")==target and number(row,"gain_db")==restore,
+                "placement restoration target mismatch")
+        domains={k:number(row,k) for k in "TDSL"}
+        tds=sum(domains[k]/scales[k] for k in "TDS")*sum(scales.values())/16
+        require(min(domains.values())>=0 and math.isclose(tds,number(row,"Jtds"),
+                rel_tol=1e-10,abs_tol=1e-10),"placement original TDS mismatch")
+        flags=[int(row[k]) for k in ("peak","protected","stereo")]
+        actual=number(row,"actual_lufs")
+        peak=number(row,"linear_peak")
+        require(peak>0 and all(v in (0,1) for v in flags) and
+                int(row["eligible"])==int(all(flags) and abs(actual-target)<=0.05),
+                "placement eligibility mismatch")
+        return {"tds":tds,"lufs":actual,"peak":peak,"domains":domains,
+                "eligible":bool(int(row["eligible"])),"restore_db":restore}
+    arms={}
+    for mode,(pre,shift) in modes.items():
+        best=anchor
+        selected=-1
+        trials=[]
+        for j,(ratio,peq) in enumerate(probes):
+            label=f"{mode}_{j}"
+            matches=[p for p in plans if p["arm"]==label]
+            require(len(matches)==1,"placement plan missing or duplicate")
+            p=matches[0]
+            require(int(p["probe"])==j and number(p,"ratio")==ratio and
+                    number(p,"peq_db")==peq and number(p,"input_db")==pre and
+                    number(p,"threshold_delta_db")==shift and int(p["renders"])==2 and
+                    number(p,"intermediate_peak")>0,"placement intervention mismatch")
+            restore=number(p,"restore_db")
+            require(abs(restore)<=12 and math.isclose(restore,target-number(p,"intermediate_lufs"),
+                    rel_tol=1e-10,abs_tol=1e-10),"placement correction arithmetic")
+            row=read(label,restore)
+            trials.append(row)
+            if row["eligible"] and row["tds"]+1e-12<best:
+                best=row["tds"]
+                selected=j
+        end=next(r for r in ends if r["placement"]==mode)
+        require(int(end["renders"])==6 and int(end["fresh"])==int(selected>=0) and
+                int(end["selected"])==selected and int(end["verified"])==int(selected>=0) and
+                number(end,"anchor_tds")==anchor and math.isclose(number(end,"best_tds"),best,
+                    rel_tol=1e-10,abs_tol=1e-10),"placement budget or strict selection mismatch")
+        fresh=None
+        if selected>=0:
+            previous=trials[selected]
+            fresh=read(mode+"_fresh",previous["restore_db"])
+            require(fresh["eligible"] and all(math.isclose(fresh[k],previous[k],
+                    rel_tol=1e-10,abs_tol=1e-10) for k in ("tds","lufs","peak")) and
+                    all(math.isclose(fresh["domains"][k],previous["domains"][k],
+                    rel_tol=1e-10,abs_tol=1e-10) for k in "TDSL"),
+                    "placement independent replay mismatch")
+        arms[mode]={"trials":trials,"selected":selected,"best_tds":best,"fresh":fresh,
+                    "search_renders":6,"fresh_renders":int(selected>=0)}
+    require(set(by_label)==expected_labels,"unexpected placement results")
+    return {"case":case,"target_lufs":target,"anchor_tds":anchor,"arms":arms,
+            "shared_anchor_already_measured":True,"scope":"observed_grid_not_host_selection"}
+
+
 def main():
     report = Path(sys.argv[1]).read_text(encoding="utf-8-sig")
     rows = parse(report)
@@ -359,6 +436,10 @@ def main():
             if profile=="wide":
                 print("V3_STAGE_DIAGNOSTIC " + json.dumps(
                     verify_preventive_staging(report,case,predictive),
+                    sort_keys=True,allow_nan=False))
+            else:
+                print("V3_STAGE_SEARCH_DIAGNOSTIC " + json.dumps(
+                    verify_staging_search(report,case,predictive),
                     sort_keys=True,allow_nan=False))
             print("V3_ISO_RESEARCH_DIAGNOSTIC " + json.dumps(
                 predictive, sort_keys=True, allow_nan=False))
