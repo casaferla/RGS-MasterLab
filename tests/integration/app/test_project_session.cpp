@@ -14801,6 +14801,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                             return fail("Windows actual QML manual A/B consumed boundary");
                         qInfo("AH_WINDOWS_QML_WORKER_MANUAL_PASS rate=%d channels=%d family=%d",
                             nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()));
+                        if(!policyStep(true,pinnedArm,false))
+                            return fail("Windows actual QML automatic on consumed boundary");
+                        qInfo("AH_WINDOWS_QML_WORKER_POLICY_PASS rate=%d channels=%d family=%d",
+                            nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()));
                     }
                 }else{
                     if(!windowsStopped.advance_active_qualification(length-1U))
