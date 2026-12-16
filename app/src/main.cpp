@@ -3387,7 +3387,10 @@ QtObject {
             };
             QPointer<QQuickItem> privatePanel=unified?
                 unified->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateReview")):nullptr;
-            const bool privateDefault=privateFixture&&privatePanel&&!privatePanel->isVisible()&&
+            const bool dormantPort=win->property("privateAutoHealReviewBlocked").isValid()&&
+                !win->property("privateAutoHealReviewBlocked").toBool();
+            logPrivate("autoheal-private-main-port-dormant",dormantPort);
+            const bool privateDefault=dormantPort&&privateFixture&&privatePanel&&!privatePanel->isVisible()&&
                 !win->property("privateAutoHealReviewAttached").toBool();
             // The typed Product handoff is deliberately non-issuing: a
             // real but unadmitted C++ binding must not populate Main.
@@ -3455,6 +3458,7 @@ QtObject {
             settleWorkspace();
             const bool privateReleased=injectPrivate(nullptr)&&privatePanel&&!privatePanel->isVisible()&&
                 !win->property("privateAutoHealReviewAttached").toBool()&&
+                !win->property("privateAutoHealReviewBlocked").toBool()&&
                 requestWorkspace(QStringLiteral("GOLD_AUTOMATCH"));
             settleWorkspace();
             if(privateFixture){

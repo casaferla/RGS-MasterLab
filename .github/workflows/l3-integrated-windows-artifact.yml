@@ -1117,7 +1117,7 @@ jobs:
           if ($geometry -notcontains 'workspace-presentation-roundtrip=PASS') { throw 'L3_WORKSPACE_ROUNDTRIP_MISSING' }
           if ($geometry -notcontains 'workspace-floating-roundtrip=PASS') { throw 'L3_WORKSPACE_FLOATING_ROUNDTRIP_MISSING' }
           if ($geometry -notcontains 'autoheal-dock-roundtrip=PASS') { throw 'RP_AUTOHEAL_DOCK_ROUNDTRIP_MISSING' }
-          foreach ($kind in @('attach','dock','exclusion','retained','release','native-denied')) {
+          foreach ($kind in @('attach','dock','exclusion','retained','release','native-denied','port-dormant')) {
             if ($geometry -notcontains "autoheal-private-main-$kind=PASS") { throw "RP_AUTOHEAL_PRIVATE_MAIN_$kind" }
           }
           foreach ($file in @('minimum-autoheal-undocked.png','minimum-autoheal-redocked.png')) {

@@ -67,6 +67,7 @@ public:
         if(!explicitChoice||!ready()||!input||!admission||!protection||!endpoint||!grants||!commands||
            !observed.current_for(chain,input)||observed.endpoint.qualification_only)return false;
         Busy hold{*this};
+        if(!root_)return false;
         retain(std::make_shared<Review>(chain),std::make_shared<Binding>());
         if(!review_->begin_native_active_review(tap,std::move(input),mode,true,observed,
             std::move(admission),std::move(protection),std::move(endpoint),std::move(grants),
@@ -89,6 +90,7 @@ private:
     std::shared_ptr<Review> review_;
     std::shared_ptr<Binding> binding_;
     QMetaObject::Connection bindingChanged_;
+    std::shared_ptr<const int> retentionIdentity_;
     bool busy_{};
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==thread();}
     bool clear_retired(){
@@ -99,20 +101,21 @@ private:
             if(Host::current(*root_)!=nullptr)return false;
         }
         disconnect(bindingChanged_);
+        retentionIdentity_.reset();
         binding_.reset();review_.reset();
         return true;
     }
     void retain(std::shared_ptr<Review> review,std::shared_ptr<Binding> binding){
+        retentionIdentity_=std::make_shared<const int>(0);
         review_=std::move(review);binding_=std::move(binding);
         bindingChanged_=connect(binding_.get(),&Binding::changed,this,[this]{
-            emit changed();
             // The GUI close action already retired the worker. Clear
             // the Product lease after the binding's own stack unwinds.
             if(!busy_&&review_&&!review_->active()&&!binding_->attached()){
-                const std::weak_ptr<Binding> exact=binding_;
+                const std::weak_ptr<const int> exact=retentionIdentity_;
                 QMetaObject::invokeMethod(this,[this,exact]{
                     const auto old=exact.lock();
-                    if(old&&old==binding_)(void)release_retired(true);
+                    if(old&&old==retentionIdentity_)(void)release_retired(true);
                 },Qt::QueuedConnection);
             }
         });
