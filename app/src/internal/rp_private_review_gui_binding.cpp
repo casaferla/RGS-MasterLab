@@ -139,6 +139,28 @@ bool RpPrivateReviewGuiBinding::closeReview(qulonglong id,bool explicitChoice){
     emit changed();
     return bool(retired)&&!attached();
 }
+bool RpPrivateReviewGuiBinding::submitKey(const QString& intent,const QString& key,
+    const QString& frame,bool automaticValue,bool explicitChoice){
+    if(!owner()||!explicitChoice||key.isEmpty()||key!=revision_key())return false;
+    int action=-1;
+    if(intent==QStringLiteral("play"))action=Play;
+    else if(intent==QStringLiteral("pause"))action=Pause;
+    else if(intent==QStringLiteral("stop"))action=Stop;
+    else if(intent==QStringLiteral("seek"))action=SeekSource;
+    else if(intent==QStringLiteral("automatic"))action=SetAutomatic;
+    else if(intent==QStringLiteral("a"))action=SelectA;
+    else if(intent==QStringLiteral("b"))action=SelectB;
+    else return false;
+    bool ok=false;
+    const auto sourceFrame=frame.toLongLong(&ok,10);
+    if(!ok||frame!=QString::number(sourceFrame)||sourceFrame<0||
+       (action!=SeekSource&&sourceFrame!=0))return false;
+    return submit(action,revision(),sourceFrame,automaticValue,true);
+}
+bool RpPrivateReviewGuiBinding::closeKey(const QString& key,bool explicitChoice){
+    if(!owner()||!explicitChoice||key.isEmpty()||key!=binding_key())return false;
+    return closeReview(binding_id(),true);
+}
 QString RpPrivateReviewGuiBinding::family_text()const{
     if(!available())return {};
     using Family=View::Family;
