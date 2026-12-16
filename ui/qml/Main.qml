@@ -779,7 +779,8 @@ ApplicationWindow {
         add("transport", "ERROR", playbackTransport.errorMessage)
         add("sourceRegion", "ERROR", auditionRegion.errorMessage)
         add("referenceRegion", "ERROR", referenceRegion.errorMessage)
-        report("automatch", "AutoMatch", match)
+        // AutoMatch severity belongs to its lifecycle below. A technical
+        // stale reason must not preempt the recoverable warning as ERROR.
         report("export", "WAV Export", exporter)
         if (typeof dspPresetController !== "undefined") report("preset", "DSP Preset", dspPresetController)
         if (projectSession.degraded) add("projectWarning", "WARNING", projectSession.statusText)
@@ -838,8 +839,10 @@ ApplicationWindow {
                     "AutoMatch · " + ["Total", "Tonal", "Dynamics", "Stereo", "Loudness"][i] + ": " + problem)
             }
             const state = String(match.statusText)
+            const staleStates = ["INPUT CHANGED", "SEARCH CONTEXT CHANGED", "CANDIDATE STALE",
+                "DSP CHAIN CHANGED", "SOURCE REALIZATION CHANGED", "REFERENCE CHANGED", "RESULT OUTDATED"]
             if (match.busy && state === "CANCELLING" && match.errorText)
-                add("automatch", "WARNING", "AutoMatch: INPUT CHANGED — " + match.errorText + " · stopping worker")
+                add("automatch", "WARNING", "AutoMatch: context changed · stopping worker — " + match.errorText)
             else if (match.busy) add("automatch", "BUSY", "AutoMatch: " + state
                 + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
             else if (match.canAdopt) add("automatch", "INFO", "AutoMatch: " + state
@@ -848,18 +851,24 @@ ApplicationWindow {
                 add("automatch", "WARNING", "AutoMatch: " + state.toLowerCase() + "; ordinary DSP chain unchanged")
             else if (state === "CANCELLED")
                 add("automatch", "INFO", "AutoMatch: cancelled")
-            else if (match.errorText && state !== "SEARCH FAILED" && state !== "INPUT CHANGED" && state !== "CHECK INCOMPLETE")
-                add("automatch", "WARNING", "AutoMatch: " + match.errorText)
-            else if (state === "APPLIED" || state === "NUMERICAL CHECK PASSED" || state === "NO CORRECTION REQUIRED")
-                add("automatch", "SUCCESS", "AutoMatch: " + state
-                    + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
-            else if (state === "INPUT CHANGED")
-                add("automatch", "WARNING", "AutoMatch: " + state
+            else if (staleStates.indexOf(state) >= 0)
+                add("automatch", "WARNING", "AutoMatch: " + state + " · run a new match to verify"
                     + (match.errorText ? " — " + match.errorText : ""))
             else if (state === "CHECK INCOMPLETE")
                 add("automatch", "WARNING", "AutoMatch: " + state
                     + (match.errorText ? " — " + match.errorText : ""))
-            else if (state === "SEARCH FAILED") add("automatch", "ERROR", "AutoMatch: " + state)
+            else if (state === "SEARCH FAILED")
+                add("automatch", "ERROR", "AutoMatch: " + state
+                    + (match.errorText ? " — " + match.errorText : ""))
+            else if (state === "OBJECTIVE UNAVAILABLE")
+                add("automatch", "WARNING", "AutoMatch: objective unavailable"
+                    + (match.errorText ? " — " + match.errorText : ""))
+            else if (match.errorText)
+                add("automatch", "ERROR", "AutoMatch: " + match.errorText)
+            else if (state === "APPLIED" || state === "NUMERICAL CHECK PASSED" || state === "NO CORRECTION REQUIRED")
+                add("automatch", "SUCCESS", "AutoMatch: " + state
+                    + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
+
         }
         if (exporter) {
             if (exporter.exportInProgress) add("export", "BUSY", "WAV Export: " + exporter.statusText)
