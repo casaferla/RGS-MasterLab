@@ -182,4 +182,31 @@ bool RpPrivateReviewGuiBinding::policy_pending()const noexcept{return available(
 bool RpPrivateReviewGuiBinding::qualification_only()const noexcept{return available()&&state_->shown->qualification_only;}
 bool RpPrivateReviewGuiBinding::a_consumed()const noexcept{return available()&&state_->shown->without_consumed;}
 bool RpPrivateReviewGuiBinding::b_consumed()const noexcept{return available()&&state_->shown->with_consumed;}
+// Structural affordances only. Independent command policy is checked
+// again by the owner at dispatch; an enabled button is not a permit.
+bool RpPrivateReviewGuiBinding::can_play()const noexcept{
+    return available()&&bool(rp_private_review_presentation_request(*state_->shown,
+        {RpPrivateReviewPresentationCommand::Action::play}));
+}
+bool RpPrivateReviewGuiBinding::can_pause()const noexcept{
+    return available()&&bool(rp_private_review_presentation_request(*state_->shown,
+        {RpPrivateReviewPresentationCommand::Action::pause}));
+}
+bool RpPrivateReviewGuiBinding::can_stop()const noexcept{return available();}
+bool RpPrivateReviewGuiBinding::can_seek()const noexcept{
+    return available()&&bool(rp_private_review_presentation_request(*state_->shown,
+        {RpPrivateReviewPresentationCommand::Action::seek_source,state_->shown->crop.begin()}));
+}
+bool RpPrivateReviewGuiBinding::can_select_a()const noexcept{
+    return available()&&bool(rp_private_review_presentation_request(*state_->shown,
+        {RpPrivateReviewPresentationCommand::Action::select_a}));
+}
+bool RpPrivateReviewGuiBinding::can_select_b()const noexcept{
+    return available()&&bool(rp_private_review_presentation_request(*state_->shown,
+        {RpPrivateReviewPresentationCommand::Action::select_b}));
+}
+bool RpPrivateReviewGuiBinding::can_change_automatic()const noexcept{
+    return available()&&bool(rp_private_review_presentation_request(*state_->shown,
+        {RpPrivateReviewPresentationCommand::Action::set_automatic,core::FrameIndex{0},!state_->shown->automatic}));
+}
 }

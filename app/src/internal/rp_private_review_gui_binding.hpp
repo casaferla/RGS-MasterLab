@@ -29,6 +29,13 @@ class RpPrivateReviewGuiBinding final : public QObject {
     Q_PROPERTY(bool qualificationOnly READ qualification_only NOTIFY changed)
     Q_PROPERTY(bool aConsumed READ a_consumed NOTIFY changed)
     Q_PROPERTY(bool bConsumed READ b_consumed NOTIFY changed)
+    Q_PROPERTY(bool canPlay READ can_play NOTIFY changed)
+    Q_PROPERTY(bool canPause READ can_pause NOTIFY changed)
+    Q_PROPERTY(bool canStop READ can_stop NOTIFY changed)
+    Q_PROPERTY(bool canSeek READ can_seek NOTIFY changed)
+    Q_PROPERTY(bool canSelectA READ can_select_a NOTIFY changed)
+    Q_PROPERTY(bool canSelectB READ can_select_b NOTIFY changed)
+    Q_PROPERTY(bool canChangeAutomatic READ can_change_automatic NOTIFY changed)
 public:
     enum Intent { Play,Pause,Stop,SeekSource,SetAutomatic,SelectA,SelectB };
     Q_ENUM(Intent)
@@ -58,6 +65,13 @@ public:
     [[nodiscard]] bool qualification_only()const noexcept;
     [[nodiscard]] bool a_consumed()const noexcept;
     [[nodiscard]] bool b_consumed()const noexcept;
+    [[nodiscard]] bool can_play()const noexcept;
+    [[nodiscard]] bool can_pause()const noexcept;
+    [[nodiscard]] bool can_stop()const noexcept;
+    [[nodiscard]] bool can_seek()const noexcept;
+    [[nodiscard]] bool can_select_a()const noexcept;
+    [[nodiscard]] bool can_select_b()const noexcept;
+    [[nodiscard]] bool can_change_automatic()const noexcept;
 signals:
     void changed();
 private:
