@@ -378,12 +378,18 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_pcm_playback_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'RP_PAIRED_WORKER_EXE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-paired-worker.txt'
-          & $exe[0].FullName interventionWorkerRejectsUnownedCommandsWithoutDevice interventionStoppedOnlyPositive interventionStoppedOnlyRetirementRecovery -maxwarnings 0 -o "$report,txt"
+          & $exe[0].FullName interventionWorkerRejectsUnownedCommandsWithoutDevice interventionStoppedOnlyPositive interventionStoppedOnlyRetirementRecovery interventionStoppedEndpointPlanIdentity interventionActualStoppedEndpointObservation -maxwarnings 0 -o "$report,txt"
           $code=$LASTEXITCODE
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 100 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed, 0 skipped,' -Quiet)) { throw "RP_PAIRED_WORKER_FAILURE=$code" }
-          foreach ($marker in @('interventionWorkerRejectsUnownedCommandsWithoutDevice','interventionStoppedOnlyPositive','interventionStoppedOnlyRetirementRecovery')) {
+          foreach ($marker in @('interventionWorkerRejectsUnownedCommandsWithoutDevice','interventionStoppedOnlyPositive','interventionStoppedOnlyRetirementRecovery','interventionStoppedEndpointPlanIdentity','interventionActualStoppedEndpointObservation')) {
             if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::$marker\(" -Quiet)) { throw "RP_PAIRED_WORKER_WITNESS_MISSING=$marker" }
+          }
+          foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
+            foreach ($channels in @(1,2)) {
+              $observations=@(Select-String -LiteralPath $report -Pattern "AH_ACTUAL_NATIVE_ENDPOINT_(OBSERVED|UNAVAILABLE) rate=$rate channels=$channels\s*$")
+              if ($observations.Count -ne 1) { throw "AH_ACTUAL_NATIVE_ENDPOINT_OBSERVATION_MISSING_OR_DUPLICATED=$rate/$channels" }
+            }
           }
       - name: Verify RP actual RAW owner diagnostic seam
         if: contains(github.event.head_commit.message, '[rp=owner]')
@@ -801,6 +807,7 @@ jobs:
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_STOPPED_DENIAL_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_WINDOWS_STOPPED_DENIAL_WITNESS_MISSING=$rate/$channels" }
               $controlledRows=@(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_STOPPED_CONTROLLED_PASS rate=$rate channels=$channels family=")
               if ($controlledRows.Count -ne 15) { throw "AH_WINDOWS_STOPPED_CONTROLLED_COUNT=$rate/$channels/$($controlledRows.Count)" }
+              if (!(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_STOPPED_ENDPOINT_POLICY_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_WINDOWS_STOPPED_ENDPOINT_POLICY_MISSING=$rate/$channels" }
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_WINDOWS_STOPPED_CONTROLLED_RECOVERY_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_WINDOWS_STOPPED_CONTROLLED_RECOVERY_MISSING=$rate/$channels" }
               if (!(Select-String -LiteralPath $report -Pattern "PASS\s+:.*::rpDehumSerialProjectPreflight\($rate-$channels-windows-stopped-controlled\)" -Quiet)) { throw "AH_WINDOWS_STOPPED_CONTROLLED_ROW_MISSING=$rate/$channels" }
               if (!(Select-String -LiteralPath $report -SimpleMatch "AH_DEHUM_IMPULSE_SERIAL_PROJECT_PASS rate=$rate channels=$channels" -Quiet)) { throw "AH_DEHUM_IMPULSE_SERIAL_PROJECT_WITNESS_MISSING=$rate/$channels" }
