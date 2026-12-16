@@ -146,6 +146,34 @@ struct NativePairPrerequisites final {
         return true;
     }
 };
+// Testable non-issuing lifetime state shared by the actual native
+// permit. No endpoint, PCM, worker token, or play command is exposed.
+class NativePairLifetime final {
+public:
+    using Weak=NativePairPrerequisites::Weak;
+    NativePairLifetime(Weak protection,Weak audition,NativePairPrerequisites prerequisites)
+        :protection_(std::move(protection)),audition_(std::move(audition)),
+         prerequisites_(std::move(prerequisites)){}
+    [[nodiscard]] static bool independent(const Weak& protection,const Weak& audition)noexcept{
+        return !protection.expired()&&!audition.expired()&&
+            !NativePairPrerequisites::same_owner(protection,audition);
+    }
+    [[nodiscard]] bool live()const noexcept{
+        return !revoked_.load(std::memory_order_acquire)&&independent(protection_,audition_)&&
+            prerequisites_.live()&&prerequisites_.independent_external(protection_)&&
+            prerequisites_.independent_external(audition_);
+    }
+    [[nodiscard]] bool matches_external(const Weak& protection,const Weak& audition)const noexcept{
+        return live()&&independent(protection,audition)&&
+            NativePairPrerequisites::same_owner(protection_,protection)&&
+            NativePairPrerequisites::same_owner(audition_,audition);
+    }
+    void revoke()noexcept{revoked_.store(true,std::memory_order_release);}
+private:
+    const Weak protection_,audition_;
+    const NativePairPrerequisites prerequisites_;
+    std::atomic<bool> revoked_{false};
+};
 // Private capability for a fresh native-endpoint review installation.
 // The two grants must come from independent external authorities. No
 // issuer is registered in Product and the permit never represents repair
@@ -162,34 +190,26 @@ public:
     }
     [[nodiscard]] static bool independent(const std::weak_ptr<const void>& protection,
         const std::weak_ptr<const void>& audition)noexcept{
-        return !protection.expired()&&!audition.expired()&&
-            (protection.owner_before(audition)||audition.owner_before(protection));
+        return NativePairLifetime::independent(protection,audition);
     }
     [[nodiscard]] bool live()const noexcept{
-        if(revoked_.load(std::memory_order_acquire)||!plan_.well_formed()||
-           plan_.qualification_only||!independent(protection_,audition_))return false;
-        return ownerPrerequisites_.live()&&ownerPrerequisites_.independent_external(protection_)&&
-            ownerPrerequisites_.independent_external(audition_);
+        return plan_.well_formed()&&!plan_.qualification_only&&lifetime_.live();
     }
     [[nodiscard]] bool matches_external(const std::weak_ptr<const void>& protection,
         const std::weak_ptr<const void>& audition)const noexcept{
-        return live()&&independent(protection,audition)&&
-            NativePairPrerequisites::same_owner(protection_,protection)&&
-            NativePairPrerequisites::same_owner(audition_,audition);
+        return live()&&lifetime_.matches_external(protection,audition);
     }
-    void revoke()noexcept{revoked_.store(true,std::memory_order_release);}
+    void revoke()noexcept{lifetime_.revoke();}
 private:
     friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;
     NativePairAuthority(InterventionStoppedEndpointPlan plan,
         std::weak_ptr<const void> protection,std::weak_ptr<const void> audition,
         NativePairPrerequisites ownerPrerequisites,std::optional<core::FrameRange> loop)
-        :plan_(std::move(plan)),loop_(std::move(loop)),protection_(std::move(protection)),
-         audition_(std::move(audition)),ownerPrerequisites_(std::move(ownerPrerequisites)){}
+        :plan_(std::move(plan)),loop_(std::move(loop)),
+         lifetime_(std::move(protection),std::move(audition),std::move(ownerPrerequisites)){}
     const InterventionStoppedEndpointPlan plan_;
     const std::optional<core::FrameRange> loop_;
-    const std::weak_ptr<const void> protection_,audition_;
-    const NativePairPrerequisites ownerPrerequisites_;
-    std::atomic<bool> revoked_{false};
+    NativePairLifetime lifetime_;
 };
 }
 
