@@ -13923,7 +13923,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     RpProductRawSession resources;
     const auto controlled=controlledOwner?std::make_shared<StoppedPairQualification>(
         channels==1?platform::windows::InterventionDeviceEncoding::pcm_s16:
-            platform::windows::InterventionDeviceEncoding::ieee_f32):nullptr;
+            platform::windows::InterventionDeviceEncoding::ieee_f32,true):nullptr;
     Session session({},false,false,windowsOwner,controlled);
     auto& selector=session.selector;
     auto& source=session.source;
@@ -14256,6 +14256,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             return fail("Windows dry mutated owner, route or ledger");
         if(controlledOwner){
             const auto priorCandidates=controlled->candidates.load();
+            const auto priorStarts=controlled->starts.load(),priorEnqueues=controlled->enqueues.load();
             auto previousSerial=dry.value()->worker.last_installation;
             unsigned endpointAdmissions=0;
             const auto admitEndpoint=[&](const Input::Binding& b,const WindowsStopped::EndpointPlan& p){
@@ -14375,11 +14376,106 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             const auto parked=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
             if(!parked||parked.value()->worker.last_installation!=previousSerial||
                controlled->candidates.load()!=priorCandidates+2U+extraCandidates||
-               endpointAdmissions!=2U+extraCandidates||controlled->starts.load()!=0U||
-               controlled->enqueues.load()!=0U||!fanout.can_install_full_product_guards())
+               endpointAdmissions!=2U+extraCandidates||controlled->starts.load()!=priorStarts||
+               controlled->enqueues.load()!=priorEnqueues||!fanout.can_install_full_product_guards())
                 return fail("Windows stopped controlled post-retirement evidence");
             qInfo("AH_WINDOWS_STOPPED_CONTROLLED_PASS rate=%d channels=%d family=%d",
                 nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()));
+            // The very same actual ProjectSession worker now admits a
+            // fresh laboratory-only active pair. STOPPED is not promoted.
+            using Action=platform::windows::InterventionTransportAction;
+            using Arm=core::AlternatingLoopClock::Arm;
+            const auto activeAdmission=[&](const WindowsProbe::Receipt& r){
+                return r.worker.last_installation==previousSerial&&r.binding.receipt==evidence->receipt()&&
+                    r.binding.predecessor==tap.digest()&&!fanout.can_install_full_product_guards();
+            };
+            const auto activeProtection=[&](const Input::Binding& b,const WindowsStopped::Device& d){
+                return d.qualification_only&&d.installation==previousSerial+1U&&
+                    d.common_gain==b.receipt.geometry.common_gain&&b.receipt==evidence->receipt()&&
+                    d.device_rate_hz==nativeRate&&d.channels==nativeChannels&&
+                    !fanout.can_install_full_product_guards();
+            };
+            bool activeAllowed=true,commandAllowed=true;
+            unsigned commands=0;
+            const auto activeAuthority=[&](const Input::Binding& b,const WindowsStopped::Device& d){
+                return activeAllowed&&activeProtection(b,d);
+            };
+            const auto commandAuthority=[&](const Input::Binding& b,const WindowsStopped::Device& d,
+                const WindowsStopped::Command& request){
+                ++commands;
+                return commandAllowed&&activeProtection(b,d)&&request.action!=Action::SET_LOOP&&
+                    request.action!=Action::RETIRE;
+            };
+            for(const auto mode:{WindowsProbe::Mode::finite,WindowsProbe::Mode::protected_loop}){
+                const auto started=windowsStopped.begin_active_qualification(tap,input,mode,true,
+                    activeAdmission,activeProtection,admitEndpoint,controlled,activeAuthority,commandAuthority);
+                if(!started){
+                    qWarning("AH_WINDOWS_ACTIVE_PROJECT: %s",started.error()->message().c_str());
+                    return fail("Windows active ProjectSession installation");
+                }
+                const auto read=windowsStopped.poll();
+                if(!read||read->transport.state!=core::PlaybackState::STOPPED||read->consumed_arm||
+                   session.transport.playback_snapshot()||fanout.can_install_full_product_guards()||
+                   resources.outstanding()!=charges)
+                    return fail("Windows active ProjectSession initial owner");
+                WindowsStopped::Command play;play.action=Action::PLAY;
+                WindowsStopped::Command pause;pause.action=Action::PAUSE;
+                WindowsStopped::Command stop;stop.action=Action::STOP;
+                const auto previousCommands=commands;
+                if(windowsStopped.command_active_qualification(play,false)||commands!=previousCommands||
+                   windowsStopped.advance_active_qualification(1U))
+                    return fail("Windows active ProjectSession implicit command");
+                commandAllowed=false;
+                if(windowsStopped.command_active_qualification(play,true)||!windowsStopped.active()||
+                   windowsStopped.revoked()||commands!=previousCommands+1U)
+                    return fail("Windows active ProjectSession independent command refusal");
+                commandAllowed=true;
+                if(!windowsStopped.command_active_qualification(play,true)||
+                   !windowsStopped.advance_active_qualification(1U))
+                    return fail("Windows active ProjectSession play and consume");
+                const auto first=windowsStopped.poll();
+                if(!first||first->consumed_arm!=Arm::without_intervention||
+                   !windowsStopped.command_active_qualification(pause,true)||
+                   windowsStopped.advance_active_qualification(1U)||
+                   !windowsStopped.command_active_qualification(play,true))
+                    return fail("Windows active ProjectSession pause and resume");
+                const auto length=static_cast<std::uint64_t>(evidence->receipt().geometry.local.end().value());
+                if(length<2U)return fail("Windows active ProjectSession fixture too short");
+                if(mode==WindowsProbe::Mode::protected_loop){
+                    if(!windowsStopped.advance_active_qualification(length))
+                        return fail("Windows active ProjectSession loop advance");
+                    const auto other=windowsStopped.poll();
+                    if(!other||other->consumed_arm!=Arm::with_intervention)
+                        return fail("Windows active ProjectSession loop alternate");
+                }else{
+                    if(!windowsStopped.advance_active_qualification(length-1U))
+                        return fail("Windows active ProjectSession finite completion");
+                    const auto completed=windowsStopped.poll();
+                    WindowsStopped::Command toggle;toggle.action=Action::TOGGLE_ARM;toggle.arm=Arm::with_intervention;
+                    if(!completed||!completed->without_consumed||
+                       !windowsStopped.command_active_qualification(toggle,true)||
+                       !windowsStopped.command_active_qualification(play,true)||
+                       !windowsStopped.advance_active_qualification(length))
+                        return fail("Windows active ProjectSession finite opposite arm");
+                    const auto compared=windowsStopped.poll();
+                    if(!compared||!compared->with_consumed||!compared->without_consumed)
+                        return fail("Windows active ProjectSession finite consumed arms");
+                }
+                if(!windowsStopped.command_active_qualification(stop,true)||
+                   session.transport.playback_snapshot()||fanout.can_install_full_product_guards()||
+                   resources.outstanding()!=charges||!input->structurally_live())
+                    return fail("Windows active ProjectSession stop and exclusion");
+                if(!windowsStopped.retire()||windowsStopped.active()||input->structurally_live()||
+                   !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
+                    return fail("Windows active ProjectSession exact retirement");
+                ++previousSerial;
+                input=serial.prepare_review_transport(tap,evidence,true,admit);
+                if(!input||!serial.review_transport_current(tap,input))
+                    return fail("Windows active ProjectSession new grant");
+                qInfo("AH_WINDOWS_ACTIVE_PROJECT_PASS rate=%d channels=%d family=%d loop=%d",
+                    nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
+                    mode==WindowsProbe::Mode::protected_loop?1:0);
+            }
         }
         const auto fixture=std::make_shared<StoppedFixture>();
         StoppedTransport transport{serial,fixture};
