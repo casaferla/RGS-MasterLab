@@ -7,6 +7,7 @@
 #include <rgsml/core/alternating_loop_clock.hpp>
 #include <rgsml/platform/windows/windows_consumed_output_prefix.hpp>
 
+#include <atomic>
 #include <memory>
 #include <limits>
 #include <cstdint>
@@ -120,6 +121,37 @@ struct InterventionStoppedEndpointPlan final {
             d.qualification_only==qualification_only;
     }
 };
+
+namespace internal {
+// Private capability for a fresh native-endpoint review installation.
+// The two grants must come from independent external authorities. No
+// issuer is registered in Product and the permit never represents repair
+// consent or proof of analog protection/acoustic playback.
+class NativePairAuthority final {
+public:
+    NativePairAuthority(const NativePairAuthority&)=delete;
+    NativePairAuthority& operator=(const NativePairAuthority&)=delete;
+    [[nodiscard]] const InterventionStoppedEndpointPlan& plan()const noexcept{return plan_;}
+    [[nodiscard]] static bool independent(const std::weak_ptr<const void>& protection,
+        const std::weak_ptr<const void>& audition)noexcept{
+        return !protection.expired()&&!audition.expired()&&
+            (protection.owner_before(audition)||audition.owner_before(protection));
+    }
+    [[nodiscard]] bool live()const noexcept{
+        return !revoked_.load(std::memory_order_acquire)&&plan_.well_formed()&&
+            !plan_.qualification_only&&independent(protection_,audition_);
+    }
+    void revoke()noexcept{revoked_.store(true,std::memory_order_release);}
+private:
+    friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;
+    NativePairAuthority(InterventionStoppedEndpointPlan plan,
+        std::weak_ptr<const void> protection,std::weak_ptr<const void> audition)
+        :plan_(std::move(plan)),protection_(std::move(protection)),audition_(std::move(audition)){}
+    const InterventionStoppedEndpointPlan plan_;
+    const std::weak_ptr<const void> protection_,audition_;
+    std::atomic<bool> revoked_{false};
+};
+}
 
 // Windows owner-thread adapter for the frozen playback control-plane port.
 // Qt Multimedia and native device state are hidden in the implementation.
