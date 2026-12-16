@@ -137,6 +137,24 @@ struct RealProductPortResult final {
     out.metrics[6]=tonal_stereo_cell(s.correlation_p10,"Correlation P10 missing");
     out.metrics[7]=tonal_stereo_cell(s.correlation_p50,"Correlation P50 missing");
     out.metrics[8]=tonal_stereo_cell(s.correlation_p90,"Correlation P90 missing");
+    if(l.short_term_3s_observation_complete)
+        out.short_term_p50_lufs=basic_level_cell(l.short_term_3s_p50_lufs,"No complete finite 3 s observation");
+    // Aggregate the original Grid100 series once on the worker; never
+    // manufacture windows from percentiles or retain a second time series.
+    if(s.channel_count==2U){
+        auto& distribution=out.correlation_distribution;
+        distribution.total_windows=static_cast<std::uint64_t>(s.correlation_grid100.size());
+        for(const auto& item:s.correlation_grid100){
+            if(item.correlation.state!=analysis::TonalStereoMetricState::AVAILABLE||
+               !item.correlation.value)continue;
+            const auto v=*item.correlation.value;
+            if(!std::isfinite(v)||v< -1.0||v>1.0)continue;
+            const auto index=v==1.0?std::size_t{19}:
+                static_cast<std::size_t>((v+1.0)*10.0);
+            ++distribution.bins[index<20U?index:19U];
+            ++distribution.valid_windows;
+        }
+    }
     for(const auto& cell:out.metrics)
         if(!valid_cell_storage(cell))
             return fail(RealProductPortProblem::invalid_scalar);
