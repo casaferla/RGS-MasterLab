@@ -14824,6 +14824,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                             return fail("Windows native project aliased or expired authority");
                     }
                 }
+                // Software-only attestation contract. The two test lifetimes
+                // never reach native installation as a valid pair, even if an
+                // actual endpoint is observed. No hardware evidence is minted.
+                const auto scopeOnly=scopedGrants(separateNativeGrant,secondNativeGrant);
+                if(!scopeOnly.scoped_for(observed))
+                    return fail("Windows native grant exact scope assembly");
+                auto swappedPurpose=scopeOnly;
+                std::swap(swappedPurpose.physical_protection.purpose,swappedPurpose.audition_permission.purpose);
+                auto duplicatePurpose=scopeOnly;
+                duplicatePurpose.audition_permission.purpose=GrantPurpose::physical_protection;
+                if(swappedPurpose.scoped_for(observed)||duplicatePurpose.scoped_for(observed))
+                    return fail("Windows native grant purpose confusion");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_PURPOSE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
