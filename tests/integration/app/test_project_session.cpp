@@ -14506,6 +14506,40 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
                     mode==WindowsProbe::Mode::protected_loop?1:0);
             }
+            if(priorCandidates==0U){
+                for(const bool endpointLoss:{false,true}){
+                    if(!windowsStopped.begin_active_qualification(tap,input,WindowsProbe::Mode::protected_loop,true,
+                        activeAdmission,activeProtection,admitEndpoint,controlled,activeAuthority,commandAuthority))
+                        return fail("Windows active ProjectSession recovery install");
+                    WindowsStopped::Command play;play.action=Action::PLAY;
+                    if(!windowsStopped.command_active_qualification(play,true)||
+                       !windowsStopped.advance_active_qualification(1U))
+                        return fail("Windows active ProjectSession recovery play");
+                    controlled->refuse_stop=true;
+                    if(endpointLoss)controlled->endpoint_current=false;
+                    else activeAllowed=false;
+                    const bool retained=!windowsStopped.poll()&&windowsStopped.active()&&windowsStopped.revoked()&&
+                        !fanout.can_install_full_product_guards()&&resources.outstanding()==charges;
+                    controlled->endpoint_current=true;activeAllowed=true;
+                    const bool sticky=!windowsStopped.command_active_qualification(play,true)&&
+                        !windowsStopped.advance_active_qualification(1U)&&!windowsStopped.retire()&&
+                        windowsStopped.active()&&!fanout.can_install_full_product_guards();
+                    controlled->refuse_stop=false;
+                    if(!retained||!sticky||!windowsStopped.retire()||windowsStopped.active()||
+                       input->structurally_live()||!fanout.can_install_full_product_guards()||
+                       resources.outstanding()!=charges)
+                        return fail("Windows active ProjectSession revocation and retained exclusion");
+                    ++previousSerial;
+                    input=serial.prepare_review_transport(tap,evidence,true,admit);
+                    if(!input||!serial.review_transport_current(tap,input))
+                        return fail("Windows active ProjectSession recovery fresh grant");
+                }
+                qInfo("AH_WINDOWS_ACTIVE_PROJECT_RECOVERY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+            }
+            const auto finalParked=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
+            if(!finalParked||finalParked.value()->worker.last_installation!=previousSerial||
+               !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
+                return fail("Windows active ProjectSession parked recovery");
         }
         const auto fixture=std::make_shared<StoppedFixture>();
         StoppedTransport transport{serial,fixture};
