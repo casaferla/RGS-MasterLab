@@ -65,4 +65,37 @@ bool RpPrivateReviewGuiBinding::attach(RpPrivateWindowsStoppedReview& review,boo
     emit changed();
     return available();
 }
+bool RpPrivateReviewGuiBinding::refresh_locked(){
+    if(!state_->current()){
+        const bool changedState=bool(state_->lease);
+        clear_locked();
+        if(changedState)emit changed();
+        return false;
+    }
+    const auto now=state_->review->presentation();
+    if(!now||!state_->current()){
+        const bool changedState=bool(state_->shown);
+        state_->shown.reset();state_->revision=0;
+        if(!state_->current())clear_locked();
+        if(changedState)emit changed();
+        return false;
+    }
+    const bool semantic=!state_->shown||!rp_private_review_presentation_current(*state_->shown,*now);
+    const bool cursor=!state_->shown||state_->shown->source_position!=now->source_position;
+    if(semantic)state_->revision=state_->next();
+    state_->shown=now;
+    if(!state_->revision){
+        state_->shown.reset();
+        (void)state_->review->retire_gui_binding(state_->lease);
+        if(!state_->current())clear_locked();
+        emit changed();return false;
+    }
+    if(semantic||cursor)emit changed();
+    return available();
+}
+bool RpPrivateReviewGuiBinding::refresh(){
+    if(!owner()||state_->busy)return false;
+    Busy guard{state_->busy};
+    return refresh_locked();
+}
 }
