@@ -15004,6 +15004,30 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 }
                 qInfo("AH_WINDOWS_PRIVATE_GUI_RECOVERY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
                 qInfo("AH_WINDOWS_ACTIVE_PROJECT_RECOVERY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+                if(qml){
+                    // The owner can retire externally; no UI close request is
+                    // manufactured by the observer when its lease disappears.
+                    if(!windowsStopped.begin_active_qualification(tap,input,WindowsProbe::Mode::finite,true,
+                        activeAdmission,activeProtection,admitEndpoint,controlled,activeAuthority,commandAuthority)||
+                       !gui.attach_observed(windowsStopped,true)||!qml->inject(gui)||!qml->matches(gui)||
+                       !qml->capture(QStringLiteral("play"))||!qml->captureClose())
+                        return fail("Windows actual QML externally retired setup");
+                    const auto externalCommands=commands;
+                    const auto externalBinding=gui.binding_id();
+                    if(externalBinding<=previousGuiId||!windowsStopped.retire()||
+                       !qml->awaitProjection([&]{return !gui.observation_active()&&
+                           !gui.attached()&&qml->matches(gui);})||
+                       qml->replay()||qml->closeCaptured()||gui.closeReview(externalBinding,true)||
+                       gui.available()||commands!=externalCommands||windowsStopped.active()||
+                       input->structurally_live()||!fanout.can_install_full_product_guards()||
+                       resources.outstanding()!=charges)
+                        return fail("Windows actual QML external retirement projection");
+                    ++previousSerial;
+                    input=serial.prepare_review_transport(tap,evidence,true,admit);
+                    if(!input||!serial.review_transport_current(tap,input))
+                        return fail("Windows actual QML external retirement fresh grant");
+                    qInfo("AH_WINDOWS_QML_COMPOSE_EXTERNAL_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+                }
             }
             const auto finalParked=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
             if(!finalParked||finalParked.value()->worker.last_installation!=previousSerial||
