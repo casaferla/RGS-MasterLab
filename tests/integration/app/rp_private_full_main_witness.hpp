@@ -80,6 +80,21 @@ public:
             disabled("sourceOpenButton")&&disabled("playPauseButton")&&disabled("stopButton")&&
             !window_->close()&&window_->isVisible()&&matches(owner);
     }
+    bool send(const QString& intent,qlonglong frame=0){
+        if(!panel_)return false;
+        QVariant gesture,result;
+        if(!QMetaObject::invokeMethod(panel_.data(),"capture",Q_RETURN_ARG(QVariant,gesture),
+            Q_ARG(QVariant,QVariant{intent})))return false;
+        return QMetaObject::invokeMethod(panel_.data(),"dispatch",Q_RETURN_ARG(QVariant,result),
+            Q_ARG(QVariant,gesture),Q_ARG(QVariant,QVariant{static_cast<double>(frame)}))&&result.toBool();
+    }
+    bool closeReview(){
+        if(!panel_)return false;
+        QVariant gesture,result;
+        if(!QMetaObject::invokeMethod(panel_.data(),"captureClose",Q_RETURN_ARG(QVariant,gesture)))return false;
+        return QMetaObject::invokeMethod(panel_.data(),"dispatchClose",Q_RETURN_ARG(QVariant,result),
+            Q_ARG(QVariant,gesture))&&result.toBool();
+    }
     template<class Session> bool initialize(Session& session){
         engine_.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
         auto* ctx=engine_.rootContext();
