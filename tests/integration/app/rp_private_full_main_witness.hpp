@@ -25,6 +25,7 @@ class PrivateFullMainWitness final {
     ui::WaveformPresentation sourceWaveform_,referenceWaveform_,healWaveform_;
     QQmlEngine engine_;
     std::unique_ptr<QObject> root_;
+    std::unique_ptr<QObject> refusingHost_;
     QPointer<QQuickWindow> window_;
     QPointer<QQuickItem> editor_,panel_;
     using Binding=app::internal::RpPrivateReviewGuiBinding;
@@ -99,6 +100,37 @@ public:
             Q_ARG(QVariant,gesture),Q_ARG(QVariant,QVariant{static_cast<double>(frame)}))&&result.toBool();
     }
     bool retryRetainedClose(){return port_.retained()&&port_.close(true);}
+    bool refusePresentation(const std::shared_ptr<app::internal::RpPrivateWindowsStoppedReview>& review,
+        const std::shared_ptr<Binding>& binding,bool expectRetained){
+        if(!refusingHost_||!port_.ready()||!port_.recovery_key().isEmpty()||
+           port_.present_admitted(review,binding,true))return false;
+        if(expectRetained){
+            if(!port_.retained()||port_.ready()||port_.recovery_key().isEmpty()||
+               !review->active()||!review->revoked()||!binding->attached()||binding->available())return false;
+            return await([&]{
+                const auto* recovery=editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateRecovery"));
+                const auto* action=editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateRecoveryClose"));
+                const auto* source=root_->findChild<QQuickItem*>(QStringLiteral("sourceOpenButton"));
+                return recovery&&recovery->isVisible()&&action&&action->isEnabled()&&
+                    source&&!source->isEnabled()&&root_->property("privateAutoHealReviewBlocked").toBool()&&
+                    !panel_->isVisible()&&Host::current(*root_)==nullptr;
+            })&&!workspace(QStringLiteral("GOLD_AUTOMATCH"));
+        }
+        return !review->active()&&!binding->attached()&&!port_.retained()&&port_.ready()&&
+            port_.recovery_key().isEmpty()&&!root_->property("privateAutoHealReviewBlocked").toBool();
+    }
+    QString recoveryKey()const{return port_.recovery_key();}
+    bool recoveryClose(const QString& key,bool explicitChoice){
+        if(!explicitChoice)return port_.closeRetainedKey(key,false);
+        QVariant result;
+        return root_&&QMetaObject::invokeMethod(root_.get(),"closePrivateReviewRecovery",
+            Q_RETURN_ARG(QVariant,result),Q_ARG(QVariant,QVariant{key}))&&result.toBool();
+    }
+    bool recoveryReleased()const{
+        return !port_.retained()&&port_.recovery_key().isEmpty()&&port_.ready()&&
+            !root_->property("privateAutoHealReviewBlocked").toBool()&&
+            !editor_->property("privateRecoveryPending").toBool();
+    }
     bool closeReview(){
         if(!panel_)return false;
         QVariant gesture,result;
@@ -115,7 +147,10 @@ public:
                 !root_->property("privateAutoHealReviewAttached").toBool()&&source&&source->isEnabled();
         });
     }
-    template<class Session> bool initialize(Session& session){
+    // Use real Main as the recovery view but a deliberately refusing
+    // presentation boundary for the port. The native worker/binding are
+    // real; no forged authority or available presentation is injected.
+    template<class Session> bool initialize(Session& session,bool refusePresentation=false){
         engine_.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
         auto* ctx=engine_.rootContext();
         ctx->setContextProperty(QStringLiteral("privateReviewProductPort"),&port_);
@@ -140,7 +175,23 @@ public:
         window_=qobject_cast<QQuickWindow*>(root_.get());
         editor_=root_->findChild<QQuickItem*>(QStringLiteral("autoHealUnifiedEditor"));
         panel_=editor_?editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateReview")):nullptr;
-        if(!window_||!editor_||!panel_||!port_.set_root(*root_))return false;
+        if(!window_||!editor_||!panel_)return false;
+        if(refusePresentation){
+            QQmlComponent refused{&engine_};
+            refused.setData(R"qml(
+import QtQml
+QtObject {
+    readonly property bool masteringWorkspace: false
+    readonly property bool monitorExclusive: false
+    readonly property bool pairedAuditionActive: false
+    readonly property bool privateAutoHealReviewAttached: false
+    readonly property var privateAutoHealReviewModel: null
+    function setPrivateAutoHealReview(candidate) { return false }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/refusing-private-host.qml")});
+            refusingHost_.reset(refused.create());
+            if(!refusingHost_||!port_.set_root(*refusingHost_))return false;
+        }else if(!port_.set_root(*root_))return false;
         window_->show();
         return workspace(QStringLiteral("PREPARE_RESTORATION"))&&await([&]{
             return window_&&window_->isVisible()&&editor_&&editor_->isVisible()&&panel_&&
