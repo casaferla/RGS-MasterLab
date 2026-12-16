@@ -206,6 +206,36 @@ QVariantMap M21ProductStatusViewModel::analysis_readouts() const
         }
     }
     released.insert(QStringLiteral("m20BandDeltaByRole"),differences);
+    QVariantMap distributions;
+    for(std::size_t role=0;role<roleKeys.size();++role){
+        if(!evidence.columns[role]||!m21_private::current_development_scope(*evidence.columns[role]))continue;
+        const auto& h=evidence.columns[role]->correlation_distribution;
+        QVariantList bins;
+        for(const auto n:h.bins)bins.append(QVariant::fromValue(static_cast<qulonglong>(n)));
+        QVariantMap distribution{{QStringLiteral("bins"),bins},
+            {QStringLiteral("valid"),QVariant::fromValue(static_cast<qulonglong>(h.valid_windows))},
+            {QStringLiteral("total"),QVariant::fromValue(static_cast<qulonglong>(h.total_windows))}};
+        distributions.insert(QString::fromLatin1(roleKeys[role]),distribution);
+    }
+    released.insert(QStringLiteral("m20CorrelationByRole"),distributions);
+    QVariantList supplementary;
+    for(std::size_t metric=0;metric<2U;++metric){
+        std::array<m21_private::Cell,3> cells{};
+        for(std::size_t role=0;role<cells.size();++role){
+            if(!evidence.columns[role]||!m21_private::current_development_scope(*evidence.columns[role]))continue;
+            const auto& s=*evidence.columns[role];
+            cells[role]=metric==0U?m21_private::development_plr(s):s.short_term_p50_lufs;
+        }
+        QVariantMap row{{QStringLiteral("key"),metric==0U?QStringLiteral("plr"):QStringLiteral("shortP50")},
+            {QStringLiteral("label"),metric==0U?QStringLiteral("PLR · M16 (dB)"):QStringLiteral("Short-term P50 (LUFS)")},
+            {QStringLiteral("prepared"),released_delta(cells[0])},
+            {QStringLiteral("reference"),released_delta(cells[1])},
+            {QStringLiteral("processed"),released_delta(cells[2])},
+            {QStringLiteral("deltaPrepared"),released_delta(m21_private::development_delta(cells[0],cells[1]))},
+            {QStringLiteral("deltaProcessed"),released_delta(m21_private::development_delta(cells[2],cells[1]))}};
+        supplementary.append(row);
+    }
+    released.insert(QStringLiteral("m21SupplementaryRows"),supplementary);
     released.insert(QStringLiteral("m19"),level);
     released.insert(QStringLiteral("m20"),stereo);
     released.insert(QStringLiteral("m20StaticPsd"),spectrum);
