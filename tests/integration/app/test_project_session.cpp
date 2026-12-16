@@ -14894,6 +14894,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     qInfo("AH_WINDOWS_NATIVE_PORT_SNAPSHOT_PASS family=%d loop=%d kind=%s",
                         static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
 
+                    auto malformedEndpoint=observed;
+                    malformedEndpoint.endpoint.channels=0;
+                    if(malformedEndpoint.endpoint.well_formed()||attempt(malformedEndpoint,true)||
+                       port.open_native(serial,tap,input,static_cast<WindowsProbe::Mode>(99),true,observed,
+                           parkPolicy,protectPolicy,endpointPolicy,grantPolicy,commandPolicy)||!quiet())
+                        return fail("Windows native Product port malformed endpoint or mode");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_MALFORMED_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+
                     const auto afterPort=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
                     if(!afterPort||afterPort.value()->worker!=originalReceipt.worker||
                        !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
