@@ -6,6 +6,8 @@
 #include "internal/rp_private_windows_review_preflight.hpp"
 #include "internal/rp_private_windows_stopped_review.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
+#include <QCoreApplication>
+#include <QGuiApplication>
 #include "stopped_pair_qualification.hpp"
 #include "internal/rp_dc_review_candidate.hpp"
 #include "internal/rp_dc_review_coordinator.hpp"
@@ -19376,5 +19378,16 @@ void ProjectSessionTest::p2_fifth_module_project_roundtrip_and_atomic_rejection(
 
 }  // namespace rgsml::tests
 
-QTEST_GUILESS_MAIN(rgsml::tests::ProjectSessionTest)
+// Only the explicitly selected laboratory QML gate needs a GUI application.
+int main(int argc,char** argv)
+{
+    if(qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST")){
+        QGuiApplication app(argc,argv);
+        rgsml::tests::ProjectSessionTest test;
+        return QTest::qExec(&test,argc,argv);
+    }
+    QCoreApplication app(argc,argv);
+    rgsml::tests::ProjectSessionTest test;
+    return QTest::qExec(&test,argc,argv);
+}
 #include "test_project_session.moc"
