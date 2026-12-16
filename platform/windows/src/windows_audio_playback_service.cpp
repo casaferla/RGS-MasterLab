@@ -1302,7 +1302,7 @@ public:
     {
         const auto exact=verify_native_active_review_owner(permit,token);
         if(!exact)return exact;
-        if(!permit->live()||!check_intervention_device()){
+        if(!permit->live()||!check_intervention_device()||!permit->live()){
             (void)revoke_native_active_review(permit,token);
             return status_failure(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_REVOKED");
         }
