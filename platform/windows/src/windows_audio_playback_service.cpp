@@ -1162,6 +1162,59 @@ public:
         return status_failure(core::ErrorCode::InvalidArgument,"AH_PAIR_UNKNOWN_COMMAND");
     }
 
+    [[nodiscard]] core::Status active_qualification_current(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+    {
+        if(!permit||permit!=qualification_||!permit->active_capable||!token||
+           token!=interventionOwner_||!activeQualificationOutput_||!interventionStoppedOnly_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_EXACT_OWNER_REQUIRED");
+        if(activeQualificationRevoked_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_REVOKED");
+        if(!permit->command_authority.load(std::memory_order_acquire)||!check_intervention_device()){
+            activeQualificationRevoked_=true;
+            (void)engine_.stop();
+            return status_failure(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_REVOKED");
+        }
+        return core::Status::success();
+    }
+
+    [[nodiscard]] core::Status control_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,InterventionTransportRequest request)
+    {
+        const auto gate=active_qualification_current(permit,token);
+        if(!gate)return gate;
+        // Never retire through this command port or alter the installed
+        // geometry. Raw worker token still admits RETIRE only.
+        switch(request.action){
+        case InterventionTransportAction::PLAY:return engine_.play();
+        case InterventionTransportAction::PAUSE:return engine_.pause();
+        case InterventionTransportAction::STOP:return engine_.stop();
+        case InterventionTransportAction::SEEK:return engine_.seek(request.frame);
+        case InterventionTransportAction::SET_POLICY:
+            return engine_.set_intervention_policy(request.automatic,request.arm);
+        case InterventionTransportAction::SET_AUTOMATIC:
+            return engine_.set_intervention_automatic(request.automatic);
+        case InterventionTransportAction::TOGGLE_ARM:
+            return engine_.toggle_intervention_arm(request.arm);
+        default:return status_failure(core::ErrorCode::InvalidArgument,"AH_ACTIVE_QUALIFICATION_COMMAND_REFUSED");
+        }
+    }
+
+    [[nodiscard]] core::Status advance_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,std::uint64_t frames)
+    {
+        const auto gate=active_qualification_current(permit,token);
+        if(!gate)return gate;
+        if(!activeQualificationOutput_->consume(frames))
+            return status_failure(core::ErrorCode::InvalidArgument,"AH_ACTIVE_QUALIFICATION_CLOCK_REFUSED");
+        engine_.tick();
+        const auto snap=engine_.snapshot();
+        if(!snap){activeQualificationRevoked_=true;return core::Status::failure(*snap.error());}
+        return core::Status::success();
+    }
+
     [[nodiscard]] core::Result<InterventionTransportSnapshot>
     intervention_snapshot_if_owned(std::uint64_t expected)
     {
@@ -1183,7 +1236,7 @@ public:
         // No endpoint query: a disconnected endpoint cannot invalidate
         // the already accepted upstream PCM stage. Exact retirement is
         // still required; no physical protection is asserted here.
-        if(!expected||expected!=interventionOwner_||!interventionStoppedOnly_)
+        if(!expected||expected!=interventionOwner_||!interventionStoppedOnly_||activeQualificationOutput_)
             return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_OWNER_REQUIRED");
         const auto snap=engine_.snapshot();
         const auto policy=engine_.intervention_policy_readback();
