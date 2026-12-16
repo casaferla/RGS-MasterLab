@@ -5,6 +5,7 @@
 #include "rp_private_stopped_review_fixture.hpp"
 #include "internal/rp_private_windows_review_preflight.hpp"
 #include "internal/rp_private_windows_stopped_review.hpp"
+#include "internal/rp_private_review_gui_binding.hpp"
 #include "stopped_pair_qualification.hpp"
 #include "internal/rp_dc_review_candidate.hpp"
 #include "internal/rp_dc_review_coordinator.hpp"
@@ -119,6 +120,7 @@
 #include <QFileInfo>
 #include <QDir>
 #include <QSignalSpy>
+#include <QVariant>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -14455,6 +14457,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     return fail("Windows stopped controlled install");
                 }
                 const auto read=windowsStopped.poll();
+                RpPrivateReviewGuiBinding stoppedGui;
+                if(stoppedGui.attach(windowsStopped,true)||stoppedGui.attached()||stoppedGui.available())
+                    return fail("Windows STOPPED-only GUI admission");
                 if(!read||windowsStopped.presentation()||!windowsStopped.active()||windowsStopped.revoked()||
                    session.transport.playback_snapshot()||fanout.can_install_full_product_guards()||
                    resources.outstanding()!=charges||!input->structurally_live()||
@@ -14598,7 +14603,27 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    shown->protected_loop!=(mode==WindowsProbe::Mode::protected_loop)||shown->consumed_arm||
                    shown->with_consumed||shown->without_consumed)
                     return fail("Windows active ProjectSession presentation initial");
+                RpPrivateReviewGuiBinding gui,duplicateGui;
+                using Gui=RpPrivateReviewGuiBinding;
+                QSignalSpy guiChanges(&gui,&Gui::changed);
+                if(gui.attach(windowsStopped,false)||gui.attached()||gui.available()||
+                   !gui.attach(windowsStopped,true)||duplicateGui.attach(windowsStopped,true)||
+                   !gui.attached()||!gui.available()||!gui.binding_id()||!gui.revision()||
+                   gui.family_text().isEmpty()||gui.source_frames()!=g.source.end().value()||
+                   gui.crop_begin()!=g.crop.begin().value()||gui.crop_end()!=g.crop.end().value()||
+                   gui.cursor_frame()!=g.crop.begin().value()||gui.state_text()!=QStringLiteral("Stopped")||
+                   !gui.qualification_only()||gui.protected_loop()!=shown->protected_loop||
+                   gui.property("available").toBool()!=true||guiChanges.count()!=1)
+                    return fail("Windows active ProjectSession private Qt binding");
+                const auto initialRevision=gui.revision(),bindingId=gui.binding_id();
                 const auto beforePresentedCommands=commands;
+                if(!gui.refresh()||guiChanges.count()!=1||gui.revision()!=initialRevision||
+                   gui.submit(Gui::Play,initialRevision,0,false,false)||
+                   gui.submit(Gui::Play,0,0,false,true)||
+                   gui.submit(-1,initialRevision,0,false,true)||
+                   gui.closeReview(0,true)||gui.closeReview(bindingId,false)||
+                   commands!=beforePresentedCommands)
+                    return fail("Windows active ProjectSession GUI invalid gestures");
                 auto foreignPresentation=*shown;
                 const auto foreignEpoch=std::make_shared<const int>(0);
                 foreignPresentation.epoch=foreignEpoch;
