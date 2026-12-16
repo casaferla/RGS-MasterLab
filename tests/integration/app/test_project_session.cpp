@@ -14615,13 +14615,25 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(gui.attach(windowsStopped,false)||gui.attached()||gui.available()||
                    !gui.attach(windowsStopped,true)||duplicateGui.attach(windowsStopped,true)||
                    !gui.attached()||!gui.available()||!gui.binding_id()||!gui.revision()||
-                   gui.family_text().isEmpty()||gui.source_frames()!=g.source.end().value()||
+                   gui.family_text().isEmpty()||gui.sample_rate()!=nativeRate||gui.ordinal()!=shown->ordinal||
+                   !gui.can_play()||gui.can_pause()||!gui.can_stop()||gui.can_select_a()||
+                   gui.can_select_b()==shown->protected_loop||gui.can_seek()!=shown->protected_loop||
+                   gui.can_change_automatic()||gui.source_frames()!=g.source.end().value()||
                    gui.crop_begin()!=g.crop.begin().value()||gui.crop_end()!=g.crop.end().value()||
                    gui.cursor_frame()!=g.crop.begin().value()||gui.state_text()!=QStringLiteral("Stopped")||
                    !gui.qualification_only()||gui.protected_loop()!=shown->protected_loop||
                    gui.property("available").toBool()!=true||guiChanges.count()!=1)
                     return fail("Windows active ProjectSession private Qt binding");
                 const auto initialRevision=gui.revision(),bindingId=gui.binding_id();
+                if(priorCandidates==0U){
+                    const auto foreignGui=std::async(std::launch::async,[&]{
+                        return !gui.attached()&&!gui.available()&&!gui.refresh()&&
+                            !gui.submit(Gui::Play,initialRevision,0,false,true)&&
+                            !gui.closeReview(bindingId,true);
+                    }).get();
+                    if(!foreignGui||!gui.available())
+                        return fail("Windows active ProjectSession foreign GUI thread");
+                }
                 const auto beforePresentedCommands=commands;
                 if(!gui.refresh()||guiChanges.count()!=1||gui.revision()!=initialRevision||
                    !reentrantRefused||bindingId<=previousGuiId||initialRevision<=previousGuiRevision||
@@ -14657,7 +14669,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 bool invoked=false;
                 const auto metaCalled=QMetaObject::invokeMethod(&gui,"submit",Qt::DirectConnection,
                     Q_RETURN_ARG(bool,invoked),Q_ARG(int,static_cast<int>(Gui::Play)),
-                    Q_ARG(qulonglong,initialRevision),Q_ARG(qlonglong,0),Q_ARG(bool,false),Q_ARG(bool,true));
+                    Q_ARG(qulonglong,initialRevision),Q_ARG(qlonglong,qlonglong{0}),Q_ARG(bool,false),Q_ARG(bool,true));
                 if(!metaCalled||!invoked||gui.revision()==initialRevision||
                    !windowsStopped.advance_active_qualification(1U)||!gui.refresh())
                     return fail("Windows active ProjectSession play and consume");
@@ -14665,7 +14677,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 const auto playingView=windowsStopped.presentation();
                 const auto beforeStale=commands;
                 if(!first||!playingView||gui.consumed_arm()!=QStringLiteral("A")||
-                   gui.cursor_frame()!=playingView->source_position.value()||
+                   gui.cursor_frame()!=playingView->source_position.value()||!gui.can_pause()||gui.can_play()||
+                   gui.can_change_automatic()!=shown->protected_loop||
                    gui.submit(Gui::Pause,initialRevision,0,false,true)||
                    playingView->consumed_arm!=Arm::without_intervention||
                    playingView->source_position.value()!=g.crop.begin().value()+first->transport.position.value()||
@@ -14733,7 +14746,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 previousGuiId=bindingId;previousGuiRevision=gui.revision();
                 if(!gui.closeReview(bindingId,true)||gui.attached()||gui.available()||gui.binding_id()||gui.revision()||
                    gui.submit(Gui::Play,previousGuiRevision,0,false,true)||gui.closeReview(bindingId,true)||
-                   !reentrantRefused||windowsStopped.active()||input->structurally_live()||
+                   !reentrantRefused||gui.can_play()||gui.can_stop()||gui.can_seek()||
+                   windowsStopped.active()||input->structurally_live()||
                    windowsStopped.presentation()||!shown->epoch.expired()||
                    windowsStopped.command_presented(*lastView,Presented{Intent::stop},true)||
                    !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)

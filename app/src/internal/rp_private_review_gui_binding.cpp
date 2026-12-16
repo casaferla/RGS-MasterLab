@@ -24,6 +24,7 @@ struct RpPrivateReviewGuiBinding::State final {
     std::optional<View> shown;
     qulonglong bindingId{},revision{},sequence{};
     bool busy{};
+    const QThread* const creationThread=QThread::currentThread();
     [[nodiscard]] bool current()const noexcept{
         return review&&lease&&!ownerLifetime.expired()&&review->gui_binding_current(lease);
     }
@@ -38,7 +39,9 @@ RpPrivateReviewGuiBinding::~RpPrivateReviewGuiBinding(){
     if(owner()&&state_->current()&&!state_->busy)
         (void)state_->review->retire_gui_binding(state_->lease);
 }
-bool RpPrivateReviewGuiBinding::owner()const noexcept{return QThread::currentThread()==thread();}
+bool RpPrivateReviewGuiBinding::owner()const noexcept{
+    return QThread::currentThread()==state_->creationThread&&thread()==state_->creationThread;
+}
 bool RpPrivateReviewGuiBinding::attached()const noexcept{return owner()&&state_->current();}
 bool RpPrivateReviewGuiBinding::available()const noexcept{
     return attached()&&state_->shown&&!state_->shown->epoch.expired()&&state_->revision!=0;
