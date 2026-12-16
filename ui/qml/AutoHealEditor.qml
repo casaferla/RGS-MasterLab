@@ -19,6 +19,8 @@ Rectangle {
     signal dcReviewListenRequested(string ownerKey,string revisionKey,string instanceKey)
     signal dcReviewCancelRequested(string ownerKey,string revisionKey,string instanceKey)
     property var auditionSnapshot: null
+    // Explicit private injection only; ordinary Product leaves this null.
+    property var privateReviewModel: null
     signal auditionToggleRequested(string ownerKey,string sessionKey,string arm)
     signal auditionAutomaticRequested(string ownerKey,string sessionKey,bool automatic)
     property var dcModel: null
@@ -288,7 +290,8 @@ Rectangle {
             }
         }
         Label {
-            text: pairedSelector.valid ? "INTERVENTION A/B · MAIN TRANSPORT"
+            text: privateReview.visible ? "INTERVENTION A/B · PRIVATE REVIEW"
+                : pairedSelector.valid ? "INTERVENTION A/B · MAIN TRANSPORT"
                 : nativeRibbon.nativeDcCurrent ? "VERIFIED APPLIED INTERVENTION · DC"
                 : "No verified intervention regions to display"
             color: editor.secondary
@@ -310,7 +313,7 @@ Rectangle {
                 anchors.margins: 5
                 accent: editor.accent
                 nativeSnapshot: editor.auditionSnapshot
-                visible: valid
+                visible: valid && !privateReview.visible
                 onToggleRequested: function(ownerKey,sessionKey,requestedArm) {
                     editor.auditionToggleRequested(ownerKey,sessionKey,requestedArm)
                 }
@@ -318,9 +321,21 @@ Rectangle {
                     editor.auditionAutomaticRequested(ownerKey,sessionKey,automatic)
                 }
             }
+            AutoHealPrivateReview {
+                id: privateReview
+                objectName: "autoHealPrivateReview"
+                anchors.fill: parent
+                anchors.margins: 5
+                reviewModel: editor.privateReviewModel
+                accent: editor.accent
+                foreground: editor.foreground
+                secondary: editor.secondary
+                visible: attached
+                enabled: visible
+            }
             ScrollView {
                 id: observationScroll
-                visible: !pairedSelector.visible
+                visible: !pairedSelector.visible && !privateReview.visible
                 anchors.fill: parent
                 anchors.margins: 5
                 contentWidth: availableWidth
