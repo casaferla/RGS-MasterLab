@@ -1054,7 +1054,8 @@ public:
         std::shared_ptr<internal::NativePairAuthority> nativePermit={})
     {
         if(nativePermit&&(qualification_||activePermit||!expectedStoppedOnly||!expectedEndpoint||
-           expectedEndpoint->qualification_only||nativePermit->plan()!=*expectedEndpoint||!nativePermit->live()))
+           expectedEndpoint->qualification_only||nativePermit->plan()!=*expectedEndpoint||!nativePermit->live()||
+           !nativePermit->geometry_matches(loop,initial,automatic,protectLoopDevice)))
             return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_INSTALL_REFUSED");
         if(activePermit&&(!qualification_||activePermit!=qualification_||
            !activePermit->active_capable||!activePermit->command_authority.load(std::memory_order_acquire)||

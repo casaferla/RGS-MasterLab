@@ -155,6 +155,11 @@ public:
     NativePairAuthority(const NativePairAuthority&)=delete;
     NativePairAuthority& operator=(const NativePairAuthority&)=delete;
     [[nodiscard]] const InterventionStoppedEndpointPlan& plan()const noexcept{return plan_;}
+    [[nodiscard]] bool geometry_matches(const std::optional<core::FrameRange>& loop,
+        core::AlternatingLoopClock::Arm initial,bool automatic,bool protectedLoop)const noexcept{
+        return loop==loop_&&protectedLoop==loop_.has_value()&&automatic==loop_.has_value()&&
+            initial==core::AlternatingLoopClock::Arm::without_intervention;
+    }
     [[nodiscard]] static bool independent(const std::weak_ptr<const void>& protection,
         const std::weak_ptr<const void>& audition)noexcept{
         return !protection.expired()&&!audition.expired()&&
@@ -171,10 +176,11 @@ private:
     friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;
     NativePairAuthority(InterventionStoppedEndpointPlan plan,
         std::weak_ptr<const void> protection,std::weak_ptr<const void> audition,
-        NativePairPrerequisites ownerPrerequisites)
-        :plan_(std::move(plan)),protection_(std::move(protection)),audition_(std::move(audition)),
-         ownerPrerequisites_(std::move(ownerPrerequisites)){}
+        NativePairPrerequisites ownerPrerequisites,std::optional<core::FrameRange> loop)
+        :plan_(std::move(plan)),loop_(std::move(loop)),protection_(std::move(protection)),
+         audition_(std::move(audition)),ownerPrerequisites_(std::move(ownerPrerequisites)){}
     const InterventionStoppedEndpointPlan plan_;
+    const std::optional<core::FrameRange> loop_;
     const std::weak_ptr<const void> protection_,audition_;
     const NativePairPrerequisites ownerPrerequisites_;
     std::atomic<bool> revoked_{false};

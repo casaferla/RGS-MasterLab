@@ -138,7 +138,9 @@ private:
                     return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REFUSED");
                 const auto prerequisites=chain_->native_review_prerequisites(*input_);
                 nativePermit_=std::shared_ptr<NativePermit>(new NativePermit(*planned.value(),
-                    grants->physical_protection,grants->audition_permission,prerequisites));
+                    grants->physical_protection,grants->audition_permission,prerequisites,
+                    mode_==Mode::protected_loop?
+                        std::optional<core::FrameRange>{input_->binding().receipt.geometry.local}:std::nullopt));
                 if(!nativePermit_->live())return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REVOKED");
             }
             const auto exact=Probe::probe(*route_,*views,input_,mode_);
