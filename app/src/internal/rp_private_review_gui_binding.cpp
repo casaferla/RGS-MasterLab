@@ -58,6 +58,9 @@ bool RpPrivateReviewGuiBinding::owner()const noexcept{
     return QThread::currentThread()==state_->creationThread&&thread()==state_->creationThread;
 }
 bool RpPrivateReviewGuiBinding::attached()const noexcept{return owner()&&state_->current();}
+bool RpPrivateReviewGuiBinding::bound_to(const RpPrivateWindowsStoppedReview& review)const noexcept{
+    return attached()&&state_->review==&review;
+}
 bool RpPrivateReviewGuiBinding::available()const noexcept{
     return attached()&&state_->shown&&!state_->shown->epoch.expired()&&state_->revision!=0;
 }

@@ -65,6 +65,7 @@ public:
     [[nodiscard]] QString binding_key()const;
     [[nodiscard]] QString revision_key()const;
     [[nodiscard]] bool attached()const noexcept;
+    [[nodiscard]] bool bound_to(const RpPrivateWindowsStoppedReview& review)const noexcept;
     [[nodiscard]] bool available()const noexcept;
     [[nodiscard]] qulonglong binding_id()const noexcept;
     [[nodiscard]] qulonglong revision()const noexcept;
