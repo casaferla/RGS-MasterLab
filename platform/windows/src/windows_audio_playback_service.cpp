@@ -968,7 +968,8 @@ public:
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
         bool automatic,double commonGain,bool protectLoopDevice,
-        std::optional<InterventionParkedReadback> expectedStoppedOnly)
+        std::optional<InterventionParkedReadback> expectedStoppedOnly,
+        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint)
     {
         const auto gate=preflight_intervention_pair(withIntervention,withoutIntervention,
             withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice);
@@ -981,11 +982,21 @@ public:
             return failure<std::uint64_t>(core::ErrorCode::InvalidArgument,"AH_PAIR_STOPPED_ONLY_REQUIRES_PROTECTED_LOOP");
         if(qualification_&&!expectedStoppedOnly)
             return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_QUALIFICATION_STOPPED_ONLY");
+        if(expectedEndpoint&&(!expectedStoppedOnly||expectedEndpoint->parked!=*gate.value()))
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_WITHOUT_EXACT_PARKED_OWNER");
+        std::optional<InterventionStoppedEndpointPlan> plan;
+        if(expectedStoppedOnly){
+            const auto fresh=probe_stopped_intervention_endpoint(*gate.value(),withIntervention.format(),commonGain);
+            if(!fresh)return core::Result<std::uint64_t>::failure(*fresh.error());
+            if(expectedEndpoint&&*fresh.value()!=*expectedEndpoint)
+                return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_PLAN_CHANGED");
+            plan=*fresh.value();
+        }
         auto output=qualification_?
             make_stopped_qualification_candidate(withIntervention.format(),commonGain,qualification_):
+            plan?make_stopped_endpoint_candidate(withIntervention.format(),*plan):
             make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
-                loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain},
-                expectedStoppedOnly.has_value());
+                loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain});
         if(!output)return core::Result<std::uint64_t>::failure(*output.error());
         const auto rate=output.value()->rateAdapter?output.value()->rateAdapter->output_rate():
             withIntervention.format().sample_rate();
@@ -1669,17 +1680,18 @@ public:
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
         bool automatic,double commonGain,bool protectLoopDevice,
-        std::optional<InterventionParkedReadback> expectedStoppedOnly)
+        std::optional<InterventionParkedReadback> expectedStoppedOnly,
+        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint)
     {
         if(!ready_||!worker_)
             return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
         if(QThread::currentThread()==worker_->thread())
             return worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly);
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint);
         std::optional<core::Result<std::uint64_t>> result;
         const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
             result.emplace(worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
-                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly));
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint));
         },Qt::BlockingQueuedConnection);
         if(!invoked||!result)return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_INSTALL_INVOKE_FAILED");
         return std::move(*result);
@@ -2393,10 +2405,11 @@ core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_intervention_pa
     std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
     std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
         bool automatic,double commonGain,bool protectLoopDevice,
-        std::optional<InterventionParkedReadback> expectedStoppedOnly)
+        std::optional<InterventionParkedReadback> expectedStoppedOnly,
+        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint)
 {
     return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
-        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly);
+        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint);
 }
 
 core::Result<InterventionParkedReadback>
