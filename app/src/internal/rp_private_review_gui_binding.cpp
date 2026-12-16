@@ -98,4 +98,36 @@ bool RpPrivateReviewGuiBinding::refresh(){
     Busy guard{state_->busy};
     return refresh_locked();
 }
+bool RpPrivateReviewGuiBinding::submit(int intent,qulonglong rev,qlonglong sourceFrame,
+    bool automaticValue,bool explicitChoice){
+    if(!owner()||state_->busy||!explicitChoice||!available()||rev!=state_->revision)return false;
+    using Command=RpPrivateReviewPresentationCommand;
+    using Action=Command::Action;
+    std::optional<Action> action;
+    switch(intent){
+    case Play:action=Action::play;break;
+    case Pause:action=Action::pause;break;
+    case Stop:action=Action::stop;break;
+    case SeekSource:action=Action::seek_source;break;
+    case SetAutomatic:action=Action::set_automatic;break;
+    case SelectA:action=Action::select_a;break;
+    case SelectB:action=Action::select_b;break;
+    default:return false;
+    }
+    Busy guard{state_->busy};
+    const auto shown=*state_->shown;
+    const auto accepted=state_->review->command_presented(shown,
+        Command{*action,core::FrameIndex{static_cast<std::int64_t>(sourceFrame)},automaticValue},true);
+    const bool current=refresh_locked();
+    return bool(accepted)&&current;
+}
+bool RpPrivateReviewGuiBinding::closeReview(qulonglong id,bool explicitChoice){
+    if(!owner()||state_->busy||!explicitChoice||!attached()||id!=state_->bindingId)return false;
+    Busy guard{state_->busy};
+    const auto retired=state_->review->retire_gui_binding(state_->lease);
+    state_->shown.reset();state_->revision=0;
+    if(!state_->current())clear_locked();
+    emit changed();
+    return bool(retired)&&!attached();
+}
 }
