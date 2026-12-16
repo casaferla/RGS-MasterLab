@@ -40,6 +40,26 @@ inline constexpr double iso_loudness_tolerance_lu=0.05;
     return (std::min)(original,(std::max)(0.05,0.5*margin));
 }
 
+// Research-only preventive gain staging: fixed perturbation for causal
+// feasibility, independent of programme and engine. Never mutate PREPARED.
+// Threshold translation is optional, because it may change the benefit.
+struct IsoStagingPlan final {
+    double input_db{},threshold_delta_db{};
+};
+[[nodiscard]] inline std::optional<IsoStagingPlan> iso_staging_plan(
+    double attenuation_db,bool translate_thresholds) {
+    if(!std::isfinite(attenuation_db)||attenuation_db>0.0||attenuation_db<-6.0)return {};
+    return IsoStagingPlan{attenuation_db,translate_thresholds?attenuation_db:0.0};
+}
+// An explicit downstream gain stage is proposed from a measured full
+// intermediate render. Its actual final render must still be audited.
+[[nodiscard]] inline std::optional<double> iso_staging_restore(
+    double intermediate_lufs,double original_target_lufs) {
+    if(!std::isfinite(intermediate_lufs)||!std::isfinite(original_target_lufs))return {};
+    const auto gain=original_target_lufs-intermediate_lufs;
+    if(!std::isfinite(gain)||std::abs(gain)>12.0)return {};
+    return gain;
+}
 [[nodiscard]] inline bool iso_level_within(std::optional<double> measured,double target) {
     return measured&&std::isfinite(*measured)&&std::isfinite(target)&&
         std::abs(*measured-target)<=iso_loudness_tolerance_lu;
