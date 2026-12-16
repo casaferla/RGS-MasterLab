@@ -24,6 +24,13 @@ Rectangle {
     // Optional shared Main coordinator; focuses a detached editor instead of
     // accidentally creating another one or silently swapping its content.
     property var moduleActivationHandler: null
+    // Shared workspace accent; dialog material stays dark and legible in
+    // both AM and RP while the active workspace supplies the accent.
+    property color dialogAccentColor: "#00C8FF"
+    readonly property color dialogSurfaceColor: "#0F1820"
+    readonly property color dialogRaisedColor: "#13222F"
+    readonly property color dialogTextColor: "#E6EEF0"
+    readonly property color dialogSecondaryTextColor: "#8A97A3"
     // Delegate lifecycle invalidates all original-index row handles.
     property int rowGeneration: 0
     // QML method calls do not provide dependency notifications. The model
