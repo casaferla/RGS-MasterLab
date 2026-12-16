@@ -14952,6 +14952,63 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_ISSUER_IDENTITY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                unsigned pQueries=0,aQueries=0;
+                const WindowsStopped::NativeIssuer pSource{protectionIssuer,[&](const auto& exact)
+                    ->std::optional<WindowsStopped::NativeGrant>{
+                    ++pQueries;
+                    if(!WindowsProbe::exact_native_observation(exact,observed))return {};
+                    return scopeOnly.physical_protection;
+                }};
+                const WindowsStopped::NativeIssuer aSource{auditionIssuer,[&](const auto& exact)
+                    ->std::optional<WindowsStopped::NativeGrant>{
+                    ++aQueries;
+                    if(!WindowsProbe::exact_native_observation(exact,observed))return {};
+                    return scopeOnly.audition_permission;
+                }};
+                const auto composed=WindowsStopped::compose_native_admission(pSource,aSource);
+                const auto assembled=composed(observed);
+                if(!assembled||!assembled->scoped_for(observed)||!external.matches(assembled->identities())||
+                   pQueries!=1U||aQueries!=1U)
+                    return fail("Windows native issuer software-only composition");
+                const auto rejectShared=WindowsStopped::compose_native_admission(pSource,
+                    WindowsStopped::NativeIssuer{protectionIssuer,aSource.query});
+                const auto missingSource=WindowsStopped::compose_native_admission(pSource,
+                    WindowsStopped::NativeIssuer{auditionIssuer,{}});
+                if(rejectShared(observed)||missingSource(observed)||composed(labObservation)||
+                   pQueries!=1U||aQueries!=1U)
+                    return fail("Windows native issuer invalid source reached callback");
+                const auto foreignComposition=std::async(std::launch::async,[&]{return !composed(observed);}).get();
+                if(!foreignComposition||pQueries!=1U||aQueries!=1U)
+                    return fail("Windows native issuer foreign thread");
+                const auto wrongIssuer=WindowsStopped::compose_native_admission(
+                    WindowsStopped::NativeIssuer{protectionIssuer,[&](const auto&)
+                        ->std::optional<WindowsStopped::NativeGrant>{
+                        auto g=scopeOnly.physical_protection;g.issuer=freshIssuer;return g;
+                    }},aSource);
+                const auto throwing=WindowsStopped::compose_native_admission(
+                    WindowsStopped::NativeIssuer{protectionIssuer,[](const auto&)
+                        ->std::optional<WindowsStopped::NativeGrant>{throw 1;}},aSource);
+                WindowsStopped::NativeAdmission recursive;
+                bool nestedDenied=false;
+                recursive=WindowsStopped::compose_native_admission(
+                    WindowsStopped::NativeIssuer{protectionIssuer,[&](const auto& exact)
+                        ->std::optional<WindowsStopped::NativeGrant>{
+                        nestedDenied=!recursive(exact);return {};
+                    }},aSource);
+                if(wrongIssuer(observed)||throwing(observed)||recursive(observed)||!nestedDenied||aQueries!=1U)
+                    return fail("Windows native issuer composition failed closed");
+                auto revocableIssuer=std::make_shared<const int>(78);
+                auto revokedSource=WindowsStopped::compose_native_admission(
+                    WindowsStopped::NativeIssuer{revocableIssuer,[&](const auto&)
+                        ->std::optional<WindowsStopped::NativeGrant>{
+                        auto g=scopeOnly.physical_protection;g.issuer=revocableIssuer;
+                        revocableIssuer.reset();return g;
+                    }},aSource);
+                if(revokedSource(observed)||aQueries!=1U)
+                    return fail("Windows native issuer revocation between sources");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_ISSUER_COMPOSE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
