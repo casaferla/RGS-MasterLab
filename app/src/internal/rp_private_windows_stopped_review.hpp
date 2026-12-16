@@ -5,10 +5,10 @@
 #include <thread>
 
 namespace rgsml::app::internal {
-// Private Qt-owned STOPPED installation or separately admitted active
-// laboratory installation. No GUI registration, physical output, consent
-// or promotion API. Caller retains this owner
-// until exact worker retirement succeeds.
+// Private Qt-owned STOPPED, isolated laboratory or separately admitted
+// native active installation. No GUI registration, authority issuer,
+// repair-consent or promotion API. Caller retains this owner until exact
+// worker retirement succeeds. Actual native audition remains externally gated.
 class RpPrivateWindowsStoppedReview final {
 public:
     using Probe=RpPrivateWindowsReviewPreflight;
@@ -22,13 +22,24 @@ public:
     using EndpointAdmission=std::function<bool(const Input::Binding&,const EndpointPlan&)>;
     using Protection=std::function<bool(const Input::Binding&,const Device&)>;
     using QualificationPermit=platform::windows::internal::StoppedPairQualification;
+    using NativePermit=platform::windows::internal::NativePairAuthority;
+    struct NativeGrants final {
+        std::weak_ptr<const void> physical_protection;
+        std::weak_ptr<const void> audition_permission;
+    };
+    using NativeAdmission=std::function<std::optional<NativeGrants>(const Probe::NativeEndpointReceipt&)>;
     using Command=platform::windows::InterventionTransportRequest;
     using CommandAdmission=std::function<bool(const Input::Binding&,const Device&,const Command&)>;
     explicit RpPrivateWindowsStoppedReview(Chain& chain)
         :chain_(&chain),chainLifetime_(chain.review_transport_owner_lifetime()){}
     RpPrivateWindowsStoppedReview(const RpPrivateWindowsStoppedReview&)=delete;
     RpPrivateWindowsStoppedReview& operator=(const RpPrivateWindowsStoppedReview&)=delete;
-    ~RpPrivateWindowsStoppedReview(){if(owner()&&active())(void)retire();}
+    ~RpPrivateWindowsStoppedReview(){
+        // If exact retirement cannot be attempted on this thread, the
+        // native worker still sees sticky revocation on its next watchdog.
+        if(nativePermit_)nativePermit_->revoke();
+        if(owner()&&active())(void)retire();
+    }
     [[nodiscard]] bool active()const noexcept{return token_!=0;}
     [[nodiscard]] bool revoked()const noexcept{return revoked_;}
     [[nodiscard]] core::Status begin(const Chain::DownstreamTap& tap,
@@ -53,12 +64,30 @@ public:
             std::move(protection),cancel,std::move(endpointAdmission),std::move(permit),
             std::move(activeAuthority),std::move(commandAdmission));
     }
+    // Fresh native installation only. A read-only observation is not an
+    // authority: independently issued external grants and explicit
+    // command policy are required. No Product caller or issuer exists.
+    [[nodiscard]] core::Status begin_native_active_review(const Chain::DownstreamTap& tap,
+        std::shared_ptr<const Input> input,Mode mode,bool explicitChoice,
+        const Probe::NativeEndpointReceipt& observed,Admission admission,Protection protection,
+        EndpointAdmission endpointAdmission,NativeAdmission nativeAdmission,
+        CommandAdmission commandAdmission,const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!explicitChoice||!nativeAdmission||!commandAdmission||!endpointAdmission||
+           !observed.endpoint.well_formed()||observed.endpoint.qualification_only||
+           observed.parked.mode!=mode||observed.endpoint.parked!=observed.parked.worker)
+            return fail("AH_WINDOWS_NATIVE_ACTIVE_AUTHORITY_MISSING");
+        return begin_impl(tap,std::move(input),mode,explicitChoice,std::move(admission),
+            std::move(protection),cancel,std::move(endpointAdmission),{},{},
+            std::move(commandAdmission),observed,std::move(nativeAdmission));
+    }
 private:
     [[nodiscard]] core::Status begin_impl(const Chain::DownstreamTap& tap,
         std::shared_ptr<const Input> input,Mode mode,bool explicitChoice,
         Admission admission,Protection protection,const std::atomic<bool>* cancel,
         EndpointAdmission endpointAdmission,std::shared_ptr<QualificationPermit> permit,
-        Protection activeAuthority,CommandAdmission commandAdmission)
+        Protection activeAuthority,CommandAdmission commandAdmission,
+        std::optional<Probe::NativeEndpointReceipt> nativeObserved={},NativeAdmission nativeAdmission={})
     {
         if(!owner()||checking_||active()||chainLifetime_.expired()||!explicitChoice||
            !input||!admission||!protection||cancelled(cancel)||
@@ -84,6 +113,8 @@ private:
             if(!before||before.value()->transport!=route_->parked)
                 return reject("AH_WINDOWS_STOPPED_PARKED_READBACK_REFUSED");
             const Probe::Receipt receipt{input_->binding(),mode_,*before.value()};
+            if(nativeObserved&&!Probe::exact_receipt(receipt,nativeObserved->parked))
+                return reject("AH_WINDOWS_NATIVE_ACTIVE_OBSERVATION_STALE");
             if(!admission(receipt)||!parked_current(cancel))
                 return reject("AH_WINDOWS_STOPPED_POLICY_REFUSED");
             const auto final=Probe::probe(*route_,*views,input_,mode_);
@@ -95,18 +126,33 @@ private:
             const auto planned=route_->service->probe_stopped_intervention_endpoint(
                 *final.value(),views->with_intervention.format(),views->common_gain);
             if(!planned||(qualificationPermit_&&!planned.value()->qualification_only)||
+               (nativeObserved&&(planned.value()->qualification_only||*planned.value()!=nativeObserved->endpoint))||
                !endpointAdmission(input_->binding(),*planned.value())||!parked_current(cancel))
                 return reject("AH_WINDOWS_STOPPED_ENDPOINT_POLICY_REFUSED");
+            if(nativeObserved){
+                const auto grants=nativeAdmission(Probe::NativeEndpointReceipt{receipt,*planned.value()});
+                if(!grants||!independent_native_grants(*grants)||!parked_current(cancel))
+                    return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REFUSED");
+                nativePermit_=std::shared_ptr<NativePermit>(new NativePermit(*planned.value(),
+                    grants->physical_protection,grants->audition_permission));
+                if(!nativePermit_->live())return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REVOKED");
+            }
             const auto exact=Probe::probe(*route_,*views,input_,mode_);
-            if(!exact||*exact.value()!=*final.value()||!structural_current()||cancelled(cancel))
+            if(!exact||*exact.value()!=*final.value()||!structural_current()||cancelled(cancel)||
+               (nativePermit_&&!nativePermit_->live()))
                 return reject("AH_WINDOWS_STOPPED_ENDPOINT_OWNER_CHANGED");
             // No callbacks between this final exact readback and worker
-            // compare/install. The worker itself refuses any audible command.
+            // compare/install. The worker refuses raw audible commands;
+            // the private capability starts STOPPED even when native.
             endpoint_=*planned.value();
             held_=std::make_shared<const Held>(Held{input_,exclusion_});
             const bool loop=mode_==Mode::protected_loop;
             const auto crop=loop?std::optional<core::FrameRange>{input_->binding().receipt.geometry.local}:std::nullopt;
-            const auto installed=qualificationPermit_?
+            const auto installed=nativePermit_?
+                route_->service->prepare_native_active_review(nativePermit_,
+                    views->with_intervention,views->without_intervention,held_,held_,crop,
+                    core::AlternatingLoopClock::Arm::without_intervention,loop,views->common_gain,*endpoint_):
+                qualificationPermit_?
                 route_->service->prepare_active_qualification(qualificationPermit_,
                     views->with_intervention,views->without_intervention,held_,held_,crop,
                     core::AlternatingLoopClock::Arm::without_intervention,loop,views->common_gain,*endpoint_):
@@ -187,6 +233,7 @@ private:
     Protection protection_,activeAuthority_;
     CommandAdmission commandAdmission_;
     std::shared_ptr<QualificationPermit> qualificationPermit_;
+    std::shared_ptr<NativePermit> nativePermit_;
     Mode mode_{Mode::finite};
     std::uint64_t token_{0};
     bool checking_{false},revoked_{false};
@@ -212,7 +259,27 @@ private:
             chain_->review_transport_current(*tap_,input_,cancel)&&
             structural_current()&&!cancelled(cancel);
     }
+    [[nodiscard]] bool independent_native_grants(const NativeGrants& g)const noexcept{
+        const auto valid=[&](const std::weak_ptr<const void>& grant){
+            const auto distinct=[&](const std::weak_ptr<const void>& other){
+                return grant.owner_before(other)||other.owner_before(grant);
+            };
+            return input_&&input_->independent_native_grant(grant)&&distinct(chainLifetime_)&&
+                distinct(std::weak_ptr<const void>{input_})&&distinct(std::weak_ptr<const void>{exclusion_});
+        };
+        return NativePermit::independent(g.physical_protection,g.audition_permission)&&
+            valid(g.physical_protection)&&valid(g.audition_permission);
+    }
     [[nodiscard]] bool bind_upstream_readback(){
+        if(nativePermit_){
+            const auto route=*route_;const auto token=token_;
+            const std::weak_ptr<NativePermit> permit=nativePermit_;
+            return Probe::bind_private_readback(route,exclusion_,token,[route,token,permit]{
+                const auto exact=permit.lock();
+                return exact&&Probe::service_current(route)&&
+                    bool(route.service->verify_native_active_review_owner(exact,token));
+            });
+        }
         if(!qualificationPermit_)return Probe::bind_stopped_readback(*route_,exclusion_,token_);
         const auto route=*route_;const auto token=token_;
         const std::weak_ptr<QualificationPermit> permit=qualificationPermit_;
@@ -227,7 +294,9 @@ private:
         const auto result=route_->service->intervention_snapshot_if_owned(token_);
         const bool loop=mode_==Mode::protected_loop;
         if(!result)return {};
-        if(qualificationPermit_?
+        if(nativePermit_?
+            !rp_private_review_active_readback(input_->binding(),token_,*result.value(),loop,false):
+            qualificationPermit_?
             !rp_private_review_active_qualification_readback(input_->binding(),token_,*result.value(),loop):
             !rp_private_review_stopped_readback(input_->binding(),token_,*result.value(),loop))return {};
         const auto& d=loop?result.value()->protected_loop_device:result.value()->finite_device;
@@ -239,7 +308,7 @@ private:
         // previously accepted upstream stage. Check it before invoking
         // stage authority; the separate liveness bridge is not a device
         // protection witness.
-        if(!device_||!readback()||!installed_current(cancel)||!readback()||
+        if(!device_||(nativePermit_&&!nativePermit_->live())||!readback()||!installed_current(cancel)||!readback()||
            !protection_(input_->binding(),*device_)||!readback()||!installed_current(cancel))return {};
         if(qualificationPermit_&&(!activeAuthority_||!activeAuthority_(input_->binding(),*device_)||
             !readback()||!installed_current(cancel)))return {};
@@ -247,11 +316,14 @@ private:
     }
     [[nodiscard]] core::Status retire_locked(){
         revoked_=true;
+        if(nativePermit_)nativePermit_->revoke();
         try{
             if(active()){
                 if(!route_||!Probe::service_current(*route_))return fail("AH_WINDOWS_STOPPED_RETIRE_OWNER_LOST");
                 // Permanently revoke active commands even if the subsequent
                 // exact retirement fails and the worker retains the leases.
+                if(nativePermit_)
+                    (void)route_->service->revoke_native_active_review(nativePermit_,token_);
                 if(qualificationPermit_)
                     (void)route_->service->revoke_active_qualification(qualificationPermit_,token_);
                 platform::windows::InterventionTransportRequest request;
@@ -263,7 +335,7 @@ private:
             }
             token_=0;device_.reset();endpoint_.reset();held_.reset();exclusion_.reset();input_.reset();tap_.reset();
             route_.reset();protection_={};activeAuthority_={};commandAdmission_={};
-            qualificationPermit_.reset();mode_=Mode::finite;
+            qualificationPermit_.reset();nativePermit_.reset();mode_=Mode::finite;
             return core::Status::success();
         }catch(...){return fail("AH_WINDOWS_STOPPED_RETIRE_EXCEPTION");}
     }
