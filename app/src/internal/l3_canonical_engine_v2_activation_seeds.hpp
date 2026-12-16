@@ -172,7 +172,18 @@ namespace rgsml::app::l3_automatch::canonical {
             const auto slot=slot_for_type(addition.type);
             if(!slot)continue;
             const auto k=*slot_index(*slot);
-            if(family[k]||!allowed.allow_activation[k]||!allowed.allow_payload_change[k])continue;
+            if(!allowed.allow_activation[k]||!allowed.allow_payload_change[k])continue;
+            // Do not let an early one-band DEQ bank permanently hide a
+            // later full-bank alternative. Keep one bounded family slot.
+            if(family[k]){
+                if(*slot!=Slot::dynamic_eq)continue;
+                const auto* proposed=std::get_if<dsp::DynamicEqParameters>(&addition.parameters);
+                const auto primary=base.inventory.positions[k];
+                if(!proposed||!primary)continue;
+                const auto* retained=std::get_if<dsp::DynamicEqParameters>(
+                    &family[k]->entry.candidate->bindings[*primary].parameters);
+                if(!retained||retained->bands().size()>=proposed->bands().size())continue;
+            }
             for(std::size_t i=0;i<nodes.size();++i){
                 if(stopped())return {};
                 const auto& node=nodes[i];
