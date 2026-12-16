@@ -14,6 +14,7 @@
 #include "internal/engine_v3/joint_secant_round.hpp"
 #include "internal/engine_v3/multi_secant_round.hpp"
 #include "internal/engine_v3/iso_iterative_round.hpp"
+#include "internal/engine_v3/iso_terminal_gain.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -2770,6 +2771,80 @@ private slots:
                         }
                         qInfo("V3_STAGE_SEARCH_END case=%d placement=%s renders=%zu fresh=%zu selected=%d verified=%d anchor_tds=%.17g best_tds=%.17g",
                             nonlinear,placement,renders,fresh,chosen?static_cast<int>(*chosen):-1,verified?1:0,*result->iso_anchor_tds,best);
+                    }
+                }
+                // Native host integration of the independent gain actuator.
+                // Both placement arms use the same neutral expanded graph,
+                // freshly bound Fixed and same original target. No P2 or Apply.
+                if(!privateMusic&&selectiveProbes){
+                    const auto terminal=id("be000000-0000-4000-8000-00000000079d");
+                    const auto expanded=v3::iso_terminal_gain_baseline(*base,terminal);QVERIFY(expanded);
+                    QVERIFY(!v3::iso_terminal_gain_baseline(*expanded,terminal));
+                    QVERIFY(expanded->graph_identity!=base->graph_identity);
+                    const auto expandedCenter=canonical::draft_by_instance(*expanded,stereoEdits);QVERIFY(expandedCenter);
+                    auto expandedAllow=allow;expandedAllow.allow_ordinary_additions=true;
+                    const m10::P2NativeProductWorkerScope expandedOwners{stamp,prepared,expanded->registry,
+                        expanded->chain,expanded->bindings,*block.value(),true};
+                    const auto expandedGeneration=generation+"-terminal";
+                    const auto expandedTicket=fixedTicket+"-terminal";
+                    const auto expandedFixed=m10::measure_current_product_fixed(expandedOwners,*pair.value(),spec,expandedGeneration,
+                        expandedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
+                            return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,expandedTicket,spec);
+                        });
+                    QVERIFY(expandedFixed);
+                    const auto expandedAssessment=a::m11_frozen::assess_native_fixed_targets(*expandedFixed,amount,requested);
+                    QVERIFY(expandedAssessment.valid_current&&expandedAssessment.corrective==assessment.corrective);
+                    const auto expandedCost=m10::diagnostic_native_target_loss(*expandedFixed,expandedFixed->measured_fixed,amount,expandedAssessment.corrective);
+                    QVERIFY(expandedCost.valid_measured()&&expandedCost.effective_coverage==cost.effective_coverage);
+                    for(std::size_t k=0;k<4U;++k){
+                        QVERIFY(expandedCost.domain_loss[k]&&cost.domain_loss[k]);
+                        QVERIFY(std::abs(*expandedCost.domain_loss[k]-*cost.domain_loss[k])<=1e-10*(std::max)(1.0,*cost.domain_loss[k]));
+                    }
+                    qInfo("V3_TERMINAL_HOST_FIXED case=%d equivalent=1 T=%.17g D=%.17g S=%.17g L=%.17g",
+                        nonlinear,*expandedCost.domain_loss[0],*expandedCost.domain_loss[1],*expandedCost.domain_loss[2],*expandedCost.domain_loss[3]);
+                    for(const bool useTerminal:{false,true}){
+                        const auto placement=useTerminal?"terminal":"upstream";
+                        const auto requests=v3::iso_terminal_gain_requests(*expanded,stereoReqs,terminal,useTerminal);
+                        QVERIFY(requests&&requests->size()==stereoReqs.size());
+                        QVERIFY((*requests)[0].instance==(useTerminal?terminal:base->bindings[0].instance_id));
+                        QVERIFY(!canonical::search_coordinates(*expanded,*expandedCenter,*requests,48000,allow));
+                        const auto expandedInv=canonical::search_coordinates(*expanded,*expandedCenter,*requests,48000,expandedAllow);
+                        QVERIFY(expandedInv);
+                        const auto expandedRun=v3::run_multi_secant_round(*expanded,*expandedCenter,*expandedInv,radii,expandedAllow,
+                            expandedOwners,*pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,
+                            nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,initialSigns,
+                            nullptr,true,false,true);
+                        QVERIFY(expandedRun&&!expandedRun->authorizes_apply()&&expandedRun->anchor_index&&expandedRun->iso_anchor_lufs&&expandedRun->iso_anchor_tds);
+                        QVERIFY(std::abs(*expandedRun->iso_anchor_lufs-*result->iso_anchor_lufs)<=1e-10);
+                        QVERIFY(std::abs(*expandedRun->iso_anchor_tds-*result->iso_anchor_tds)<=1e-10);
+                        const auto& er=expandedRun->result;
+                        QVERIFY(er.claims<=8U&&er.claims==er.trials.size()&&er.receipts<=er.claims&&er.fresh_attempts<=1U&&!er.cancelled);
+                        if(er.verified()){
+                            QVERIFY(expandedRun->iso_fresh_lufs&&expandedRun->iso_fresh_tds&&
+                                v3::iso_level_within(expandedRun->iso_fresh_lufs,*result->iso_anchor_lufs)&&
+                                *expandedRun->iso_fresh_tds+1e-12<*result->iso_anchor_tds);
+                        }
+                        qInfo("V3_TERMINAL_HOST_END case=%d placement=%s engine=predictive cap=8 claims=%zu receipts=%zu fresh=%zu verified=%d anchor_tds=%.17g target_lufs=%.17g final_tds=%.17g final_lufs=%.17g",
+                            nonlinear,placement,er.claims,er.receipts,er.fresh_attempts,er.verified()?1:0,
+                            *expandedRun->iso_anchor_tds,*expandedRun->iso_anchor_lufs,
+                            expandedRun->iso_fresh_tds.value_or(-1.0),expandedRun->iso_fresh_lufs.value_or(0.0));
+                        const auto iterative=v3::run_iso_iterative_round(*expanded,*expandedCenter,*expandedInv,radii,
+                            probeAxes,initialSigns,expandedAllow,expandedOwners,*pair.value(),*expandedFixed,spec,expandedGeneration,
+                            amount,requested,0.0,8U,nullptr,false,true);
+                        QVERIFY(iterative&&!iterative->authorizes_apply()&&iterative->anchor_tds&&iterative->target_lufs);
+                        QVERIFY(std::abs(*iterative->anchor_tds-*result->iso_anchor_tds)<=1e-10&&
+                            std::abs(*iterative->target_lufs-*result->iso_anchor_lufs)<=1e-10);
+                        QVERIFY(iterative->claims<=8U&&iterative->claims==iterative->trials.size()&&
+                            iterative->receipts<=iterative->claims&&iterative->fresh_attempts<=1U&&!iterative->cancelled);
+                        if(iterative->verified()){
+                            QVERIFY(iterative->fresh_tds&&iterative->fresh_lufs&&
+                                v3::iso_level_within(iterative->fresh_lufs,*result->iso_anchor_lufs)&&
+                                *iterative->fresh_tds+1e-12<*result->iso_anchor_tds);
+                        }
+                        qInfo("V3_TERMINAL_HOST_END case=%d placement=%s engine=iterative cap=8 claims=%zu receipts=%zu fresh=%zu verified=%d anchor_tds=%.17g target_lufs=%.17g final_tds=%.17g final_lufs=%.17g",
+                            nonlinear,placement,iterative->claims,iterative->receipts,iterative->fresh_attempts,iterative->verified()?1:0,
+                            *iterative->anchor_tds,*iterative->target_lufs,
+                            iterative->fresh_tds.value_or(-1.0),iterative->fresh_lufs.value_or(0.0));
                     }
                 }
                 QVERIFY(result->iso_gain_radius&&result->trial_safety[0].full_peak);
