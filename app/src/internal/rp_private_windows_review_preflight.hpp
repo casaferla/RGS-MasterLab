@@ -19,6 +19,13 @@ public:
         Mode mode;
         WorkerReadback worker;
     };
+    using EndpointPlan=platform::windows::InterventionStoppedEndpointPlan;
+    // Read-only, owner-bound software observation. Never a physical
+    // protection, consent, PCM installation or PLAY receipt.
+    struct NativeEndpointReceipt final {
+        Receipt parked;
+        EndpointPlan endpoint;
+    };
     [[nodiscard]] static core::Result<Receipt> inspect(Chain& chain,
         const Chain::DownstreamTap& tap,const std::shared_ptr<const Input>& input,
         Mode mode,bool explicitChoice,const std::atomic<bool>* cancel=nullptr)
@@ -56,6 +63,58 @@ public:
                 return fail("AH_WINDOWS_REVIEW_PREFLIGHT_FINAL_READBACK_CHANGED");
             return core::Result<Receipt>::success(Receipt{input->binding(),mode,*final.value()});
         }catch(...){return fail("AH_WINDOWS_REVIEW_PREFLIGHT_EXCEPTION");}
+    }
+    [[nodiscard]] static core::Result<NativeEndpointReceipt> inspect_native_endpoint(
+        Chain& chain,const Chain::DownstreamTap& tap,const std::shared_ptr<const Input>& input,
+        Mode mode,bool explicitChoice,const std::atomic<bool>* cancel=nullptr)
+    {
+        using R=core::Result<NativeEndpointReceipt>;
+        const auto refuse=[](const char* why){
+            return R::failure(core::Error{core::ErrorCode::InvalidState,why});
+        };
+        if(!chain.owner()||!explicitChoice||!input||
+           (mode!=Mode::finite&&mode!=Mode::protected_loop))
+            return refuse("AH_WINDOWS_NATIVE_PROJECT_ADMISSION_REFUSED");
+        try{
+            const auto route=capture_route(chain);
+            if(!route||!chain.review_transport_current(tap,input,cancel)||!route_current(chain,*route))
+                return refuse("AH_WINDOWS_NATIVE_PROJECT_OWNER_REFUSED");
+            const auto views=input->views();
+            if(!views)return refuse("AH_WINDOWS_NATIVE_PROJECT_VIEWS_STALE");
+            const auto exclusion=chain.hold_review_transport_exclusion(tap,input);
+            if(!exclusion||!current(chain,tap,input,*route,exclusion,cancel))
+                return refuse("AH_WINDOWS_NATIVE_PROJECT_EXCLUSION_REFUSED");
+            const auto worker=probe(*route,*views,input,mode);
+            if(!worker||worker.value()->transport!=route->parked)
+                return refuse("AH_WINDOWS_NATIVE_PROJECT_PARKED_CHANGED");
+            const auto observe=[&]{
+                return route->service->probe_stopped_intervention_endpoint(
+                    *worker.value(),views->with_intervention.format(),views->common_gain);
+            };
+            const auto before=observe();
+            if(!current(chain,tap,input,*route,exclusion,cancel))
+                return refuse("AH_WINDOWS_NATIVE_PROJECT_OWNER_CHANGED");
+            const auto after=observe();
+            // The final exact worker readback also detects an intervening
+            // install and retirement with otherwise unchanged geometry.
+            const auto final=probe(*route,*views,input,mode);
+            if(!final||*final.value()!=*worker.value()||!route_identity(chain,*route)||
+               !input->structurally_live()||!chain.fanout_.private_audition_readback_current(exclusion)||
+               (cancel&&cancel->load(std::memory_order_acquire)))
+                return refuse("AH_WINDOWS_NATIVE_PROJECT_FINAL_READBACK_CHANGED");
+            if(!before||!after){
+                if(!before&&!after&&*before.error()==*after.error())
+                    return R::failure(*after.error());
+                return refuse("AH_WINDOWS_NATIVE_PROJECT_ENDPOINT_CHANGED");
+            }
+            if(*before.value()!=*after.value()||after.value()->parked!=*final.value()||
+               !after.value()->well_formed()||after.value()->common_gain!=views->common_gain)
+                return refuse("AH_WINDOWS_NATIVE_PROJECT_ENDPOINT_CHANGED");
+            if(after.value()->qualification_only)
+                return refuse("AH_WINDOWS_NATIVE_PROJECT_LABORATORY_ONLY");
+            return R::success(NativeEndpointReceipt{
+                Receipt{input->binding(),mode,*final.value()},*after.value()});
+        }catch(...){return refuse("AH_WINDOWS_NATIVE_PROJECT_EXCEPTION");}
     }
 private:
     friend class RpPrivateWindowsStoppedReview;
