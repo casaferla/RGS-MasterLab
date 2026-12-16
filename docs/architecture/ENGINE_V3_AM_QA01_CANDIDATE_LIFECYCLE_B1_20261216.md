@@ -1,0 +1,50 @@
+# Engine V3 — AM-QA01 B1: retained-chain Loudness/P2 and lifecycle accounting
+2026-12-16 | DEVELOPMENT ONLY, NOT FQ
+Continuation B0 4a65ea2345e4732189958308bb6f1c5fa26af85a. PO-confirmed preproduction/no-CI method. Focused CI100 2da6f90d6d706d7be95dbd1d2cd4d56a2d3ead7f / run 49782708907 frozen; HOLD_PRIVATE_TERMINAL_PILOT remains. Documentation and independently executed synthetic model only.
+
+## Exact source evidence
+CI560 92ebd474496b4351dd12e5efa65d076340e972a2 vs CI100, identical blobs under app/src/internal:
+- l3_canonical_domain_requests.hpp c37d2c3c189f51882506e139714e3142e76e0598
+- l3_canonical_ordinary_addition_seeds.hpp 25ec4b696dc6e0fd6416965ceb669df8c56ef457
+- l3_canonical_existing_instance_seeds.hpp b2a997e2312a8cd4133952e3aab4fa8d200569a6
+- l3_canonical_engine_v2_activation_seeds.hpp 48d340a0c8d287e5d9b01051a81e569d3fde1ad7
+- l3_canonical_seed_permissions.hpp 838f275d960860556df007f20f12151965b36084
+- l3_canonical_peak_repair.hpp 79e13e2370d932ec3d3844a4d760b34cd5e5d0e6
+- l3_canonical_gain_coupled_proposals.hpp d747c9511e3a5aa0a83a9e050c1fd48205343837
+- l3_canonical_engine_v2_retained_pairs.hpp 44b0dc69802e2ce1d2e0357ffcf3da496174a316
+direct_endpoint_scope differs CI560 1479c4c40ec7e1878545c45cd15c2b4f030d2248 vs CI100 da4d70bbc159bff13cedf37fef48fb6d8090ad42; P2 ceiling/margin guard verified in both. B0 already verified mixed V1/V2 builders. Other inspected files: headroom_gain, delta_permissions, mixed_ordinary_seed_stream, seed_coordinate_requests, search_experiment, peak_repair_round.
+
+## Source findings (not attribution of actual QA01 outcome)
+- Direct Loudness scope allows Input Gain and P2; does not by itself forbid terminal correction. Per-family permission flags are intersected with corrective mask. Actual invocation flags and P2 coordinate policy not known for QA01.
+- Generic domain_seed_requests can request existing P2 drive and terminal-limiter-only if enabled. Mixed V1 builder calls it with allow_p2_candidates=false, then explicitly adds gain_with_terminal_limiter and terminal_limiter_only requests only when corrective L, no existing P2, and both P2 permissions. Ordinary-addition builder refuses another P2 when terminal already exists; requires input_gain destination and fraction 1; additions staged before retained terminal. Existing P2 should instead use retained path; cannot infer absence of all P2 proposals from missing additive ones.
+- existing_instance_coordinates skips inactive instances and requires p2_policy for P2 drive. Existing instance probes are bounded +/- normalized steps, complete pair or skip, typed round-trip, permission and anchor requirements. A bypassed P2 requires explicit activation, not ordinary active-coordinate refinement.
+- V2 build_v2_activation_seeds can activate eligible enabled, nonsuspended bypassed instances with explicit allow_existing_activation and family permissions, legal anchor. A coupled neutral Gain/P2 positive-step probe requires both eligible coordinates in its anchor and remaining budget. v2_default_activation_payload transfers bank payload for transient, compressor, stereo and DEQ only; no dedicated P2 analytical transfer in that switch. This does not exclude other P2 activation/drive paths. Retained pairs can combine disjoint legal instance edits; no general mixed add/edit authority there. Inspect actual anchor and p2 policy to prove opportunity. General gain_coupled_proposals excludes P2 as target, so zero coupled blocks does not establish missing Gain/P2 activation trials.
+- Peak repair is NOT a limiter activation path. It requires corrective L, no P2 in baseline inventory (presence, not activity), measured nonadmitted parent, explicitly exceeded independent M16 ceiling, protected and stereo PASS, finite target and peak, permission, positive gain correction and valid reconstructable delta. It proposes reduced Input Gain by measured excess +0.1 dB reserve, no new P2. Cap <=2, rank parent loss for proposal priority only. A single measured peak rejection need not produce any repair. Multiple failing gates or existing P2 prevent this helper; no inference that this was actual QA01 reason. Headroom_gain is a separate scheduling hint, not prediction that nonlinear chain scales exactly or proof this route ran.
+- P2 ceiling and margin are user-owned and immutable in direct endpoint change. Keep safety gates unchanged.
+
+## B1 proposed bounded accounting
+Separate proposal ordinal, family, origin, parent, exact identity and disposition. For a known one-render-per-dispatch route maintain tri-state evidence (true/false/unknown) for scheduled, claim, permission, dispatch, actual render enter/complete, qualified observation, host receipt, reducer admission, final selection, replay start/pass. Unknown is not false. Stage reason must originate at actual boundary. Some research routes may have multiple renders; use separate execution IDs there, do not impose one-render accounting universally. Complete scope/truncation explicit; if trace incomplete, counts are lower bounds, never declare precise coverage. Count claims even if permission denied, distinguish budget denial. Retain deterministic plan ordinal, no completion-order tie break. Replay event separate from exploratory budget, no new rendering for instrumentation. Capture actual reason at existing optional failure sink; distinguish never generated from generated/filtered, and from absent evidence. For P2 specifically record presence/active/bypass, per-family permissions, valid policy, bank origin, activation/drive inventory, anchor refusal, cap, actual measurement, native gates and comparison cost. No new authority.
+
+## Executed independent synthetic accounting model
+19/19 checks PASS in current session (17 explicit scenarios plus permutation invariance and count conservation). This is JS abstract trace model, not native C++ or audio test. The complete mixed scenario contains six scheduled proposals, five accepted claims, four dispatches, three confirmed render starts/completions, two retained receipts, two reducer admissions, one selected and one verified fresh. Two render-start states unknown, one explicitly false. Counts are evidence, not inference. The model requires predecessor facts for positive successor observations; if capture is truncated, an otherwise genuine trace missing prerequisite facts is not certified, rather than inventing them. Does not verify actual host render counters. Reproducible core:
+```js
+const states=["scheduled","claimed","permission","dispatch","render_started","render_done","observation","receipt","admitted","selected","fresh_started","fresh_pass"];
+const row=(id,yes=[],no=[])=>({id,...Object.fromEntries(yes.map(k=>[k,true])),...Object.fromEntries(no.map(k=>[k,false]))});
+function validate(rows,cap,reserved,complete=true){
+ const ids=new Set();let counts=Object.fromEntries(states.map(s=>[s,{yes:0,no:0,unknown:0}]));
+ const implies=[["claimed","scheduled"],["dispatch","claimed"],["dispatch","permission"],["render_started","dispatch"],["render_done","render_started"],["observation","render_done"],["receipt","observation"],["admitted","receipt"],["selected","admitted"],["fresh_started","selected"],["fresh_pass","fresh_started"]];
+ for(const r of rows){if(ids.has(r.id))return null;ids.add(r.id);for(const s of states){const v=r[s];if(v!==undefined&&typeof v!=="boolean")return null;counts[s][v===true?"yes":v===false?"no":"unknown"]++}for(const [x,y] of implies)if(r[x]===true&&r[y]!==true)return null;}
+ if(counts.claimed.yes>cap-reserved||counts.fresh_started.yes>reserved||counts.selected.yes>1)return null;
+ return {complete,counts};
+}
+const full=states.slice(0,10),pass=row(1,states),loser=row(2,states.slice(0,9),["selected"]),denied=row(3,["scheduled","claimed"],["permission","dispatch","render_started"]),budget=row(4,["scheduled"],["claimed","dispatch"]),rejected=row(5,states.slice(0,7),["receipt","admitted"]),unknown=row(6,["scheduled","claimed","permission","dispatch"]);
+const cases=[
+["verified",[pass],2,1,true,true],["nonwinner",[loser],2,1,true,true],["permission charged",[denied],2,1,true,true],["budget denied",[budget],2,1,true,true],["measured rejection",[rejected],2,1,true,true],["unknown render",[unknown],2,1,true,true],["complete mixed",[pass,loser,denied,budget,rejected,unknown],6,1,true,true],["truncated mixed",[pass,loser],6,1,false,true],["duplicate ordinal",[pass,pass],3,1,true,false],["render without dispatch",[row(7,["render_started"])],2,1,true,false],["receipt without observation",[row(7,["receipt"])],2,1,true,false],["selected without admission",[row(7,["selected"])],2,1,true,false],["cap exceeded",[pass,loser],2,1,true,false],["multiple selected",[pass,row(8,full)],3,1,true,false],["fresh without selected",[row(7,["fresh_started"])],2,1,true,false],["dispatch denied permission",[row(7,["scheduled","claimed","dispatch"],["permission"])],2,1,true,false],["admitted without receipt",[row(7,states.slice(0,7).concat("admitted"),["receipt"])],2,1,true,false]];
+let passed=0;for(const [n,rs,cap,f,c,expect] of cases){const v=validate(rs,cap,f,c);if(Boolean(v)!==expect)throw Error(n);passed++}
+const mixed=cases[6];const x=validate(mixed[1],6,1),y=validate([...mixed[1]].reverse(),6,1);if(JSON.stringify(x)!==JSON.stringify(y))throw Error("permutation");passed++;
+if(x.counts.claimed.yes!==5||x.counts.render_started.yes!==3||x.counts.render_started.unknown!==2||x.counts.receipt.yes!==2||x.counts.selected.yes!==1)throw Error("conservation");passed++;
+console.log(passed);
+```
+
+## Next B2/C
+Predeclare a coverage matrix: absent P2, bypassed P2, active P2; valid/missing policy; neutral/custom bypass payload; gain before dynamics vs terminal input; low/high headroom; isolated vs sequential Fixed. Instrument actual candidate origin, authorization and ranking, then compare same-budget branches and independent replay. Preserve ceiling/margin and native protected gates. Need actual QA01 baseline topology/permissions and candidate-level evidence before causal finding. No inference from aggregate zero peak repairs or final bypass alone. No native implementation, CI or Product changes during HOLD.
