@@ -1,6 +1,7 @@
 #pragma once
 #include "rp_private_windows_review_preflight.hpp"
 #include "rp_private_review_stopped_readback.hpp"
+#include "rp_private_review_presentation.hpp"
 #include <functional>
 #include <thread>
 
@@ -182,6 +183,7 @@ private:
             if(!bind_upstream_readback())
                 return reject("AH_WINDOWS_STOPPED_UPSTREAM_READBACK_REFUSED");
             if(!revalidate(cancel))return reject("AH_WINDOWS_STOPPED_DEVICE_POLICY_REFUSED");
+            if(nativePermit_||qualificationPermit_)presentationEpoch_=std::make_shared<const int>(0);
             return core::Status::success();
         }catch(...){return reject("AH_WINDOWS_STOPPED_EXCEPTION");}
     }
@@ -191,6 +193,15 @@ public:
         Scope guard{checking_};
         try{if(auto exact=revalidate(nullptr))return exact;}catch(...){}
         (void)reject("AH_WINDOWS_STOPPED_REVOKED");return {};
+    }
+    // Private read model only; STOPPED-only installation never acquires
+    // an active presentation epoch. No QML or repair-consent registration.
+    [[nodiscard]] std::optional<RpPrivateReviewPresentation> presentation(){
+        if(!owner()||checking_||!presentationEpoch_||(!nativePermit_&&!qualificationPermit_))return {};
+        const auto exact=poll();
+        if(!exact||!presentationEpoch_||!input_)return {};
+        return rp_private_review_presentation(input_->binding(),token_,*exact,
+            mode_==Mode::protected_loop,bool(qualificationPermit_),presentationEpoch_);
     }
     // Separate active command admission, only for a newly installed
     // isolated laboratory pair. No token, GUI port or consent is exported.
@@ -264,6 +275,7 @@ public:
     [[nodiscard]] core::Status retire(){
         if(!owner())return fail("AH_WINDOWS_STOPPED_WRONG_OWNER");
         if(checking_){
+            presentationEpoch_.reset();
             revoked_=true;
             if(nativePermit_)nativePermit_->revoke();
             return fail("AH_WINDOWS_STOPPED_REENTRANT_RETIRE");
@@ -287,6 +299,7 @@ private:
     CommandAdmission commandAdmission_;
     std::shared_ptr<QualificationPermit> qualificationPermit_;
     std::shared_ptr<NativePermit> nativePermit_;
+    std::shared_ptr<const void> presentationEpoch_;
     std::optional<Probe::NativeEndpointReceipt> nativeObservation_;
     NativeAdmission nativeAdmission_;
     Mode mode_{Mode::finite};
@@ -380,6 +393,7 @@ private:
         return readback();
     }
     [[nodiscard]] core::Status retire_locked(){
+        presentationEpoch_.reset();
         revoked_=true;
         if(nativePermit_)nativePermit_->revoke();
         try{
