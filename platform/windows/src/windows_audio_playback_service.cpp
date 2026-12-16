@@ -810,9 +810,9 @@ public:
            interventionSerial_==std::numeric_limits<std::uint64_t>::max())
             return failure<InterventionParkedReadback>(core::ErrorCode::InvalidState,
                 "AH_PAIR_INSTALL_REQUIRES_EMPTY_OWNER_AND_VALID_GEOMETRY");
-        if(protectLoopDevice&&commonGain!=1.0)
-            return failure<InterventionParkedReadback>(core::ErrorCode::InvalidState,
-                "AH_PAIR_PROTECTED_LOOP_REQUIRES_UNITY_GAIN");
+        if(!internal::intervention_common_gain_admitted(commonGain,loop.has_value(),protectLoopDevice))
+            return failure<InterventionParkedReadback>(core::ErrorCode::InvalidArgument,
+                "AH_PAIR_COMMON_GAIN_REFUSED");
         return core::Result<InterventionParkedReadback>::success(
             InterventionParkedReadback{*snap.value(),interventionSerial_});
     }
@@ -835,7 +835,7 @@ public:
         // anonymous audition. Existing SOURCE/M17 measurements are retired.
         const auto installed=engine_.install_intervention_pair(withIntervention,withoutIntervention,
             std::move(withLifetime),std::move(withoutLifetime),std::move(output.value()->output),
-            output.value()->sampleFormat,rate,loop,initial,automatic,commonGain);
+            output.value()->sampleFormat,rate,loop,initial,automatic,commonGain,protectLoopDevice);
         if(!installed)return core::Result<std::uint64_t>::failure(*installed.error());
         retiredInterventionDevice_.reset();
         interventionOwner_=++interventionSerial_;
