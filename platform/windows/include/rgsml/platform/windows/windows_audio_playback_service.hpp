@@ -8,6 +8,7 @@
 #include <rgsml/platform/windows/windows_consumed_output_prefix.hpp>
 
 #include <memory>
+#include <limits>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -91,6 +92,31 @@ struct InterventionParkedReadback final {
     core::PlaybackSnapshot transport;
     std::uint64_t last_installation{};
     bool operator==(const InterventionParkedReadback&)const=default;
+};
+
+// Read-only negotiated native endpoint before installation, stamped with
+// the exact parked worker observation. No queue, token or PLAY authority.
+struct InterventionStoppedEndpointPlan final {
+    InterventionParkedReadback parked;
+    std::string opaque_endpoint_id;
+    int preferred_rate_hz{},native_rate_hz{},channels{};
+    InterventionDeviceEncoding encoding{InterventionDeviceEncoding::pcm_s16};
+    double common_gain{};
+    bool qualification_only{false};
+    bool operator==(const InterventionStoppedEndpointPlan&)const=default;
+    [[nodiscard]] bool well_formed()const noexcept{
+        return !opaque_endpoint_id.empty()&&preferred_rate_hz>0&&native_rate_hz>0&&
+            (channels==1||channels==2)&&common_gain>0.0&&common_gain<=1.0&&
+            (encoding==InterventionDeviceEncoding::pcm_s16||encoding==InterventionDeviceEncoding::ieee_f32);
+    }
+    [[nodiscard]] bool matches(const InterventionDeviceBinding& d)const noexcept{
+        return well_formed()&&d.well_formed()&&
+            parked.last_installation!=(std::numeric_limits<std::uint64_t>::max)()&&
+            d.installation==parked.last_installation+1U&&d.opaque_endpoint_id==opaque_endpoint_id&&
+            d.preferred_rate_hz==preferred_rate_hz&&d.device_rate_hz==native_rate_hz&&
+            d.channels==channels&&d.encoding==encoding&&d.common_gain==common_gain&&
+            d.qualification_only==qualification_only;
+    }
 };
 
 // Windows owner-thread adapter for the frozen playback control-plane port.
