@@ -123,6 +123,9 @@ qt_add_resources(rgsml_app "rgsml_window_icon" PREFIX "/rgsml"
 )
 
 target_include_directories(rgsml_app PRIVATE
+    # Private Qt review TU lives under src/internal; its existing M18
+    # headers use app-root quoted includes, like the ProjectSession target.
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
     # M12's post-publication audit uses the ONE canonical Project writer.
     # No duplicate JSON serializer or second reference-match carrier.
     ${CMAKE_SOURCE_DIR}/project/src/internal
