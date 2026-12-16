@@ -1,5 +1,6 @@
 #include "rp_private_review_gui_binding.hpp"
 #include "rp_private_windows_stopped_review.hpp"
+#include <QAbstractEventDispatcher>
 #include <QThread>
 #include <QTimer>
 #include <limits>
@@ -73,8 +74,17 @@ void RpPrivateReviewGuiBinding::clear_locked()noexcept{
     state_->shown.reset();state_->lease.reset();state_->ownerLifetime.reset();
     state_->review=nullptr;state_->bindingId=0;state_->revision=0;
 }
+bool RpPrivateReviewGuiBinding::observation_dispatcher()const noexcept{
+    return owner()&&QAbstractEventDispatcher::instance(QThread::currentThread())!=nullptr;
+}
 bool RpPrivateReviewGuiBinding::attach(RpPrivateWindowsStoppedReview& review,bool explicitChoice){
-    if(!owner()||state_->busy||!explicitChoice||attached())return false;
+    return attach_impl(review,explicitChoice,false);
+}
+bool RpPrivateReviewGuiBinding::attach_observed(RpPrivateWindowsStoppedReview& review,bool explicitChoice){
+    return attach_impl(review,explicitChoice,true);
+}
+bool RpPrivateReviewGuiBinding::attach_impl(RpPrivateWindowsStoppedReview& review,bool explicitChoice,bool observe){
+    if(!owner()||state_->busy||!explicitChoice||attached()||(observe&&!observation_dispatcher()))return false;
     Busy guard{state_->busy};
     clear_locked();
     const auto lifetime=review.gui_owner_lifetime();
@@ -124,7 +134,7 @@ bool RpPrivateReviewGuiBinding::observation_active()const noexcept{
     return owner()&&state_->observer->isActive();
 }
 bool RpPrivateReviewGuiBinding::start_observation(){
-    if(!owner()||state_->busy||!available()||state_->observer->isActive())return false;
+    if(!observation_dispatcher()||state_->busy||!available()||state_->observer->isActive())return false;
     state_->observer->start();
     return state_->observer->isActive();
 }
