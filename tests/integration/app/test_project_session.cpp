@@ -14798,8 +14798,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         // so floor(fraction * sourceFrames) is exact.
                         const auto sourceFrames=static_cast<double>(gui.source_frames());
                         const auto seekTo=[&](qlonglong frame){
-                            return sourceFrames>0&&qml->seekFraction((static_cast<double>(frame)+0.5)/sourceFrames)&&
-                                gui.cursor_frame()==frame&&qml->matches(gui);
+                            return sourceFrames>0&&(fullMain?fullMain->send(QStringLiteral("seek"),frame):
+                                qml->seekFraction((static_cast<double>(frame)+0.5)/sourceFrames))&&
+                                gui.cursor_frame()==frame&&qml->matches(gui)&&(!fullMain||fullMain->matches(gui));
                         };
                         if(!gui.refresh()||!qml->matches(gui)||!seekTo(gui.crop_end()-1)||
                            !seekTo(gui.crop_begin())||!windowsStopped.advance_active_qualification(1U)||
@@ -14831,7 +14832,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                             const auto consumed=controlled->consumed_frames.load();
                             const auto before=commands;
                             if(oldArm.isEmpty()||!queued||
-                               !(manualSwitch?qml->switchArm():qml->send(QStringLiteral("automatic")))||
+                               !(fullMain?fullMain->send(manualSwitch?
+                                    (oldArm==QStringLiteral("A")?QStringLiteral("b"):QStringLiteral("a")):
+                                    QStringLiteral("automatic")):
+                                  manualSwitch?qml->switchArm():qml->send(QStringLiteral("automatic")))||
                                commands!=before+1U||gui.automatic()!=automatic||
                                !gui.policy_pending()||gui.consumed_arm()!=oldArm||
                                controlled->queued_frames.load()!=queued||
