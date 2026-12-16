@@ -84,7 +84,9 @@ public:
         QVariant result;
         const bool refused=QMetaObject::invokeMethod(root_.get(),"requestAuditionTarget",
             Q_RETURN_ARG(QVariant,result),Q_ARG(QVariant,QVariant{QStringLiteral("PREPARED")}))&&!result.toBool();
-        return refused&&!workspace(QStringLiteral("GOLD_AUTOMATCH"))&&!Host::release(*root_,owner,true)&&
+        return refused&&port_.retained()&&!port_.release_retired(true)&&!port_.close(false)&&
+            root_->property("privateAutoHealReviewBlocked").toBool()&&
+            !workspace(QStringLiteral("GOLD_AUTOMATCH"))&&!Host::release(*root_,owner,true)&&
             disabled("sourceOpenButton")&&disabled("playPauseButton")&&disabled("stopButton")&&
             !window_->close()&&window_->isVisible()&&matches(owner);
     }
@@ -96,6 +98,7 @@ public:
         return QMetaObject::invokeMethod(panel_.data(),"dispatch",Q_RETURN_ARG(QVariant,result),
             Q_ARG(QVariant,gesture),Q_ARG(QVariant,QVariant{static_cast<double>(frame)}))&&result.toBool();
     }
+    bool retryRetainedClose(){return port_.retained()&&port_.close(true);}
     bool closeReview(){
         if(!panel_)return false;
         QVariant gesture,result;

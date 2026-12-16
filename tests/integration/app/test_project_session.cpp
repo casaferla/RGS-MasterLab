@@ -15031,7 +15031,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         !fanout.can_install_full_product_guards();
                     controlled->refuse_stop=false;
                     if(!retained||!sticky||(recoveryQml&&!recoveryQml->matches(recoveryGui))||
-                       !(recoveryMain?recoveryMain->closeReview():
+                       !(recoveryMain?recoveryMain->retryRetainedClose():
                          recoveryQml?recoveryQml->close():recoveryGui.closeReview(recoveryId,true))||
                        (recoveryQml&&!recoveryQml->matches(recoveryGui))||recoveryGui.attached()||windowsStopped.active()||
                        input->structurally_live()||!fanout.can_install_full_product_guards()||
