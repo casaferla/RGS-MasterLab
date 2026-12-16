@@ -15110,6 +15110,33 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_SESSION_SNAPSHOT_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                bool nestedAttempt=false;
+                WindowsStopped::NativeAdmission nestedComposition;
+                nestedComposition=WindowsStopped::compose_native_admission(
+                    WindowsStopped::NativeIssuer{protectionIssuer,[&](const auto& exact)
+                        ->std::optional<WindowsStopped::NativeGrant>{
+                        nestedAttempt=!nestedComposition(exact);
+                        return scopeOnly.physical_protection;
+                    }},aSource);
+                const auto beforeNestedQueries=aQueries;
+                if(nestedComposition(observed)||!nestedAttempt||aQueries!=beforeNestedQueries||
+                   nestedComposition(observed))
+                    return fail("Windows native composed reentrant refusal not terminal");
+                unsigned deniedQueries=0;
+                bool initialDecision=false;
+                auto firstDenied=WindowsStopped::compose_native_admission(
+                    WindowsStopped::NativeIssuer{protectionIssuer,[&](const auto&)
+                        ->std::optional<WindowsStopped::NativeGrant>{
+                        ++deniedQueries;
+                        return initialDecision?std::optional<WindowsStopped::NativeGrant>{scopeOnly.physical_protection}:std::nullopt;
+                    }},aSource);
+                if(firstDenied(observed))return fail("Windows native composed initial denial");
+                initialDecision=true;
+                if(firstDenied(observed)||deniedQueries!=1U||aQueries!=beforeNestedQueries)
+                    return fail("Windows native composed denial reused");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_SESSION_TERMINAL_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.

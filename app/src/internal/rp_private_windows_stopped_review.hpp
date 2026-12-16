@@ -66,15 +66,16 @@ public:
         const auto sealed=std::make_shared<std::optional<NativeGrants>>();
         const auto terminal=std::make_shared<bool>(false);
         return [protection=std::move(protection),audition=std::move(audition),boundary=std::move(boundary),ownerThread,busy,sealed,terminal]
-            (const Probe::NativeEndpointReceipt& exact)->std::optional<NativeGrants>{
-            if(std::this_thread::get_id()!=ownerThread||*busy||*terminal)return {};
+            (Probe::NativeEndpointReceipt exact)->std::optional<NativeGrants>{
+            if(std::this_thread::get_id()!=ownerThread||*terminal)return {};
+            if(*busy){*terminal=true;return {};}
             Scope guard{*busy};
             const auto refuse=[&]()->std::optional<NativeGrants>{
-                if(*sealed)*terminal=true;
+                *terminal=true;
                 return {};
             };
             const auto current=[&]{
-                return (!boundary||boundary())&&protection.query&&audition.query&&
+                return !*terminal&&(!boundary||boundary())&&!*terminal&&protection.query&&audition.query&&
                     NativePermit::independent(protection.identity,audition.identity)&&
                     (exact.parked.mode==Mode::finite||exact.parked.mode==Mode::protected_loop)&&
                     !exact.endpoint.qualification_only&&exact.endpoint.well_formed()&&
