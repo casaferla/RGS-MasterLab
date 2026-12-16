@@ -2244,9 +2244,10 @@ private slots:
             // Test-only observational diagnostics. No host receipt or Apply
             // authority; all measurements share the actual Fixed/P/G.
             const auto reportDiagnostic=[&](const audio::AudioBuffer& pcm,const char* engine,
-                bool compensated,double gainDb,std::optional<double> controlledTarget={},std::size_t replayIndex=0U){
+                bool compensated,double gainDb,std::optional<double> controlledTarget={},std::size_t replayIndex=0U,const char* stagingArm=nullptr){
                 const auto refuse=[&](const char* reason){
-                    if(controlledTarget)qInfo("V3_CONTROLLED_TRIAL case=%d engine=%s index=%zu unavailable=%s",
+                    if(stagingArm)qInfo("V3_STAGE_RESULT case=%d arm=%s unavailable=%s",nonlinear,stagingArm,reason);
+                    else if(controlledTarget)qInfo("V3_CONTROLLED_TRIAL case=%d engine=%s index=%zu unavailable=%s",
                         nonlinear,engine,replayIndex,reason);
                     else if(compensated)qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=%s",nonlinear,engine,reason);
                     else qInfo("V3_EXTERNAL_MASTER case=%d unavailable=%s",nonlinear,reason);
@@ -2260,10 +2261,10 @@ private slots:
                     const auto& level=observation.value()->levels.integrated_lufs;
                     const auto& ref=pair.value()->reference.full_native.levels.integrated_lufs;
                     if(!level.db||!ref.db||!std::isfinite(*level.db)||!std::isfinite(*ref.db)||
-                       std::abs(*level.db-controlledTarget.value_or(*ref.db))>0.05){refuse("level_mismatch");return;}
+                       (!stagingArm&&std::abs(*level.db-controlledTarget.value_or(*ref.db))>0.05)){refuse("level_mismatch");return;}
                     actualLufs=*level.db;referenceLufs=*ref.db;
                 }
-                const auto ticket=fixture+"-diagnostic-"+engine+(controlledTarget?
+                const auto ticket=fixture+"-diagnostic-"+engine+(stagingArm?std::string("-stage-")+stagingArm:controlledTarget?
                     "-controlled-"+std::to_string(replayIndex):compensated?"-level-matched":"-raw");
                 auto definition=m10::resolve_original_definitions_from_fixed(*fixed,*pair.value(),stamp,generation,ticket);
                 if(!definition){refuse("definitions");return;}
@@ -2302,7 +2303,12 @@ private slots:
                     }
                     tds*=scaleSum/16.0;
                     const bool stereoPass=!safety.stereo_required||(safety.stereo&&safety.stereo->passes_hard_gate());
-                    qInfo("V3_CONTROLLED_TRIAL case=%d engine=%s index=%zu status=measured gain_db=%.17g target_lufs=%.17g actual_lufs=%.17g Jtds=%.17g Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g peak=%d protected=%d stereo=%d eligible=%d",
+                    if(stagingArm)qInfo("V3_STAGE_RESULT case=%d arm=%s status=measured gain_db=%.17g target_lufs=%.17g actual_lufs=%.17g Jtds=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g peak=%d protected=%d stereo=%d eligible=%d",
+                        nonlinear,stagingArm,gainDb,*controlledTarget,actualLufs,tds,
+                        *target.domain_loss[0],*target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],
+                        peak,safety.peak.passes()?1:0,safety.protected_k.is_admissible()?1:0,stereoPass?1:0,
+                        safety.passes()&&v3::iso_level_within(actualLufs,*controlledTarget)?1:0);
+                    else qInfo("V3_CONTROLLED_TRIAL case=%d engine=%s index=%zu status=measured gain_db=%.17g target_lufs=%.17g actual_lufs=%.17g Jtds=%.17g Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g peak=%d protected=%d stereo=%d eligible=%d",
                         nonlinear,engine,replayIndex,gainDb,*controlledTarget,actualLufs,tds,*balanced,
                         *target.domain_loss[0],*target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],
                         peak,safety.peak.passes()?1:0,safety.protected_k.is_admissible()?1:0,stereoPass?1:0,
@@ -2615,6 +2621,59 @@ private slots:
                 QCOMPARE(v3::iso_headroom_gain_radius(1.5,1.0,0.0).value_or(-1),0.05);
                 QVERIFY(!v3::iso_headroom_gain_radius(1.5,std::nullopt,0.0));
                 QVERIFY(!v3::iso_headroom_gain_radius(1.5,0.0,0.0));
+                // Isolated causal feasibility witness on one profile per
+                // synthetic programme. No new search offers or free renders.
+                // All arms use the same fixed compressor perturbation and
+                // the original native anchor's output LUFS.
+                if(!privateMusic&&!selectiveProbes){
+                    QVERIFY(!v3::iso_staging_plan(1.0,false));
+                    QVERIFY(!v3::iso_staging_plan(-7.0,true));
+                    QVERIFY(!v3::iso_staging_plan(std::numeric_limits<double>::quiet_NaN(),true));
+                    QCOMPARE(v3::iso_staging_restore(-20.0,-17.0).value_or(-1),3.0);
+                    QVERIFY(!v3::iso_staging_restore(-40.0,-17.0));
+                    for(const auto* arm:{"unattenuated","attenuated","translated"}){
+                        const std::string label=arm;
+                        const auto plan=v3::iso_staging_plan(label=="unattenuated"?0.0:-3.0,label=="translated");
+                        QVERIFY(plan);
+                        const auto preGain=dsp::GainParameters::create(plan->input_db);
+                        const auto compressor=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+                            dsp::CompressorChannelLink::LINKED_MAX,-20.0+plan->threshold_delta_db,
+                            1.05,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
+                        auto bandSpec=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec();
+                        bandSpec.control.threshold_dbfs+=plan->threshold_delta_db;
+                        const auto band=dsp::DynamicEqBandParameters::create(bandSpec);QVERIFY(band);
+                        const auto deq=dsp::DynamicEqParameters::create({*band.value()});
+                        QVERIFY(preGain&&compressor&&deq);
+                        const std::vector<canonical::SlotEdit> stageEdits{
+                            {canonical::Slot::input_gain,base->bindings[0].instance_id,*preGain.value(),false},
+                            {canonical::Slot::compressor,base->bindings[4].instance_id,*compressor.value(),false},
+                            stereoEdits[2],
+                            {canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*deq.value(),false}};
+                        const auto staged=canonical::draft(*base,stageEdits);QVERIFY(staged);
+                        const auto sourceView=prepared->buffer().view();
+                        const auto preRequest=render::RenderRequest::create(sourceView,sourceView.absolute_range(),
+                            staged->chain,staged->bindings,*block.value());QVERIFY(preRequest);
+                        const auto intermediate=render::render_preview(*preRequest.value(),*base->registry);QVERIFY(intermediate);
+                        auto intermediateSpec=spec;
+                        intermediateSpec.retain_native_spectral_energy=false;
+                        const auto measured=a::measure_real_full_owned_pcm_native_once(intermediate.value()->buffer(),std::move(intermediateSpec));
+                        QVERIFY(measured&&measured.value()->levels.integrated_lufs.db&&measured.value()->exact_full_resource_m16);
+                        const auto preLufs=*measured.value()->levels.integrated_lufs.db;
+                        const auto prePeak=measured.value()->exact_full_resource_m16->global_linear_peak();
+                        const auto restore=v3::iso_staging_restore(preLufs,*result->iso_anchor_lufs);QVERIFY(restore);
+                        const auto postGain=dsp::GainParameters::create(*restore);QVERIFY(postGain);
+                        const canonical::OrdinaryAddition add{staged->chain.instances().size(),
+                            id("be000000-0000-4000-8000-00000000079f"),"rgsml.dsp.gain",*postGain.value()};
+                        const auto restored=canonical::stage_ordinary_additions(base->registry,staged->chain,staged->bindings,
+                            std::span<const canonical::OrdinaryAddition>{&add,1});QVERIFY(restored);
+                        const auto finalRequest=render::RenderRequest::create(sourceView,sourceView.absolute_range(),
+                            restored->chain,restored->bindings,*block.value());QVERIFY(finalRequest);
+                        const auto final=render::render_preview(*finalRequest.value(),*restored->registry);QVERIFY(final);
+                        qInfo("V3_STAGE_PLAN case=%d arm=%s input_db=%.17g threshold_delta_db=%.17g intermediate_lufs=%.17g intermediate_peak=%.17g restore_db=%.17g renders=2",
+                            nonlinear,arm,plan->input_db,plan->threshold_delta_db,preLufs,prePeak,*restore);
+                        reportDiagnostic(final.value()->buffer(),"staging",true,*restore,*result->iso_anchor_lufs,0U,arm);
+                    }
+                }
                 QVERIFY(result->iso_gain_radius&&result->trial_safety[0].full_peak);
                 QCOMPARE(*result->iso_gain_radius,v3::iso_headroom_gain_radius(
                     radii[0],result->trial_safety[0].full_peak,0.0).value_or(-1));
