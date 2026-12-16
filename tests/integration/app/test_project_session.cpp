@@ -14267,6 +14267,32 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     p.common_gain==b.receipt.geometry.common_gain&&b.receipt==evidence->receipt()&&
                     !fanout.can_install_full_product_guards();
             };
+            if(priorCandidates==0U){
+                const auto permitParked=[&](const WindowsProbe::Receipt& r){
+                    return r.worker.last_installation==previousSerial&&r.binding.receipt==evidence->receipt();
+                };
+                unsigned refused=0;
+                const auto refuseEndpoint=[&](const Input::Binding&,const WindowsStopped::EndpointPlan& p){
+                    ++refused;return !p.qualification_only;
+                };
+                if(windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,permitParked,denyProtection)||
+                   windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,permitParked,denyProtection,
+                       nullptr,refuseEndpoint)||refused!=1U||protections||
+                   controlled->candidates.load()!=priorCandidates||windowsStopped.active()||
+                   !input->structurally_live()||!fanout.can_install_full_product_guards())
+                    return fail("Windows stopped endpoint authority missing or denied");
+                const auto driftEndpoint=[&](const Input::Binding&,const WindowsStopped::EndpointPlan& p){
+                    controlled->endpoint_current=false;return p.qualification_only;
+                };
+                const auto drifted=windowsStopped.begin(tap,input,WindowsProbe::Mode::protected_loop,true,
+                    permitParked,denyProtection,nullptr,driftEndpoint);
+                controlled->endpoint_current=true;
+                if(drifted||protections||windowsStopped.active()||
+                   controlled->candidates.load()!=priorCandidates||!input->structurally_live()||
+                   !fanout.can_install_full_product_guards())
+                    return fail("Windows stopped endpoint drift before installation");
+                qInfo("AH_WINDOWS_STOPPED_ENDPOINT_POLICY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+            }
             for(const auto mode:{WindowsProbe::Mode::finite,WindowsProbe::Mode::protected_loop}){
                 const auto admitted=[&](const WindowsProbe::Receipt& receipt){
                     return receipt.mode==mode&&receipt.worker.last_installation==previousSerial&&
