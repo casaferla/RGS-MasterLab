@@ -919,7 +919,16 @@ public:
                 return;
             refresh_retired_intervention_device();
             if(!check_intervention_device())return;
-            static_cast<void>(engine_.tick());
+            const auto ticked=engine_.tick();
+            if(nativeActivePermit_){
+                if(!ticked){
+                    (void)revoke_native_active_review(nativeActivePermit_,interventionOwner_);
+                    return;
+                }
+                // Detect expiry during the tick too. This is a software
+                // check, not an analog-output or zero-latency guarantee.
+                if(!native_active_current(nativeActivePermit_,interventionOwner_))return;
+            }
             auto snap = engine_.snapshot();
             const bool isPlaying = snap && (snap.value()->state == core::PlaybackState::PLAYING);
             if (wasPlaying_ && snap && snap.value()->state == core::PlaybackState::STOPPED) {
