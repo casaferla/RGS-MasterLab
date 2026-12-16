@@ -1798,6 +1798,12 @@ ApplicationWindow {
     }
 
     onClosing: function(close) {
+        // An attached unavailable review also retains exact ownership.
+        // Never quit or manufacture a close gesture on its behalf.
+        if (root.privateAutoHealReviewAttached) {
+            close.accepted = false
+            return
+        }
         // An async WAV candidate must never outlive a normal Product exit.
         // Cancel is nonblocking; keep the UI alive until the worker is
         // terminal and its transactional writer has finished rollback.
