@@ -48,7 +48,11 @@ public:
            !binding->observation_active()||binding->state_text()!=QStringLiteral("Stopped")||
            binding->cursor_frame()!=binding->crop_begin()||binding->a_consumed()||binding->b_consumed())return false;
         retain(std::move(review),std::move(binding));
-        return root_&&Host::present(*root_,*binding_,true);
+        if(root_&&Host::present(*root_,*binding_,true))return true;
+        // Transfer failed after retention. Retire the exact owner, not a
+        // detached view; a failed retirement keeps the exclusion in place.
+        (void)retire_retained();
+        return false;
     }
     // No implicit consent or repair promotion. A detached binding alone
     // is not proof of retirement: the actual worker owner must be inactive.
@@ -62,10 +66,7 @@ public:
     [[nodiscard]] bool close(bool explicitChoice){
         if(!owner()||busy_||!explicitChoice||!review_||!binding_)return false;
         Busy hold{*this};
-        if(binding_->attached()){
-            if(!binding_->closeReview(binding_->binding_id(),true))return false;
-        }else if(review_->active()&&!review_->retire())return false;
-        return clear_retired();
+        return retire_retained();
     }
     // External endpoint observation and independent grants are mandatory.
     // The port does not issue them, infer consent, or expose this to QML.
@@ -89,9 +90,7 @@ public:
         if(binding_->attach_observed(*review_,true)&&root_&&Host::present(*root_,*binding_,true))return true;
         // Never start an unpresentable installation. Failed retirement
         // remains retained for explicit retry, with ordinary UI excluded.
-        if(binding_->attached())(void)binding_->closeReview(binding_->binding_id(),true);
-        else if(review_->active())(void)review_->retire();
-        if(!review_->active()&&!binding_->attached())(void)clear_retired();
+        (void)retire_retained();
         return false;
     }
 signals:
@@ -104,6 +103,13 @@ private:
     std::shared_ptr<const int> retentionIdentity_;
     bool busy_{};
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==thread();}
+    bool retire_retained(){
+        if(!review_||!binding_)return false;
+        if(binding_->attached()){
+            if(!binding_->closeReview(binding_->binding_id(),true))return false;
+        }else if(review_->active()&&!review_->retire())return false;
+        return clear_retired();
+    }
     bool clear_retired(){
         if(!review_||review_->active()||!binding_||binding_->attached())return false;
         if(root_){
