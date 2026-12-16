@@ -200,15 +200,18 @@ public:
         if(!owner()||checking_||!presentationEpoch_||(!nativePermit_&&!qualificationPermit_))return {};
         const auto exact=poll();
         if(!exact||!presentationEpoch_||!input_)return {};
-        return rp_private_review_presentation(input_->binding(),token_,*exact,
+        const auto shown=rp_private_review_presentation(input_->binding(),token_,*exact,
             mode_==Mode::protected_loop,bool(qualificationPermit_),presentationEpoch_);
+        if(!shown)(void)reject("AH_WINDOWS_PRESENTATION_READBACK_REFUSED");
+        return shown;
     }
     [[nodiscard]] core::Status command_presented(const RpPrivateReviewPresentation& shown,
         const RpPrivateReviewPresentationCommand& intent,bool explicitChoice){
         if(!owner()||checking_||!explicitChoice||!presentationEpoch_||
            !rp_private_review_same_epoch(shown.epoch,presentationEpoch_))
             return fail("AH_WINDOWS_PRESENTATION_COMMAND_STALE");
-        // STOP never waits on the presentation's policy callbacks.
+        // STOP skips presentation polling. The native path stops before
+        // policy callbacks; the isolated laboratory keeps its old policy.
         if(intent.action==RpPrivateReviewPresentationCommand::Action::stop){
             Command stop;stop.action=platform::windows::InterventionTransportAction::STOP;
             return nativePermit_?command_native_active_review(stop,true):command_active_qualification(stop,true);
