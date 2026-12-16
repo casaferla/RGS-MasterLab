@@ -499,6 +499,64 @@ private:
     }
 };
 
+// Separate active laboratory sink: bounded queue of frame counts, not a
+// QAudioSink or device. Consumption advances only by an exact owner step.
+class ActiveQualificationOutput final : public IPlaybackOutput {
+public:
+    ActiveQualificationOutput(std::shared_ptr<internal::StoppedPairQualification> state,std::size_t frameBytes)
+        :state_(std::move(state)),frameBytes_(frameBytes){
+        state_->queued_frames=0;state_->consumed_frames=0;
+    }
+    [[nodiscard]] std::size_t writable_bytes()const noexcept override{return capacity_-queued_;}
+    [[nodiscard]] std::size_t queued_bytes()const noexcept override{return queued_;}
+    [[nodiscard]] core::Result<std::size_t> enqueue(std::span<const std::byte> bytes)override{
+        ++state_->enqueues;
+        if(bytes.size()>writable_bytes()||bytes.size()%frameBytes_)
+            return failure<std::size_t>(core::ErrorCode::InvalidArgument,"AH_ACTIVE_QUALIFICATION_BAD_QUEUE");
+        queued_+=bytes.size();state_->queued_frames=queued_/frameBytes_;
+        if(outputState_==OutputState::IDLE&&queued_)outputState_=OutputState::ACTIVE;
+        return core::Result<std::size_t>::success(bytes.size());
+    }
+    void clear_queue()noexcept override{queued_=0;state_->queued_frames=0;}
+    [[nodiscard]] core::Status start()override{
+        ++state_->starts;outputState_=queued_?OutputState::ACTIVE:OutputState::IDLE;
+        return core::Status::success();
+    }
+    [[nodiscard]] core::Status suspend()override{
+        ++state_->pauses;outputState_=OutputState::SUSPENDED;return core::Status::success();
+    }
+    [[nodiscard]] core::Status resume()override{
+        ++state_->resumes;outputState_=queued_?OutputState::ACTIVE:OutputState::IDLE;
+        return core::Status::success();
+    }
+    [[nodiscard]] core::Status stop()override{
+        ++state_->stops;
+        if(state_->refuse_stop.load(std::memory_order_acquire))
+            return status_failure(core::ErrorCode::IoFailure,"AH_QUALIFICATION_RETIRE_REFUSED");
+        outputState_=OutputState::STOPPED;clear_queue();processed_=0;
+        return core::Status::success();
+    }
+    [[nodiscard]] std::int64_t processed_frames()const noexcept override{return processed_;}
+    [[nodiscard]] OutputState state()const noexcept override{return outputState_;}
+    [[nodiscard]] std::optional<core::Error> error()const override{return std::nullopt;}
+    [[nodiscard]] bool consume(std::uint64_t frames)noexcept{
+        if(outputState_!=OutputState::ACTIVE||!frames||frames>queued_/frameBytes_||
+           frames>static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()-processed_))return false;
+        queued_-=static_cast<std::size_t>(frames)*frameBytes_;
+        processed_+=static_cast<std::int64_t>(frames);
+        state_->queued_frames=queued_/frameBytes_;state_->consumed_frames+=frames;
+        if(!queued_)outputState_=OutputState::IDLE;
+        return true;
+    }
+private:
+    const std::shared_ptr<internal::StoppedPairQualification> state_;
+    const std::size_t frameBytes_;
+    static constexpr std::size_t capacity_=64U*1024U;
+    std::size_t queued_{0};
+    std::int64_t processed_{0};
+    OutputState outputState_{OutputState::STOPPED};
+};
+
 struct OutputCandidate final {
     std::unique_ptr<IPlaybackOutput> output;
     DeviceSampleFormat sampleFormat;
@@ -508,9 +566,9 @@ struct OutputCandidate final {
 
 [[nodiscard]] core::Result<OutputCandidate> make_stopped_qualification_candidate(
     const audio::AudioFormat& format,double gain,
-    const std::shared_ptr<internal::StoppedPairQualification>& state)
+    const std::shared_ptr<internal::StoppedPairQualification>& state,bool active=false)
 {
-    if(!state||!state->endpoint_current.load(std::memory_order_acquire)||
+    if(!state||(active&&!state->active_capable)||!state->endpoint_current.load(std::memory_order_acquire)||
        (state->encoding!=InterventionDeviceEncoding::pcm_s16&&
         state->encoding!=InterventionDeviceEncoding::ieee_f32))
         return failure<OutputCandidate>(core::ErrorCode::InvalidState,"AH_QUALIFICATION_ENDPOINT_UNAVAILABLE");
@@ -519,7 +577,10 @@ struct OutputCandidate final {
     const auto encoding=state->encoding==InterventionDeviceEncoding::ieee_f32?
         DeviceSampleFormat::IEEE_F32:DeviceSampleFormat::PCM_S16;
     try{
-        auto output=std::make_unique<StoppedQualificationOutput>(state);
+        std::unique_ptr<IPlaybackOutput> output;
+        if(active)output=std::make_unique<ActiveQualificationOutput>(state,
+            static_cast<std::size_t>(channels)*(state->encoding==InterventionDeviceEncoding::ieee_f32?4U:2U));
+        else output=std::make_unique<StoppedQualificationOutput>(state);
         ++state->candidates;
         return core::Result<OutputCandidate>::success(OutputCandidate{
             std::move(output),encoding,std::nullopt,InterventionDeviceBinding{
