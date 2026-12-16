@@ -14652,6 +14652,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    (previousGuiId!=0&&qml->closeCaptured())||!gui.attached()||
                    !qml->capture(QStringLiteral("play"))))
                     return fail("Windows actual QML worker owner and stale close");
+                if(qml&&!qml->refusesClear(gui))return fail("Windows actual QML host attached exclusion");
                 const auto initialRevision=gui.revision(),bindingId=gui.binding_id();
                 const auto initialKey=gui.revision_key(),bindingKey=gui.binding_key();
                 if(initialKey!=QString::number(initialRevision)||bindingKey!=QString::number(bindingId)||
@@ -14901,6 +14902,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    windowsStopped.command_presented(*lastView,Presented{Intent::stop},true)||
                    !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
                     return fail("Windows active ProjectSession exact retirement and presentation expiry");
+                if(qml&&!qml->release(gui))return fail("Windows actual QML host exact release");
                 if(observe){
                     const auto closedChanges=guiChanges.count();
                     const auto closedCommands=commands;

@@ -148,6 +148,18 @@ Window {
         }
         return true;
     }
+    bool refusesClear(app::internal::RpPrivateReviewGuiBinding& owner){
+        using Host=app::internal::RpPrivateReviewMainHost;
+        if(!root_||!owner.attached()||Host::current(*root_)!=&owner)return false;
+        return !Host::release(*root_,owner,true)&&
+            !call("setPrivateAutoHealReview",QVariant::fromValue(static_cast<QObject*>(nullptr)))&&
+            Host::current(*root_)==&owner&&root_->property("privateAutoHealReviewAttached").toBool();
+    }
+    bool release(app::internal::RpPrivateReviewGuiBinding& owner){
+        using Host=app::internal::RpPrivateReviewMainHost;
+        return root_&&!Host::release(*root_,owner,false)&&Host::release(*root_,owner,true)&&
+            !Host::release(*root_,owner,true)&&Host::current(*root_)==nullptr&&!panel_->isVisible();
+    }
     bool inject(app::internal::RpPrivateReviewGuiBinding& owner){
         if(!root_||!app::internal::RpPrivateReviewMainHost::present(*root_,owner,true))return false;
         return panel_->isVisible()==owner.attached();
