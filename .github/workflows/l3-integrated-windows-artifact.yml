@@ -811,9 +811,19 @@ jobs:
           if ($exe.Count -ne 1) { throw 'RP_PROJECT_TEST_EXECUTABLE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-project-owner.txt'
           $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpDcO2P1FullTapPrivateQualification','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation','rpDehumSerialProjectPreflight')
-          # Preserve the full native witness matrix; QtTest defaults to a bounded message count.
-          & $exe[0].FullName @cases -maxwarnings 0 -o "$report,txt"
-          $code=$LASTEXITCODE
+          # Preserve the full native witness matrix and require the real QML
+          # composition only in this gate, not the ordinary packaged benchmarks.
+          $env:RGSML_AH_QML_WORKER_TEST='1'
+          $env:QT_QPA_PLATFORM='offscreen'
+          $env:QT_QUICK_BACKEND='software'
+          try {
+            & $exe[0].FullName @cases -maxwarnings 0 -o "$report,txt"
+            $code=$LASTEXITCODE
+          } finally {
+            Remove-Item Env:RGSML_AH_QML_WORKER_TEST -ErrorAction SilentlyContinue
+            Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
+            Remove-Item Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue
+          }
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 180 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "RP_PROJECT_OWNER_FAILED=$code" }
           foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
@@ -830,6 +840,10 @@ jobs:
                 if ($presentationRows.Count -ne 15) { throw "AH_WINDOWS_PRESENTATION_COUNT=$rate/$channels/$loop/$($presentationRows.Count)" }
                 $privateGuiRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_PRIVATE_GUI_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
                 if ($privateGuiRows.Count -ne 15) { throw "AH_WINDOWS_PRIVATE_GUI_COUNT=$rate/$channels/$loop/$($privateGuiRows.Count)" }
+                $qmlWorkerRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_WORKER_PASS rate=$rate channels=$channels loop=$loop\s*$")
+                if ($qmlWorkerRows.Count -ne 1) { throw "AH_WINDOWS_QML_WORKER_COUNT=$rate/$channels/$loop/$($qmlWorkerRows.Count)" }
+                $qmlRecoveryRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_WORKER_RECOVERY_PASS rate=$rate channels=$channels endpointLoss=$loop\s*$")
+                if ($qmlRecoveryRows.Count -ne 1) { throw "AH_WINDOWS_QML_WORKER_RECOVERY_COUNT=$rate/$channels/$loop/$($qmlRecoveryRows.Count)" }
                 $qmlKeyRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_KEY_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
                 if ($qmlKeyRows.Count -ne 15) { throw "AH_WINDOWS_QML_KEY_COUNT=$rate/$channels/$loop/$($qmlKeyRows.Count)" }
                 foreach ($nativeKind in @('ENDPOINT','AUTHORITY_PASS','IDENTITY_PASS')) {
