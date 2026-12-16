@@ -135,6 +135,7 @@ private slots:
     void interventionStoppedOnlyRetirementRecovery();
     void interventionStoppedEndpointPlanIdentity();
     void interventionActualStoppedEndpointObservation();
+    void interventionActiveQualificationCapability();
     void interventionWorkerRejectsUnownedCommandsWithoutDevice();
     void clearBeforeOwnerDestructionLeavesNoBorrowedInput();
     void repeatedWavAndPcmReplacementUsesOneEngine();
@@ -376,6 +377,67 @@ void PcmPlaybackTest::interventionActualStoppedEndpointObservation()
     }
     QCOMPARE(available+unavailable,12U);
     qInfo("AH_ACTUAL_NATIVE_ENDPOINT_OBSERVATION_COUNTS available=%u unavailable=%u",available,unavailable);
+}
+
+void PcmPlaybackTest::interventionActiveQualificationCapability()
+{
+    using namespace platform::windows;
+    using Access=internal::StoppedPairQualificationAccess;
+    using Arm=core::AlternatingLoopClock::Arm;
+    using Action=InterventionTransportAction;
+    auto state=std::make_shared<internal::StoppedPairQualification>(InterventionDeviceEncoding::ieee_f32,true);
+    auto foreign=std::make_shared<internal::StoppedPairQualification>(InterventionDeviceEncoding::ieee_f32,true);
+    auto passive=std::make_shared<internal::StoppedPairQualification>(InterventionDeviceEncoding::ieee_f32);
+    auto service=Access::make(state),other=Access::make(foreign),stopped=Access::make(passive);
+    auto a=stopped_native_buffer(48000,audio::ChannelLayout::STEREO_LR);
+    QVERIFY(service&&other&&stopped);
+    const auto planFor=[&](WindowsAudioPlaybackService& target){
+        const auto dry=target.preflight_intervention_pair(a->view(),a->view(),a,a,
+            {},Arm::without_intervention,false,.5,false);
+        return target.probe_stopped_intervention_endpoint(*dry.value(),a->view().format(),.5);
+    };
+    const auto plan=planFor(*service),passivePlan=planFor(*stopped);
+    QVERIFY(plan&&passivePlan);
+    const auto install=[&](WindowsAudioPlaybackService& target,const auto& permit,const auto& p){
+        return Access::install_active(target,permit,a->view(),a->view(),a,a,
+            {},Arm::without_intervention,false,.5,p);
+    };
+    QVERIFY(!install(*service,foreign,*plan.value()));
+    QVERIFY(!install(*other,state,*plan.value()));
+    QVERIFY(!install(*stopped,passive,*passivePlan.value()));
+    auto fake=*plan.value();fake.qualification_only=false;
+    QVERIFY(!install(*service,state,fake));
+    state->command_authority=false;
+    QVERIFY(!install(*service,state,*plan.value()));
+    state->command_authority=true;
+    QCOMPARE(state->candidates.load(),0U);
+    const auto raw=service->prepare_intervention_pair(a->view(),a->view(),a,a,
+        {},Arm::without_intervention,false,.5,false,plan.value()->parked,*plan.value());
+    QVERIFY(raw);
+    InterventionTransportRequest play;play.action=Action::PLAY;
+    InterventionTransportRequest retire;retire.action=Action::RETIRE;
+    QVERIFY(!Access::command(*service,state,*raw.value(),play));
+    QVERIFY(!Access::advance(*service,state,*raw.value(),1U));
+    QVERIFY(!install(*service,state,*plan.value()));
+    QVERIFY(service->control_intervention_if_owned(*raw.value(),retire));
+    const auto fresh=planFor(*service);
+    QVERIFY(fresh);
+    const auto active=install(*service,state,*fresh.value());
+    QVERIFY(active&&*active.value()==*raw.value()+1U);
+    const auto token=*active.value();
+    QVERIFY(!service->verify_stopped_intervention_owner(token));
+    QVERIFY(!service->control_intervention_if_owned(token,play));
+    QVERIFY(!service->play()&&!service->snapshot()&&!service->clear());
+    QVERIFY(!Access::command(*service,foreign,token,play));
+    QVERIFY(!Access::command(*service,state,*raw.value(),play));
+    QVERIFY(!Access::command(*service,state,token,retire));
+    QVERIFY(!Access::advance(*service,state,token,1U));
+    QVERIFY(Access::command(*service,state,token,play));
+    QCOMPARE(state->starts.load(),1U);
+    QVERIFY(service->control_intervention_if_owned(token,retire));
+    QVERIFY(!Access::command(*service,state,token,play));
+    QCOMPARE(state->queued_frames.load(),0U);
+    QVERIFY(service->snapshot()&&service->snapshot().value()->state==core::PlaybackState::NO_SOURCE);
 }
 
 void PcmPlaybackTest::interventionWorkerRejectsUnownedCommandsWithoutDevice()
