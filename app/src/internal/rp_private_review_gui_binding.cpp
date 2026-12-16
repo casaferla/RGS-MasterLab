@@ -86,14 +86,18 @@ bool RpPrivateReviewGuiBinding::attach_observed(RpPrivateWindowsStoppedReview& r
 bool RpPrivateReviewGuiBinding::attach_impl(RpPrivateWindowsStoppedReview& review,bool explicitChoice,bool observe){
     if(!owner()||state_->busy||!explicitChoice||attached()||(observe&&!observation_dispatcher()))return false;
     Busy guard{state_->busy};
+    const bool hadLease=bool(state_->lease);
     clear_locked();
+    // An expired prior owner may still have been displayed. A refused
+    // replacement must also notify that its stale projection was cleared.
+    const auto refused=[&]{if(hadLease)emit changed();return false;};
     const auto lifetime=review.gui_owner_lifetime();
-    if(lifetime.expired())return false;
+    if(lifetime.expired())return refused();
     const auto id=state_->next(),rev=state_->next();
-    if(!id||!rev)return false;
+    if(!id||!rev)return refused();
     const std::shared_ptr<const void> lease=std::make_shared<const int>(0);
     const auto shown=review.claim_gui_binding(lease,true);
-    if(!shown||lifetime.expired())return false;
+    if(!shown||lifetime.expired())return refused();
     state_->review=&review;state_->ownerLifetime=lifetime;state_->lease=lease;
     state_->shown=shown;state_->bindingId=id;state_->revision=rev;
     if(observe){
