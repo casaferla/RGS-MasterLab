@@ -128,6 +128,7 @@ Item {
             id: approvedContent
             objectName: "analysisApprovedContent"
             panelIndex: root.panelIndex
+            selectedRole: root.selectedRole
             lifecycle: root.refreshingScope ? "PENDING"
                 : root.panelIndex === 2 && root.comparisonStale ? "STALE" : root.lifecycle
             observedReadouts: root.observedReadouts

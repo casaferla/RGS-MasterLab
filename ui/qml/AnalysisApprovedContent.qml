@@ -13,6 +13,35 @@ Item {
     // spectrum expands into spare vertical space.
     property int panelIndex: 0
     property string lifecycle: "MISSING"
+    property string selectedRole: "PREPARED"
+    property int spectrumMode: 0 // absolute / overlay / peak-relative / band delta / correlation
+    property int spectrumSpan: 96
+    property int spectrumTop: -20
+    property int bandDeltaSpan: 6
+    property bool supplementalMetrics: false
+    readonly property var psdByRole: observedReadouts && observedReadouts.m20PsdByRole
+        ? observedReadouts.m20PsdByRole : ({})
+    readonly property var bandDeltaByRole: observedReadouts && observedReadouts.m20BandDeltaByRole
+        ? observedReadouts.m20BandDeltaByRole : ({})
+    readonly property var correlationByRole: observedReadouts && observedReadouts.m20CorrelationByRole
+        ? observedReadouts.m20CorrelationByRole : ({})
+    readonly property var bandDeltaPoints: bandDeltaByRole[selectedRole] || []
+    readonly property var correlationDistribution: correlationByRole[selectedRole] || ({})
+    readonly property var supplementalRows: observedReadouts && observedReadouts.m21SupplementaryRows
+        ? observedReadouts.m21SupplementaryRows : []
+    function roleSpectrum(role) {
+        return psdByRole[role] || (role === selectedRole ? spectrumPoints : [])
+    }
+    function hasPositivePsd(points) {
+        for(let i=0;i<points.length;++i)
+            if(points[i].hz>=20 && points[i].hz<=20000 && points[i].linearPower>0) return true
+        return false
+    }
+    readonly property bool spectrumViewHasData: spectrumMode===3 ? bandDeltaPoints.length>0
+        : spectrumMode===4 ? Number(correlationDistribution.valid)>0
+        : spectrumMode===1 ? hasPositivePsd(roleSpectrum("PREPARED"))
+          ||hasPositivePsd(roleSpectrum("PROCESSED"))||hasPositivePsd(roleSpectrum("REFERENCE"))
+        : hasSpectrum
     // These are observed, authentic M19–M21 Product measurements under
     // the PO's development GO. Official Phase-6 Gate G remains separate.
     property var observedReadouts: ({})
