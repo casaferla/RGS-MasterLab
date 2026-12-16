@@ -48,6 +48,12 @@ bool RpPrivateReviewGuiBinding::available()const noexcept{
 }
 qulonglong RpPrivateReviewGuiBinding::binding_id()const noexcept{return attached()?state_->bindingId:0;}
 qulonglong RpPrivateReviewGuiBinding::revision()const noexcept{return available()?state_->revision:0;}
+QString RpPrivateReviewGuiBinding::binding_key()const{
+    const auto id=binding_id();return id?QString::number(id):QString{};
+}
+QString RpPrivateReviewGuiBinding::revision_key()const{
+    const auto id=revision();return id?QString::number(id):QString{};
+}
 void RpPrivateReviewGuiBinding::clear_locked()noexcept{
     state_->shown.reset();state_->lease.reset();state_->ownerLifetime.reset();
     state_->review=nullptr;state_->bindingId=0;state_->revision=0;

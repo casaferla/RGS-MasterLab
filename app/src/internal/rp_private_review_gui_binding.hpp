@@ -13,6 +13,8 @@ class RpPrivateReviewGuiBinding final : public QObject {
     Q_PROPERTY(bool available READ available NOTIFY changed)
     Q_PROPERTY(qulonglong bindingId READ binding_id NOTIFY changed)
     Q_PROPERTY(qulonglong revision READ revision NOTIFY changed)
+    Q_PROPERTY(QString bindingKey READ binding_key NOTIFY changed)
+    Q_PROPERTY(QString revisionKey READ revision_key NOTIFY changed)
     Q_PROPERTY(QString familyText READ family_text NOTIFY changed)
     Q_PROPERTY(QString stateText READ state_text NOTIFY changed)
     Q_PROPERTY(qlonglong sampleRate READ sample_rate NOTIFY changed)
@@ -45,6 +47,13 @@ public:
     Q_INVOKABLE bool refresh();
     Q_INVOKABLE bool submit(int intent,qulonglong revision,qlonglong sourceFrame,bool automatic,bool explicitChoice);
     Q_INVOKABLE bool closeReview(qulonglong bindingId,bool explicitChoice);
+    // Lossless string keys at the JavaScript boundary; never round a
+    // 64-bit epoch through a QML real/Number.
+    Q_INVOKABLE bool submitKey(const QString& intent,const QString& revisionKey,
+        const QString& sourceFrame,bool automatic,bool explicitChoice);
+    Q_INVOKABLE bool closeKey(const QString& bindingKey,bool explicitChoice);
+    [[nodiscard]] QString binding_key()const;
+    [[nodiscard]] QString revision_key()const;
     [[nodiscard]] bool attached()const noexcept;
     [[nodiscard]] bool available()const noexcept;
     [[nodiscard]] qulonglong binding_id()const noexcept;
