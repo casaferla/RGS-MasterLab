@@ -14222,6 +14222,16 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                        probe(input,local,WorkerArm::without_intervention,true,invalid,true))
                         return fail("Windows dry invalid common gain");
                 }
+                auto stale=*rawFinite.value();
+                ++stale.last_installation;
+                const auto refusedInstall=isolatedWorker.prepare_intervention_pair(with,without,input,input,
+                    std::nullopt,WorkerArm::without_intervention,false,.5,false,stale);
+                if(refusedInstall||refusedInstall.error()->message()!="AH_PAIR_PARKED_READBACK_CHANGED")
+                    return fail("Windows stopped stale receipt reached device negotiation");
+                const auto unprotected=isolatedWorker.prepare_intervention_pair(with,without,input,input,
+                    local,WorkerArm::without_intervention,true,1.,false,*rawFinite.value());
+                if(unprotected||unprotected.error()->message()!="AH_PAIR_STOPPED_ONLY_REQUIRES_PROTECTED_LOOP")
+                    return fail("Windows stopped unprotected loop reached device negotiation");
                 const auto rawAfter=isolatedWorker.snapshot();
                 if(!rawAfter||*rawAfter.value()!=rawFinite.value()->transport)
                     return fail("Windows dry raw worker changed");
