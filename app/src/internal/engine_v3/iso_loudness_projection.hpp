@@ -64,6 +64,19 @@ struct IsoStagingPlan final {
     return measured&&std::isfinite(*measured)&&std::isfinite(target)&&
         std::abs(*measured-target)<=iso_loudness_tolerance_lu;
 }
+// Small frozen, shared candidate set for the placement comparison.
+// Not V2/V3, not a trained policy. Three candidates, two renders each,
+// plus at most one independent terminal replay. The measured original
+// anchor is common to the arms and charged separately by the caller.
+struct IsoStagingProbe final { double ratio,peq_db; };
+inline constexpr std::array<IsoStagingProbe,3> iso_staging_probes{{
+    {1.05,0.0},{1.0,1.5},{1.05,1.5}
+}};
+[[nodiscard]] inline bool iso_staging_improves(
+    std::optional<double> eligible_cost,double best) {
+    return eligible_cost&&std::isfinite(*eligible_cost)&&*eligible_cost>=0.0&&
+        std::isfinite(best)&&best>=0.0&&*eligible_cost+1e-12<best;
+}
 // Eliminate the gain degree of freedom using authenticated scalar
 // secants. No clamping: infeasible points are refused. This predicts
 // pre-compressor gain effects, not post-render normalization.
