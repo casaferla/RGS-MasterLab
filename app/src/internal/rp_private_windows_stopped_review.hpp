@@ -33,13 +33,16 @@ public:
         Probe::NativeEndpointReceipt observation;
         std::weak_ptr<const void> lifetime;
         std::weak_ptr<const void> issuer;
+        ExternalIdentities::Latch validity{};
     };
     struct NativeGrants final {
         NativeGrant physical_protection;
         NativeGrant audition_permission;
+        ExternalIdentities::Latch composition_validity{};
         [[nodiscard]] ExternalIdentities identities()const noexcept{
             return {physical_protection.lifetime,audition_permission.lifetime,
-                physical_protection.issuer,audition_permission.issuer};
+                physical_protection.issuer,audition_permission.issuer,
+                physical_protection.validity,audition_permission.validity,composition_validity};
         }
         [[nodiscard]] bool scoped_for(const Probe::NativeEndpointReceipt& exact)const{
             return physical_protection.purpose==NativeGrantPurpose::physical_protection&&
@@ -92,7 +95,7 @@ public:
                 return eligible()&&(!boundary||boundary())&&eligible();
             };
             const auto matches=[&](const NativeGrant& g,const NativeIssuer& issuer,NativeGrantPurpose purpose){
-                return g.purpose==purpose&&NativePermit::independent(g.lifetime,issuer.identity)&&
+                return g.purpose==purpose&&(!g.validity||g.validity->live())&&NativePermit::independent(g.lifetime,issuer.identity)&&
                     !g.issuer.expired()&&!g.issuer.owner_before(issuer.identity)&&!issuer.identity.owner_before(g.issuer)&&
                     Probe::exact_native_observation(g.observation,exact);
             };
