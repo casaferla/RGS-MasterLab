@@ -100,4 +100,24 @@ inline bool retained_identity(const Observation& exact,
     return !identities.independent()&&!identities.matches(identities)&&!grants->scoped_for(exact)&&
         !composition(exact);
 }
+
+inline bool composer_lifetime(const Observation& exact,const Observation& other,
+    const std::weak_ptr<const void>& protection,const std::weak_ptr<const void>& audition){
+    Session p(Purpose::physical_protection,protection,[](const auto&){return true;});
+    Session a(Purpose::audition_permission,audition,[](const auto&){return true;});
+    if(!p.approve(exact,true)||!a.approve(exact,true))return false;
+    auto compose=Review::compose_native_admission(p.source(),a.source());
+    auto copy=compose;
+    const auto grants=compose(exact);
+    if(!grants||!grants->identities().independent())return false;
+    compose={};
+    if(!grants->identities().independent()||!copy(exact))return false;
+    copy={};
+    if(grants->identities().independent()||grants->identities().composition_validity->live())return false;
+    const auto fresh=Review::compose_native_admission(p.source(),a.source());
+    const auto next=fresh(exact);
+    if(!next||!next->identities().independent()||fresh(other))return false;
+    return !next->identities().independent()&&!fresh(exact)&&
+        next->identities().protection_validity->live()&&next->identities().audition_validity->live();
+}
 }
