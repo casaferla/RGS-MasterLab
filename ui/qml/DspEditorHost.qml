@@ -401,25 +401,30 @@ Rectangle {
                 visible: root.isM19AnalysisEditor || root.isM20AnalysisEditor
                 spacing: 5
                 Repeater {
-                    model: ["PREPARED", "PROCESSED", "REFERENCE"]
+                    model: [
+                        { role: "PREPARED", label: "SOURCE",
+                          description: "Show the original SOURCE before manual DSP processing." },
+                        { role: "PROCESSED", label: "PROCESSED",
+                          description: "Show the current rendered DSP output analysis." },
+                        { role: "REFERENCE", label: "REFERENCE",
+                          description: "Show the independent REFERENCE WAV analysis." }
+                    ]
                     delegate: StudioButton {
-                        objectName: "analysisSourceOption_" + index
-                        text: modelData
+                        objectName: "analysisSourceOption_" + modelData.role
+                        text: modelData.label
                         minimumControlWidth: 103
                         selected: !!root.activeAnalysisFrame
-                            && root.activeAnalysisFrame.sourceRole === modelData
+                            && root.activeAnalysisFrame.sourceRole === modelData.role
                         accentColor: "#6CBCCF"
                         enabled: !!root.analysisStatusViewModel
                         onClicked: {
                             if(root.analysisStatusViewModel)
                                 root.analysisStatusViewModel.selectPanelSource(
-                                    root.isM19AnalysisEditor ? 0 : 1,modelData)
+                                    root.isM19AnalysisEditor ? 0 : 1,modelData.role)
                         }
-                        ToolTip.text: modelData === "REFERENCE"
-                            ? "Show the independent REFERENCE WAV analysis."
-                            : modelData === "PREPARED"
-                            ? "Show the PREPARED source before manual DSP processing."
-                            : "Show the current rendered DSP output analysis."
+                        Accessible.name: modelData.label + " analysis source"
+                        Accessible.description: modelData.description
+                        ToolTip.text: modelData.description
                         ToolTip.visible: headerAnalysisDwell.ready
                         ToolTip.delay: 0
                         StudioTooltipDwell {
