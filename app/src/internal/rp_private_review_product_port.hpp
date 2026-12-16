@@ -90,9 +90,9 @@ public:
         Review::NativeAdmission grants,Review::CommandAdmission commands,
         const std::atomic<bool>* cancel=nullptr){
         if(!explicitChoice||!ready()||!input||!admission||!protection||!endpoint||!grants||!commands||
-           !observed.current_for(chain,input)||observed.endpoint.qualification_only)return false;
+           !native_receipt_ready(chain,input,mode,observed,cancel))return false;
         Busy hold{*this};
-        if(!root_ready()||!observed.current_for(chain,input))return false;
+        if(!root_ready()||!native_receipt_ready(chain,input,mode,observed,cancel))return false;
         retain(std::make_shared<Review>(chain),std::make_shared<Binding>());
         if(!review_->begin_native_active_review(tap,std::move(input),mode,true,observed,
             std::move(admission),std::move(protection),std::move(endpoint),std::move(grants),
@@ -119,6 +119,15 @@ private:
     bool busy_{},presented_{};
     qulonglong retentionSequence_{};
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==thread();}
+    [[nodiscard]] static bool native_receipt_ready(const Review::Chain& chain,
+        const std::shared_ptr<const Review::Input>& input,Review::Mode mode,
+        const Review::Probe::NativeEndpointReceipt& observed,const std::atomic<bool>* cancel){
+        return (mode==Review::Mode::finite||mode==Review::Mode::protected_loop)&&
+            (!cancel||!cancel->load(std::memory_order_acquire))&&
+            observed.current_for(chain,input)&&observed.endpoint.well_formed()&&
+            !observed.endpoint.qualification_only&&observed.parked.mode==mode&&
+            observed.endpoint.parked==observed.parked.worker;
+    }
     bool retire_retained(){
         if(!review_||!binding_)return false;
         if(binding_->attached()){
