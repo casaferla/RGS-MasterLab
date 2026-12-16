@@ -14757,26 +14757,35 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     if(!windowsStopped.begin_active_qualification(tap,input,WindowsProbe::Mode::protected_loop,true,
                         activeAdmission,activeProtection,admitEndpoint,controlled,activeAuthority,commandAuthority))
                         return fail("Windows active ProjectSession recovery install");
+                    RpPrivateReviewGuiBinding recoveryGui;
+                    using RecoveryGui=RpPrivateReviewGuiBinding;
+                    if(!recoveryGui.attach(windowsStopped,true))
+                        return fail("Windows active ProjectSession recovery GUI attach");
+                    const auto recoveryId=recoveryGui.binding_id(),recoveryRevision=recoveryGui.revision();
                     WindowsStopped::Command play;play.action=Action::PLAY;
-                    if(!windowsStopped.command_active_qualification(play,true)||
-                       !windowsStopped.advance_active_qualification(1U))
+                    if(!recoveryGui.submit(RecoveryGui::Play,recoveryRevision,0,false,true)||
+                       !windowsStopped.advance_active_qualification(1U)||!recoveryGui.refresh())
                         return fail("Windows active ProjectSession recovery play");
                     const auto recoveryView=windowsStopped.presentation();
                     if(!recoveryView)return fail("Windows active ProjectSession recovery presentation");
                     controlled->refuse_stop=true;
                     if(endpointLoss)controlled->endpoint_current=false;
                     else activeAllowed=false;
-                    const bool retained=!windowsStopped.poll()&&windowsStopped.active()&&windowsStopped.revoked()&&
+                    const bool retained=!recoveryGui.refresh()&&recoveryGui.attached()&&!recoveryGui.available()&&
+                        recoveryGui.binding_id()==recoveryId&&!recoveryGui.revision()&&
+                        !recoveryGui.submit(RecoveryGui::Play,recoveryRevision,0,false,true)&&
+                        windowsStopped.active()&&windowsStopped.revoked()&&
                         !windowsStopped.presentation()&&recoveryView->epoch.expired()&&
                         !windowsStopped.command_presented(*recoveryView,
                             RpPrivateReviewPresentationCommand{RpPrivateReviewPresentationCommand::Action::play},true)&&
                         !fanout.can_install_full_product_guards()&&resources.outstanding()==charges;
                     controlled->endpoint_current=true;activeAllowed=true;
                     const bool sticky=!windowsStopped.command_active_qualification(play,true)&&
-                        !windowsStopped.advance_active_qualification(1U)&&!windowsStopped.retire()&&
-                        windowsStopped.active()&&!fanout.can_install_full_product_guards();
+                        !windowsStopped.advance_active_qualification(1U)&&!recoveryGui.closeReview(recoveryId,true)&&
+                        recoveryGui.attached()&&!recoveryGui.available()&&windowsStopped.active()&&
+                        !fanout.can_install_full_product_guards();
                     controlled->refuse_stop=false;
-                    if(!retained||!sticky||!windowsStopped.retire()||windowsStopped.active()||
+                    if(!retained||!sticky||!recoveryGui.closeReview(recoveryId,true)||recoveryGui.attached()||windowsStopped.active()||
                        input->structurally_live()||!fanout.can_install_full_product_guards()||
                        resources.outstanding()!=charges)
                         return fail("Windows active ProjectSession revocation and retained exclusion");
@@ -14785,6 +14794,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     if(!input||!serial.review_transport_current(tap,input))
                         return fail("Windows active ProjectSession recovery fresh grant");
                 }
+                qInfo("AH_WINDOWS_PRIVATE_GUI_RECOVERY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
                 qInfo("AH_WINDOWS_ACTIVE_PROJECT_RECOVERY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
             }
             const auto finalParked=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
