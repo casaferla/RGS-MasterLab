@@ -50,7 +50,15 @@ import Rgsml.Ui 1.0
 Window {
     id: win
     width: 413; height: 340; visible: false
-    AutoHealPrivateReviewHost { id: reviewHost }
+    property bool testMastering: false
+    property bool testMonitor: false
+    property bool testPaired: false
+    AutoHealPrivateReviewHost {
+        id: reviewHost
+        masteringWorkspace: win.testMastering
+        monitorExclusive: win.testMonitor
+        pairedAuditionActive: win.testPaired
+    }
     readonly property var privateAutoHealReviewModel: reviewHost.model
     readonly property bool privateAutoHealReviewAttached: reviewHost.attached
     function setPrivateAutoHealReview(model) { return reviewHost.setReview(model) }
@@ -127,6 +135,18 @@ Window {
         const auto expected=std::min(rail->width()-cursor->width(),
             rail->width()*static_cast<double>(owner.cursor_frame())/static_cast<double>(owner.source_frames()));
         return std::abs(cursor->x()-expected)<0.001;
+    }
+    bool refusesBlockedPresentation(app::internal::RpPrivateReviewGuiBinding& owner){
+        using Host=app::internal::RpPrivateReviewMainHost;
+        if(!root_||Host::current(*root_)!=nullptr||!owner.available())return false;
+        if(Host::present(*root_,owner,false))return false;
+        for(const auto* flag:{"testMastering","testMonitor","testPaired"}){
+            if(!root_->setProperty(flag,true))return false;
+            const bool refused=!Host::present(*root_,owner,true)&&
+                Host::current(*root_)==nullptr&&!panel_->isVisible()&&owner.available();
+            if(!root_->setProperty(flag,false)||!refused)return false;
+        }
+        return true;
     }
     bool inject(app::internal::RpPrivateReviewGuiBinding& owner){
         if(!root_||!app::internal::RpPrivateReviewMainHost::present(*root_,owner,true))return false;

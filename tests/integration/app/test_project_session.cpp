@@ -14646,6 +14646,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    gui.observation_active()!=observe||(!observe&&gui.stop_observation()))
                     return fail("Windows active ProjectSession private Qt binding");
                 opening=false;
+                if(qml&&previousGuiId==0&&!qml->refusesBlockedPresentation(gui))
+                    return fail("Windows actual QML host workspace admission");
                 if(qml&&(!qml->inject(gui)||!qml->matches(gui)||
                    (previousGuiId!=0&&qml->closeCaptured())||!gui.attached()||
                    !qml->capture(QStringLiteral("play"))))
