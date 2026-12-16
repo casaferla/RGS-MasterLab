@@ -146,6 +146,15 @@ struct NativePairPrerequisites final {
         return true;
     }
 };
+// Monotonic software revocation. A retained strong identity cannot keep
+// a revoked decision live. Consumers receive only a const latch.
+class NativeRevocationLatch final {
+public:
+    [[nodiscard]] bool live()const noexcept{return !revoked_.load(std::memory_order_acquire);}
+    void revoke()noexcept{revoked_.store(true,std::memory_order_release);}
+private:
+    std::atomic<bool> revoked_{false};
+};
 // Four independent weak identities: two external issuers and two
 // per-observation grants. This is a predicate, never an authority issuer.
 struct NativeExternalIdentities final {
