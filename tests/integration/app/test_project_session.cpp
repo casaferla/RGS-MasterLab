@@ -76,6 +76,7 @@
 #include "internal/m22_product_verified_dispatch.hpp"
 #include "m18_terminal_sample_codec.hpp"
 #include "internal/m21_product_owner_analysis.hpp"
+#include "internal/m21_development_analysis_projection.hpp"
 #include "internal/m21_product_publication_inbox.hpp"
 #include "internal/m21_product_qt_readiness_bridge.hpp"
 #include "internal/m21_product_analysis_handoff.hpp"
@@ -415,6 +416,7 @@ private slots:
     void realNumericEditorBuffersLiteralTextUntilCommit();
     void amQaDefaultDeqFullBankReuse();
     void amQaStaleRecoveryPresentation();
+    void amQaAnalysisRepresentation();
     void source_save_open_existing_fail();
     void rpRuntimePreparedCannotSaveAsUnrepairedSource();
     void rpDcPrototypeArchiveRoundtrip();
@@ -547,6 +549,111 @@ m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen()
              M18MasterWavPreferenceCodec::default_pcm24_seed());
     QVERIFY(project::MasterOutputRatePreference::only_known_fields(
         persisted.value()->document().output));
+}
+
+void ProjectSessionTest::amQaAnalysisRepresentation()
+{
+    namespace m21=app::m21_private;
+    const auto rate=core::SampleRate::create(48000);
+    const auto frames=core::FrameCount::create(192000);
+    QVERIFY(rate&&frames);
+    const auto format=audio::AudioFormat::create(*rate.value(),audio::ChannelLayout::STEREO_LR);
+    QVERIFY(format);
+    const auto measure=[&](double gain,m21::Column role)->std::optional<m21::Snapshot>{
+        auto pcm=audio::AudioBuffer::create(*format.value(),
+            audio::FrameDomainId::SOURCE_PROCESSING_RATE,core::FrameIndex{0},*frames.value());
+        if(!pcm)return {};
+        for(std::size_t channel=0;channel<2U;++channel){
+            auto samples=pcm.value()->mutable_view().channel(channel);
+            if(!samples)return {};
+            for(std::size_t i=0;i<samples.value()->size();++i)
+                (*samples.value())[i]=gain*0.1*std::sin(static_cast<double>(i)*0.1308996938995747);
+        }
+        const auto levels=analysis::measure_basic_level_full_resource(*pcm.value());
+        const auto tonal=analysis::measure_tonal_stereo_scope(pcm.value()->view(),
+            core::FrameIndex{0},*frames.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE);
+        if(!levels||!tonal)return {};
+        const m21::ProductMetricsOwnerClaim claim{role,1U,"am-qa-synthetic-pcm","Full Track",true};
+        return m21::import_real_product_metrics(*levels.value(),*tonal.value(),claim).snapshot;
+    };
+    const auto prepared=measure(1.0,m21::Column::prepared);
+    const auto reference=measure(std::pow(10.0,2.0/20.0),m21::Column::gold);
+    QVERIFY(prepared&&reference);
+    QVERIFY(m21::usable(prepared->short_term_p50_lufs));
+    QVERIFY(m21::usable(reference->short_term_p50_lufs));
+    QVERIFY(std::abs(*reference->short_term_p50_lufs.unrounded-
+                     *prepared->short_term_p50_lufs.unrounded-2.0)<1e-6);
+    const auto plr=m21::development_plr(*prepared);
+    QVERIFY(m21::usable(plr));
+    QVERIFY(std::abs(*plr.unrounded-(*prepared->metrics[3].unrounded-
+                                      *prepared->metrics[0].unrounded))<1e-10);
+    const auto& histogram=prepared->correlation_distribution;
+    QVERIFY(histogram.total_windows>0U&&histogram.valid_windows>0U);
+    QCOMPARE(histogram.bins.back(),histogram.valid_windows);
+    const auto differences=m21::development_band_difference(*prepared,*reference);
+    QVERIFY(!differences.empty());
+    const auto peak=std::find_if(differences.begin(),differences.end(),
+        [](const auto& p){return std::abs(p.hz-1000.0)<1e-9;});
+    QVERIFY(peak!=differences.end());
+    QVERIFY(std::abs(peak->db-2.0)<1e-6);
+    auto stale=*prepared;
+    stale.lifecycle=m21::Lifecycle::stale;
+    QVERIFY(!m21::usable(m21::development_plr(stale)));
+    QVERIFY(m21::development_band_difference(stale,*reference).empty());
+    auto wrongScope=*reference;
+    wrongScope.analysis_scope_label="Region";
+    QVERIFY(m21::development_band_difference(*prepared,wrongScope).empty());
+    auto broken=*prepared;
+    broken.correlation_distribution.valid_windows+=1U;
+    m21::PrivatePublicationGuard guard;
+    QVERIFY(!guard.publish_next(broken));
+    QVERIFY(guard.publish_next(*prepared));
+    QVERIFY(guard.publish_next(*reference));
+    qInfo("AM_QA_ANALYSIS_NATIVE_PCM_PASS");
+    if(!qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST"))
+        QSKIP("Explicit GUI qualification only");
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import Rgsml.Ui 1.0
+AnalysisApprovedContent { width: 900; height: 480; panelIndex: 1 }
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/am-qa-analysis.qml")});
+    std::unique_ptr<QObject> root{component.create()};
+    QVERIFY2(root,qPrintable(component.errorString()));
+    QVariantList psd;
+    for(const auto& p:prepared->average_spectrum){
+        if(p.hz>=20.0&&p.hz<=20000.0&&p.power_density.unrounded)
+            psd.append(QVariantMap{{QStringLiteral("hz"),p.hz},
+                                   {QStringLiteral("linearPower"),*p.power_density.unrounded}});
+    }
+    QVariantList deltaPoints;
+    for(const auto& p:differences)
+        deltaPoints.append(QVariantMap{{QStringLiteral("hz"),p.hz},{QStringLiteral("db"),p.db}});
+    QVariantList bins;
+    for(const auto n:histogram.bins)bins.append(QVariant::fromValue(static_cast<qulonglong>(n)));
+    const QVariantMap counts{{QStringLiteral("bins"),bins},
+        {QStringLiteral("valid"),QVariant::fromValue(static_cast<qulonglong>(histogram.valid_windows))},
+        {QStringLiteral("total"),QVariant::fromValue(static_cast<qulonglong>(histogram.total_windows))}};
+    const QVariantMap data{{QStringLiteral("m20StaticPsd"),psd},
+        {QStringLiteral("m20PsdByRole"),QVariantMap{{QStringLiteral("PREPARED"),psd}}},
+        {QStringLiteral("m20BandDeltaByRole"),QVariantMap{{QStringLiteral("PREPARED"),deltaPoints}}},
+        {QStringLiteral("m20CorrelationByRole"),QVariantMap{{QStringLiteral("PREPARED"),counts}}}};
+    QVERIFY(root->setProperty("observedReadouts",data));
+    for(int mode=0;mode<5;++mode){
+        QVERIFY(root->setProperty("spectrumMode",mode));
+        QTRY_VERIFY(root->property("spectrumViewHasData").toBool());
+    }
+    QVERIFY(root->setProperty("selectedRole",QStringLiteral("REFERENCE")));
+    QTRY_VERIFY(!root->property("spectrumViewHasData").toBool());
+    QVERIFY(root->setProperty("spectrumMode",3));
+    QTRY_VERIFY(!root->property("spectrumViewHasData").toBool());
+    QVERIFY(root->setProperty("selectedRole",QStringLiteral("PREPARED")));
+    QTRY_VERIFY(root->property("spectrumViewHasData").toBool());
+    QVERIFY(root->setProperty("observedReadouts",QVariantMap{}));
+    QTRY_VERIFY(!root->property("spectrumViewHasData").toBool());
+    qInfo("AM_QA_ANALYSIS_REPRESENTATION_QML_PASS");
 }
 
 void ProjectSessionTest::amQaStaleRecoveryPresentation()
