@@ -491,6 +491,7 @@ ApplicationWindow {
             which==="end" ? end+direction*step : end)
     }
     function stopCurrentTransport() {
+        if (root.privateAutoHealReviewAttached) return false
         if (root.monitorExclusive) {
             if (root.appTerminalMonitorViewModel
                     && root.appTerminalMonitorViewModel.monitorControllable)
@@ -500,6 +501,7 @@ ApplicationWindow {
         }
     }
     function toggleCurrentTransport() {
+        if (root.privateAutoHealReviewAttached) return false
         if (root.monitorExclusive) {
             if (!root.appTerminalMonitorViewModel
                     || !root.appTerminalMonitorViewModel.monitorControllable)
@@ -1990,10 +1992,10 @@ ApplicationWindow {
                     iconKind: (root.monitorExclusive
                         ? root.masterTransportPlaying : playbackTransport.isPlaying)
                         ? "pause" : "play"
-                    enabled: root.monitorExclusive
+                    enabled: !root.privateAutoHealReviewAttached && (root.monitorExclusive
                         ? !!root.appTerminalMonitorViewModel
                             && root.appTerminalMonitorViewModel.monitorControllable
-                        : (playbackTransport.canPlay || playbackTransport.canPause)
+                        : (playbackTransport.canPlay || playbackTransport.canPause))
                     KeyNavigation.backtab: referenceOpenButton
                     KeyNavigation.tab: stopButton
                     onClicked: root.toggleCurrentTransport()
@@ -2007,10 +2009,10 @@ ApplicationWindow {
                     accentColor: root.accent
                     compact: false
                     iconKind: "stop"
-                    enabled: root.monitorExclusive
+                    enabled: !root.privateAutoHealReviewAttached && (root.monitorExclusive
                         ? !!root.appTerminalMonitorViewModel
                             && root.appTerminalMonitorViewModel.monitorControllable
-                        : playbackTransport.canStop
+                        : playbackTransport.canStop)
                     KeyNavigation.backtab: playPauseButton
                     KeyNavigation.tab: zoomOutButton
                     onClicked: root.stopCurrentTransport()
