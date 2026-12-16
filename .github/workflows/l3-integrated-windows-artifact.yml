@@ -810,7 +810,7 @@ jobs:
           $exe=@(Get-ChildItem build-l3-package -Filter 'rgsml_project_session_tests.exe' -Recurse)
           if ($exe.Count -ne 1) { throw 'RP_PROJECT_TEST_EXECUTABLE_MISSING' }
           $report=Join-Path $env:RUNNER_TEMP 'rp-project-owner.txt'
-          $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpDcO2P1FullTapPrivateQualification','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation','rpDehumSerialProjectPreflight','realNumericEditorBuffersLiteralTextUntilCommit','amQaDefaultDeqFullBankReuse','amQaStaleRecoveryPresentation')
+          $cases=@('rpRuntimePreparedCannotSaveAsUnrepairedSource','rpDcPrototypeArchiveRoundtrip','rpProjectReplacementRequiresOrdinaryParkedOwner','rpRestorePhysicalEpochAdmitsOnePreparedChild','rpDcO2P1FullTapPrivateQualification','rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch','rpPairedTransportReusesSourceControlsWithoutCanonicalRegionMutation','rpDehumSerialProjectPreflight','realNumericEditorBuffersLiteralTextUntilCommit','amQaDefaultDeqFullBankReuse','amQaStaleRecoveryPresentation','amQaAnalysisRepresentation')
           # Preserve the full native witness matrix and require the real QML
           # composition only in this gate, not the ordinary packaged benchmarks.
           $env:RGSML_AH_QML_WORKER_TEST='1'
@@ -832,7 +832,7 @@ jobs:
           foreach ($kind in @('PAYLOAD','GRAPH')) {
             if (!(Select-String -LiteralPath $report -Pattern "AM_QA_DEQ_FULL_BANK_${kind}_PASS\s*$" -Quiet)) { throw "AM_QA_DEQ_REUSE_MISSING=$kind" }
           }
-          foreach ($witness in @('AM_QA_STALE_REASON_PASS','AM_QA_ANALYSIS_LIFECYCLE_QML_PASS')) {
+          foreach ($witness in @('AM_QA_STALE_REASON_PASS','AM_QA_ANALYSIS_LIFECYCLE_QML_PASS','AM_QA_ANALYSIS_NATIVE_PCM_PASS','AM_QA_ANALYSIS_REPRESENTATION_QML_PASS')) {
             if (!(Select-String -LiteralPath $report -Pattern "$witness\s*$" -Quiet)) { throw "AM_QA_STATE_RECOVERY_WITNESS_MISSING=$witness" }
           }
           foreach ($rate in @(44100,48000,88200,96000,176400,192000)) {
