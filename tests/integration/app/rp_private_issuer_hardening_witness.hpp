@@ -64,4 +64,24 @@ inline bool aliases(const Observation& exact,const std::weak_ptr<const void>& in
     }
     return decisions==0&&queries==0&&boundaries==0;
 }
+
+inline bool boundary(const Observation& exact,const Observation& other,
+    const std::weak_ptr<const void>& protection,const std::weak_ptr<const void>& audition){
+    unsigned boundaries=0,queries=0;
+    const auto query=[&](const auto&)->std::optional<Review::NativeGrant>{++queries;return {};};
+    const auto count=[&]{++boundaries;return true;};
+    const auto invalid=Review::compose_native_admission({protection,query},{protection,query},count);
+    if(invalid(exact)||boundaries||queries)return false;
+    auto ephemeral=std::make_shared<const int>(617);
+    const auto revoked=Review::compose_native_admission({ephemeral,query},{audition,query},
+        [&]{++boundaries;ephemeral.reset();return true;});
+    if(revoked(exact)||boundaries!=1||queries||revoked(exact)||boundaries!=1)return false;
+    Session p(Purpose::physical_protection,protection,[](const auto&){return true;});
+    Session a(Purpose::audition_permission,audition,[](const auto&){return true;});
+    if(!p.approve(exact,true)||!a.approve(exact,true))return false;
+    const auto sealed=Review::compose_native_admission(p.source(),a.source(),count);
+    if(!sealed(exact))return false;
+    const auto before=boundaries;
+    return !sealed(other)&&!sealed(exact)&&boundaries==before;
+}
 }
