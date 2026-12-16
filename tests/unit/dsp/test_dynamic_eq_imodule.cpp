@@ -220,8 +220,10 @@ void DynamicEqIModuleTest::badCheckpointAndContextAreAtomic() {
     QVERIFY(!dest->process(bad_in.value()->view(),bad_out.value()->mutable_view(),
         DspProcessContext{frame_range(48,53),false,false}));
     QCOMPARE(*dest->runtime_checkpoint().value(),*saved.value());
-    for(double v:*bad_out.value()->view().channel(0).value())QCOMPARE(v,7.0);
-    for(double v:*bad_out.value()->view().channel(1).value())QCOMPARE(v,8.0);
+    const auto rejected_left=*bad_out.value()->view().channel(0).value();
+    const auto rejected_right=*bad_out.value()->view().channel(1).value();
+    for(double v:rejected_left)QCOMPARE(v,7.0);
+    for(double v:rejected_right)QCOMPARE(v,8.0);
 }
 void DynamicEqIModuleTest::resetEosAndPrecontextGate() {
     const auto d=descriptor();

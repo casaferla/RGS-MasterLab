@@ -1,4 +1,20 @@
 #include "internal/l3_canonical_host_final_assessment.hpp"
+#include "internal/engine_v3/host_binding_receipt_projection.hpp"
+#include "internal/engine_v3/native_coordinated_gain_round.hpp"
+#include "internal/engine_v3/adaptive_native_gain_round.hpp"
+#include "internal/engine_v3/iterative_native_gain_round.hpp"
+#include "internal/engine_v3/fixed_tonal_bell_nomination.hpp"
+#include "internal/engine_v3/fixed_tonal_cascade_nomination.hpp"
+#include "internal/engine_v3/fixed_tonal_pair_escape.hpp"
+#include "internal/engine_v3/fixed_tonal_shape_refit.hpp"
+#include "internal/engine_v3/measured_tonal_feedback.hpp"
+#include "internal/engine_v3/iterative_tonal_feedback.hpp"
+#include "internal/engine_v3/terminal_tonal_receipt_projection.hpp"
+#include "internal/engine_v3/joint_secant_nomination.hpp"
+#include "internal/engine_v3/joint_secant_round.hpp"
+#include "internal/engine_v3/multi_secant_round.hpp"
+#include "internal/engine_v3/iso_iterative_round.hpp"
+#include "internal/engine_v3/iso_terminal_gain.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
 #include "internal/l3_canonical_headroom_gain.hpp"
@@ -63,6 +79,8 @@
 #include "l3_canonical_project_archive_fixture.hpp"
 #ifdef _WIN32
 #include <QTemporaryDir>
+#include <rgsml/audio/wav_reader.hpp>
+#include <rgsml/platform/windows/windows_resource_reader.hpp>
 #endif
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
@@ -1780,6 +1798,2546 @@ private slots:
         QVERIFY(fallback&&fallback->entry.candidate&&fallback->entry.candidate->chain.instances().size()==
             fullBase->chain.instances().size()+1U);
     }
+    void v3NativeJointKnownGainCompressor_data() {
+        QTest::addColumn<bool>("transientRich");
+        QTest::addColumn<bool>("retainedPeq");
+        QTest::addColumn<bool>("retainedMbeq");
+        QTest::addColumn<int>("nonlinear");
+        QTest::newRow("coverage-boundary")<<false<<false<<false<<0;
+        QTest::newRow("transient-rich")<<true<<false<<false<<0;
+        QTest::newRow("retained-peq")<<true<<true<<false<<0;
+        QTest::newRow("retained-mbeq")<<true<<false<<true<<0;
+        QTest::newRow("retained-ts")<<true<<false<<false<<1;
+        QTest::newRow("retained-deq")<<true<<false<<false<<2;
+        QTest::newRow("retained-peq-deq-ts")<<true<<true<<false<<3;
+        QTest::newRow("stereo-retained-ts")<<true<<false<<false<<5;
+        QTest::newRow("stereo-retained-deq")<<true<<false<<false<<6;
+        QTest::newRow("stereo-retained-peq-deq-ts")<<true<<true<<false<<7;
+        QTest::newRow("stereo-actuator-peq-deq-ts")<<true<<true<<false<<15;
+        QTest::newRow("stereo-contraction-peq-deq-ts")<<true<<true<<false<<31;
+        QTest::newRow("stereo-bandlimited-widening-peq-deq-ts")<<true<<true<<false<<47;
+        QTest::newRow("stereo-bandlimited-anchor-recovery")<<true<<true<<false<<111;
+        QTest::newRow("stereo-bandlimited-reflected-probe")<<true<<true<<false<<239;
+        QTest::newRow("stereo-bandlimited-reduced-model")<<true<<true<<false<<495;
+        QTest::newRow("stereo-bandlimited-measured-control")<<true<<true<<false<<1007;
+        QTest::newRow("stereo-holdout-reduced-model")<<true<<true<<false<<1519;
+        QTest::newRow("stereo-holdout-measured-control")<<true<<true<<false<<2031;
+        QTest::newRow("all-domain-peq-predictive")<<true<<true<<false<<4511;
+        QTest::newRow("all-domain-peq-measured-control")<<true<<true<<false<<5023;
+        QTest::newRow("all-domain-seven-axis-predictive")<<true<<true<<false<<12703;
+        QTest::newRow("all-domain-seven-axis-control")<<true<<true<<false<<13215;
+        QTest::newRow("all-domain-seven-axis-all-improving-control")<<true<<true<<false<<29599;
+        QTest::newRow("all-domain-seven-axis-holdout-predictive")<<true<<true<<false<<13727;
+        QTest::newRow("all-domain-seven-axis-holdout-all-improving-control")<<true<<true<<false<<30623;
+        QTest::newRow("all-domain-seven-axis-third-predictive")<<true<<true<<false<<46495;
+        QTest::newRow("all-domain-seven-axis-third-all-improving-control")<<true<<true<<false<<63391;
+        QTest::newRow("all-domain-seven-axis-third-pair-diagnostic")<<true<<true<<false<<112031;
+        QTest::newRow("all-domain-seven-axis-third-mixed-diagnostic")<<true<<true<<false<<243103;
+        QTest::newRow("all-domain-seven-axis-first-recalibrated")<<true<<true<<false<<274847;
+        QTest::newRow("all-domain-seven-axis-holdout-recalibrated")<<true<<true<<false<<275871;
+        QTest::newRow("all-domain-seven-axis-third-recalibrated")<<true<<true<<false<<308639;
+        QTest::newRow("all-domain-eight-axis-predictive")<<true<<true<<false<<536991;
+        QTest::newRow("all-domain-eight-axis-all-improving-control")<<true<<true<<false<<553887;
+        QTest::newRow("all-domain-eight-axis-holdout-predictive")<<true<<true<<false<<538015;
+        QTest::newRow("all-domain-eight-axis-holdout-all-improving-control")<<true<<true<<false<<554911;
+        QTest::newRow("all-domain-eight-axis-retained-bypassed-p2")<<true<<true<<false<<1585567;
+        QTest::newRow("all-domain-eight-axis-retained-active-p2")<<true<<true<<false<<3682719;
+        QTest::newRow("all-domain-eight-axis-retained-active-p2-control")<<true<<true<<false<<3699615;
+        QTest::newRow("all-domain-eight-axis-p2-drive-predictive")<<true<<true<<false<<7352735;
+        QTest::newRow("all-domain-eight-axis-p2-drive-control")<<true<<true<<false<<7369631;
+        QTest::newRow("all-domain-eight-axis-matched-v2")<<true<<true<<false<<8925471;
+        QTest::newRow("all-domain-eight-axis-holdout-matched-v2")<<true<<true<<false<<8926495;
+        QTest::newRow("all-domain-eight-axis-expanded-matched-v2")<<true<<true<<false<<42479903;
+        QTest::newRow("all-domain-eight-axis-holdout-expanded-matched-v2")<<true<<true<<false<<42480927;
+        QTest::newRow("all-domain-six-probe-expanded-matched-v2")<<true<<true<<false<<109588767;
+        QTest::newRow("all-domain-six-probe-holdout-expanded-matched-v2")<<true<<true<<false<<109589791;
+        // New isolated qualification control; all historical synthetic
+        // arms retain their exact prior initial conditions and case IDs.
+        QTest::newRow("all-domain-eight-axis-near-neutral-matched-v2")<<true<<true<<false<<176697631;
+        QTest::newRow("all-domain-eight-axis-signed-near-neutral-matched-v2")<<true<<true<<false<<445133087;
+        QTest::newRow("all-domain-six-probe-signed-near-neutral-matched-v2")<<true<<true<<false<<512241951;
+        QTest::newRow("all-domain-eight-axis-iso-level-research")<<true<<true<<false<<982003999;
+        QTest::newRow("all-domain-six-probe-iso-level-research")<<true<<true<<false<<1049112863;
+        // Predeclared distinct synthetic programme/target families; both
+        // profiles use the same programme, not independent samples.
+        QTest::newRow("all-domain-eight-axis-iso-level-cohort-b")<<true<<true<<false<<982005023;
+        QTest::newRow("all-domain-six-probe-iso-level-cohort-b")<<true<<true<<false<<1049113887;
+        QTest::newRow("all-domain-eight-axis-iso-level-cohort-c")<<true<<true<<false<<982036767;
+        QTest::newRow("all-domain-six-probe-iso-level-cohort-c")<<true<<true<<false<<1049145631;
+#ifdef _WIN32
+        if(qEnvironmentVariableIsSet("RGS_V3_MUSIC_PREPARED")||qEnvironmentVariableIsSet("RGS_V3_MUSIC_REFERENCE")){
+            QTest::newRow("all-domain-eight-axis-private-music-v2")<<true<<true<<false<<25702687;
+            QTest::newRow("all-domain-eight-axis-private-music-wide-v2")<<true<<true<<false<<59257119;
+            QTest::newRow("all-domain-six-probe-private-music-wide-v2")<<true<<true<<false<<126365983;
+        }
+#endif
+    }
+    void v3NativeJointKnownGainCompressor() {
+        namespace m10=a::m10_frozen;
+        QFETCH(bool,transientRich);
+        QFETCH(bool,retainedPeq);
+        QFETCH(bool,retainedMbeq);
+        QFETCH(int,nonlinear);
+        const bool stereoFixture=(nonlinear&4)!=0;
+        const bool stereoActuator=(nonlinear&8)!=0;
+        const bool stereoContraction=(nonlinear&16)!=0;
+        const bool stereoBandLimited=(nonlinear&32)!=0;
+        const bool anchorRecovery=(nonlinear&64)!=0;
+        const bool reflectProbe=(nonlinear&128)!=0;
+        const bool reduceModel=(nonlinear&256)!=0;
+        const bool measuredControl=(nonlinear&512)!=0;
+        const bool holdout=(nonlinear&1024)!=0;
+        const bool allDomains=(nonlinear&4096)!=0;
+        const bool sevenAxes=(nonlinear&8192)!=0;
+        const bool allImproving=(nonlinear&16384)!=0;
+        const bool thirdBank=(nonlinear&32768)!=0;
+        const bool pairDiagnostic=(nonlinear&65536)!=0;
+        const bool mixedDiagnostic=(nonlinear&131072)!=0;
+        const bool recalibrate=(nonlinear&262144)!=0;
+        const bool eightAxes=(nonlinear&524288)!=0;
+        const bool retainedP2=(nonlinear&1048576)!=0;
+        const bool activeP2=(nonlinear&2097152)!=0;
+        const bool driveAxis=(nonlinear&4194304)!=0;
+        const bool compareV2=(nonlinear&8388608)!=0;
+        const bool privateMusic=(nonlinear&16777216)!=0;
+        const bool expandedRadius=(nonlinear&33554432)!=0;
+        const bool selectiveProbes=(nonlinear&67108864)!=0;
+        const bool nearNeutralWitness=(nonlinear&134217728)!=0;
+        const bool nearNeutral=privateMusic||nearNeutralWitness;
+        const bool signedSchedule=privateMusic||(nonlinear&268435456)!=0;
+        // The signed synthetic witnesses always exercise the new research
+        // replay. Music is explicitly opt-in: it re-renders admitted drafts.
+        const bool privateIso=privateMusic&&qEnvironmentVariable("RGS_V3_ISO_ONLINE")=="1";
+        const bool privateTerminal=privateMusic&&qEnvironmentVariable("RGS_V3_TERMINAL_ONLINE")=="1";
+        QVERIFY2(!privateTerminal||(privateIso&&selectiveProbes&&qEnvironmentVariable("RGS_V3_CONTROLLED_LEVEL")!="1"),
+            "Terminal gain pilot requires online iso, Selective and no retrospective replay");
+        if(privateTerminal)
+            qInfo("V3_PRIVATE_TERMINAL_MODE case=%d policy=neutral_terminal_v1 development_only=1",nonlinear);
+        const bool isoLevel=(nonlinear&536870912)!=0||privateIso;
+        if(privateIso)
+            qInfo("V3_PRIVATE_ISO_MODE case=%d policy=anchor_tds_headroom_v2 development_only=1",nonlinear);
+        const bool controlledReplay=signedSchedule&&!isoLevel&&
+            (!privateMusic||qEnvironmentVariable("RGS_V3_CONTROLLED_LEVEL")=="1");
+        // Conservative first feasibility experiment, not a learned seed.
+        // The native DEQ coordinate requires a nonzero signed range.
+        // Keep a very small negative range without inventing a new policy
+        // or crossing zero during the local positive probe.
+        const double initialGain=nearNeutral?0.0:1.0;
+        const double initialRatio=nearNeutral?1.0:1.5;
+        const double initialSide=nearNeutral?0.0:(stereoContraction?-0.5:0.25);
+        const double initialPeq=nearNeutral?0.0:-2.0;
+        const double initialDeq=nearNeutral?-0.01:-2.0;
+        const double initialAttack=nearNeutral?0.0:2.0;
+        const double initialSustain=nearNeutral?0.0:-1.0;
+        std::optional<audio::AudioBuffer> musicPrepared,musicReference,musicExternal;
+#ifdef _WIN32
+        if(privateMusic){
+            const auto load=[](const QString& path)->std::optional<audio::AudioBuffer>{
+                if(path.isEmpty())return {};
+                const auto utf8=path.toUtf8();
+                const auto ref=platform::windows::WindowsResourceReader::make_read_reference(
+                    std::string_view(utf8.constData(),static_cast<std::size_t>(utf8.size())),"private-music");
+                if(!ref)return {};
+                auto resource=platform::windows::WindowsResourceReader::open_read_only(*ref.value());
+                if(!resource)return {};
+                auto reader=audio::WavReader::open(std::move(*resource.value()));
+                if(!reader)return {};
+                const auto info=(*reader.value())->info();
+                if(info.audio_format().sample_rate().value()!=48000||
+                   info.audio_format().channel_layout()!=audio::ChannelLayout::STEREO_LR||
+                   info.frame_count().value()<48000*3||info.frame_count().value()>48000*600)return {};
+                auto decoded=audio::AudioBuffer::create(info.audio_format(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                    core::FrameIndex{0},info.frame_count());
+                if(!decoded)return {};
+                std::int64_t completed=0;
+                while(completed<info.frame_count().value()){
+                    const auto n=(std::min)(std::int64_t{4096},info.frame_count().value()-completed);
+                    const auto count=core::FrameCount::create(n);
+                    if(!count)return {};
+                    auto dest=decoded.value()->mutable_view().subview(core::FrameIndex{completed},*count.value());
+                    if(!dest)return {};
+                    const auto read=(*reader.value())->read_frames(core::FrameIndex{completed},*dest.value());
+                    if(!read||read.value()->value()!=n)return {};
+                    completed+=n;
+                }
+                if(!(*reader.value())->close())return {};
+                return std::move(*decoded.value());
+            };
+            musicPrepared=load(qEnvironmentVariable("RGS_V3_MUSIC_PREPARED"));
+            musicReference=load(qEnvironmentVariable("RGS_V3_MUSIC_REFERENCE"));
+            const auto externalPath=qEnvironmentVariable("RGS_V3_MUSIC_EXTERNAL");
+            if(!externalPath.isEmpty()){
+                musicExternal=load(externalPath);
+                QVERIFY2(musicExternal,"External diagnostic WAV must be readable full 48 kHz stereo (3-600 seconds)");
+            }
+            QVERIFY2(musicPrepared&&musicReference,"Private WAV pair must be readable full 48 kHz stereo (3-600 seconds each)");
+            qInfo("V3_PRIVATE_MUSIC_INPUT case=%d prepared_frames=%lld reference_frames=%lld",nonlinear,
+                static_cast<long long>(musicPrepared->view().frame_count().value()),
+                static_cast<long long>(musicReference->view().frame_count().value()));
+        }
+#endif
+        auto base=canonical_fixture(retainedP2,retainedMbeq||(transientRich&&!retainedPeq));QVERIFY(base);
+        if(activeP2){
+            const auto limiter=dsp::StreamingTruePeakLimiterParameters::create(-1.0,driveAxis?12.0:1.0,2);QVERIFY(limiter);
+            const canonical::SlotEdit edit{canonical::Slot::p2,base->bindings[6].instance_id,*limiter.value(),false};
+            const auto graph=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(graph);
+            const auto registry=base->registry;
+            base=canonical::capture(registry,graph->chain,graph->bindings);QVERIFY(base);
+        }
+        if(retainedPeq){
+            const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000794"),
+                true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,initialPeq,1.4});
+            QVERIFY(band);
+            const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
+            const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false};
+            const auto graph=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(graph);
+            const auto registry=base->registry;
+            base=canonical::capture(registry,graph->chain,graph->bindings);QVERIFY(base);
+        }
+        if(retainedMbeq){
+            const auto band=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000795"),
+                true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-2.0,1.4});
+            QVERIFY(band);
+            const auto eq=dsp::MultiBandEqParameters::create({*band.value()});QVERIFY(eq);
+            const canonical::OrdinaryAddition add{base->chain.instances().size(),
+                id("be000000-0000-4000-8000-000000000796"),std::string(canonical::multiband_eq_type),*eq.value()};
+            const auto graph=canonical::stage_ordinary_additions(base->registry,base->chain,base->bindings,
+                std::span<const canonical::OrdinaryAddition>{&add,1});QVERIFY(graph);
+            std::array<std::optional<dsp::ModuleInstanceId>,7> primary{};
+            for(std::size_t k=0;k<primary.size();++k)if(base->inventory.positions[k])
+                primary[k]=base->bindings[*base->inventory.positions[k]].instance_id;
+            const auto registry=base->registry;
+            base=canonical::capture_additive_baseline(registry,graph->chain,graph->bindings,primary);QVERIFY(base);
+        }
+        if(nonlinear){
+            std::vector<canonical::SlotEdit> retainedEdits;
+            if(nonlinear&1){
+                const auto ts=dsp::TransientShaperParameters::create(initialAttack,initialSustain);QVERIFY(ts);
+                retainedEdits.push_back({canonical::Slot::transient,base->bindings[3].instance_id,*ts.value(),false});
+            }
+            if(nonlinear&2){
+                auto bandSpec=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec();
+                bandSpec.shape=dsp::DynamicEqBellShape{1700.0,1.1};
+                bandSpec.control.range_db=initialDeq;bandSpec.control.threshold_dbfs=-35.0;
+                const auto band=dsp::DynamicEqBandParameters::create(bandSpec);QVERIFY(band);
+                const auto eq=dsp::DynamicEqParameters::create({*band.value()});QVERIFY(eq);
+                retainedEdits.push_back({canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*eq.value(),false});
+            }
+            const auto graph=canonical::draft(*base,retainedEdits);QVERIFY(graph);
+            const auto registry=base->registry;
+            base=canonical::capture(registry,graph->chain,graph->bindings);QVERIFY(base);
+        }
+        const auto fs=core::SampleRate::create(48000);
+        const auto frames=core::FrameCount::create(48000*(transientRich?18:12));
+        const auto block=core::FrameCount::create(4096);
+        QVERIFY(fs&&frames&&block);
+        const auto format=audio::AudioFormat::create(*fs.value(),stereoFixture?audio::ChannelLayout::STEREO_LR:audio::ChannelLayout::MONO_C);
+        QVERIFY(format);
+        auto source=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*frames.value());
+        QVERIFY(source);
+        const auto samples=source.value()->mutable_view().channel(0);
+        QVERIFY(samples);
+        // Broadband deterministic signal and varying envelope. Oracle is
+        // actual Gain -> RMS Compressor rendering, not the V3 model.
+        std::uint32_t rng=thirdBank?0x2f3c9b17U:holdout?(sevenAxes?0x4ab79d13U:0xc471a3d5U):0x5d0c29a1U;
+        for(std::size_t i=0;i<samples.value()->size();++i){
+            rng=1664525U*rng+1013904223U;
+            const double noise=2.0*static_cast<double>(rng)/4294967295.0-1.0;
+            const double t=static_cast<double>(i)/48000.0;
+            const double env=0.55+0.44*std::sin(2.0*std::numbers::pi*(thirdBank?0.47:holdout?1.13:0.8)*t);
+            (*samples.value())[i]=env*(0.17*noise+
+                0.07*std::sin(2.0*std::numbers::pi*(thirdBank?110.0:holdout?83.0:55.0)*t)+
+                0.04*std::sin(2.0*std::numbers::pi*(thirdBank?329.63:holdout?523.25:440.0)*t));
+            if(transientRich){
+                // Independent deterministic transient-rich programme.
+                // Alternating broadband attacks, 4--12 ms rise and
+                // 45 ms decay, separated by 500 ms. No event injection.
+                const auto beat=i/(thirdBank?28800U:holdout?19200U:24000U);
+                const auto phase=i%(thirdBank?28800U:holdout?19200U:24000U);
+                const auto rise=192U+96U*(beat%5U);
+                const double hit=phase<rise?static_cast<double>(phase)/static_cast<double>(rise):
+                    std::exp(-static_cast<double>(phase-rise)/2160.0);
+                const double section=beat/6U%2U?0.65:1.0;
+                const double tone=std::sin(2.0*std::numbers::pi*(1700.0+350.0*static_cast<double>(beat%3U))*t);
+                (*samples.value())[i]=section*(0.35*(*samples.value())[i]+
+                    (0.18+0.025*static_cast<double>(beat%4U))*hit*(0.65*noise+0.35*tone));
+            }
+        }
+        if(stereoFixture){
+            // Non-identical channels: retain a correlated component and add
+            // independent broadband/tonal content with a separate envelope.
+            const auto right=source.value()->mutable_view().channel(1);QVERIFY(right);
+            std::uint32_t rightRng=thirdBank?0x6da84f25U:holdout?(sevenAxes?0x89ec3f21U:0x71bc324dU):0x9e3779b9U;
+            for(std::size_t i=0;i<right.value()->size();++i){
+                rightRng=1664525U*rightRng+1013904223U;
+                const double n=2.0*static_cast<double>(rightRng)/4294967295.0-1.0;
+                const double t=static_cast<double>(i)/48000.0;
+                const double env=0.55+0.35*std::sin(2.0*std::numbers::pi*(thirdBank?0.37:holdout?0.91:0.63)*t);
+                (*right.value())[i]=(thirdBank?0.78:holdout?0.68:0.58)*(*samples.value())[i]+env*(0.065*n+
+                    0.045*std::sin(2.0*std::numbers::pi*(thirdBank?659.25:holdout?997.0:730.0)*t));
+            }
+        }
+        const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});
+        QVERIFY(empty);
+        const auto input=musicPrepared?musicPrepared->view():source.value()->view();
+        const auto clean=render::RenderRequest::create(input,input.absolute_range(),
+            *empty.value(),{},*block.value());QVERIFY(clean);
+        auto pcm=render::render_preview(*clean.value(),*base->registry);QVERIFY(pcm);
+        const auto prepared=std::make_shared<const render::RenderResult>(std::move(*pcm.value()));
+        const auto oracleGain=dsp::GainParameters::create(thirdBank?2.75:holdout?3.5:4.0);
+        const auto oracleComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,thirdBank?-23.0:holdout?-24.0:-25.0,thirdBank?2.2:holdout?2.0:1.8,6.0,eightAxes?(holdout?15.0:5.0):10.0,100.0,10.0,0.0,100.0,0.0);
+        QVERIFY(oracleGain&&oracleComp);
+        std::vector<canonical::SlotEdit> oracleEdits{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*oracleGain.value(),false},
+            {canonical::Slot::compressor,base->bindings[4].instance_id,*oracleComp.value(),false}};
+        if(stereoActuator){
+            const auto ms=stereoBandLimited?dsp::StereoMsParameters::create(0.0,holdout?0.8:1.0,false,dsp::MonoBassMode::LR24,250.0,holdout?35.0:30.0):
+                dsp::StereoMsParameters::create(0.0,stereoContraction?(thirdBank?-0.65:holdout&&sevenAxes?-0.85:-1.0):1.5);QVERIFY(ms);
+            oracleEdits.push_back({canonical::Slot::stereo,base->bindings[5].instance_id,*ms.value(),false});
+        }
+        if(allDomains){
+            // Oracle changes the same physical BELL band, within native
+            // automatic gain bounds; anchor is independent of the oracle.
+            const auto& original=std::get<dsp::ParametricEqParameters>(base->bindings[1].parameters).bands().front();
+            const auto band=dsp::EqBandParameters::create(original.band_id(),true,dsp::EqFilterType::BELL,
+                dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,thirdBank?1.0:holdout&&sevenAxes?1.75:2.5,1.4});
+            QVERIFY(band);
+            const auto eq=dsp::ParametricEqParameters::create({*band.value()});QVERIFY(eq);
+            oracleEdits.push_back({canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false});
+        }
+        if(sevenAxes){
+            auto bs=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec();
+            bs.control.range_db=thirdBank?-1.25:holdout?-1.0:-0.5;
+            const auto band=dsp::DynamicEqBandParameters::create(bs);QVERIFY(band);
+            const auto eq=dsp::DynamicEqParameters::create({*band.value()});QVERIFY(eq);
+            const auto ts=dsp::TransientShaperParameters::create(thirdBank?1.5:holdout?1.0:0.5,-1.0);QVERIFY(ts);
+            oracleEdits.push_back({canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*eq.value(),false});
+            oracleEdits.push_back({canonical::Slot::transient,base->bindings[3].instance_id,*ts.value(),false});
+        }
+        if(driveAxis){
+            const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,16.0,2);QVERIFY(p2);
+            oracleEdits.push_back({canonical::Slot::p2,base->bindings[6].instance_id,*p2.value(),false});
+        }
+        const auto oracle=retainedMbeq?canonical::draft_by_instance(*base,oracleEdits):canonical::draft(*base,oracleEdits);QVERIFY(oracle);
+        const auto goldInput=musicReference?musicReference->view():source.value()->view();
+        const auto goldRequest=musicReference?
+            render::RenderRequest::create(goldInput,goldInput.absolute_range(),*empty.value(),{},*block.value()):
+            render::RenderRequest::create(goldInput,goldInput.absolute_range(),oracle->chain,oracle->bindings,*block.value());
+        QVERIFY(goldRequest);
+        const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
+        if(driveAxis){
+            // Independent native stress witness: same oracle upstream graph,
+            // bypass P2 solely in a diagnostic render, never a search offer.
+            auto bypassEdits=oracleEdits;bypassEdits.back().bypass=true;
+            const auto bypass=canonical::draft(*base,bypassEdits);QVERIFY(bypass);
+            const auto req=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+                bypass->chain,bypass->bindings,*block.value());QVERIFY(req);
+            const auto pre=render::render_preview(*req.value(),*base->registry);QVERIFY(pre);
+            double prePeak=0.0,postPeak=0.0;
+            for(std::size_t channel=0;channel<2U;++channel){
+                const auto before=pre.value()->view().channel(channel);
+                const auto after=gold.value()->view().channel(channel);
+                QVERIFY(before&&after&&before.value()->size()==after.value()->size());
+                for(const auto x:*before.value())prePeak=(std::max)(prePeak,std::abs(static_cast<double>(x)));
+                for(const auto x:*after.value())postPeak=(std::max)(postPeak,std::abs(static_cast<double>(x)));
+            }
+            const double driven=prePeak*std::pow(10.0,16.0/20.0);
+            qInfo("V3_P2_DRIVE_STRESS case=%d pre=%.12g driven=%.12g post=%.12g",nonlinear,prePeak,driven,postPeak);
+            QVERIFY(driven>std::pow(10.0,-1.0/20.0));
+            QVERIFY(postPeak<driven);
+        }
+        const std::string fixtureBase=sevenAxes?(holdout?(measuredControl?"v3-seven-axis-holdout-all-control":"v3-seven-axis-holdout-predictive"):allImproving?"v3-seven-axis-all-control":measuredControl?"v3-seven-axis-control":"v3-seven-axis-predictive"):allDomains?(measuredControl?"v3-all-domain-control":"v3-all-domain-predictive"):holdout?(measuredControl?"v3-stereo-holdout-control":"v3-stereo-holdout-predictive"):measuredControl?"v3-joint-stereo-measured-control":reduceModel?"v3-joint-stereo-reduced":reflectProbe?"v3-joint-stereo-reflected":anchorRecovery?"v3-joint-stereo-anchor-recovery":stereoBandLimited?"v3-joint-stereo-bandlimited":stereoContraction?"v3-joint-stereo-contraction":stereoActuator?"v3-joint-stereo-actuator":nonlinear==5?"v3-joint-stereo-ts":nonlinear==6?"v3-joint-stereo-deq":nonlinear==7?"v3-joint-stereo-peq-deq-ts":nonlinear==1?"v3-joint-retained-ts":nonlinear==2?"v3-joint-retained-deq":nonlinear==3?"v3-joint-retained-peq-deq-ts":retainedMbeq?"v3-joint-retained-mbeq":retainedPeq?"v3-joint-retained-peq":transientRich?"v3-joint-transient-rich":"v3-joint-gain-compressor";
+        const std::string fixture=fixtureBase+(thirdBank?"-third":"")+(pairDiagnostic?"-pair-diagnostic":"")+(mixedDiagnostic?"-mixed":"")+(recalibrate?"-recalibrated":"")+(eightAxes?"-attack-axis":"")+(retainedP2?(activeP2?"-active-p2":"-bypassed-p2"):"")+(driveAxis?"-drive-axis":"")+(compareV2?"-matched-v2":"")+(privateMusic?"-private-music":"")+(expandedRadius?"-expanded-radius":"")+(selectiveProbes?"-six-probe":"")+(nearNeutral?"-near-neutral-v1":"");
+        const a::OfflineProductOwnerStamp stamp{81U,82U,83U,fixture,"source",fixture,"reference"};
+        const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
+        QVERIFY(common);
+        const auto pair=a::measure_original_prepared_reference_native_once(prepared->buffer(),
+            a::native_product_original_identity(stamp,a::OriginalProductRole::prepared),common->prepared,
+            gold.value()->buffer(),a::native_product_original_identity(stamp,a::OriginalProductRole::reference),
+            common->reference,common->common,1e-12,true,true,true);
+        QVERIFY(pair);
+        auto spec=common->prepared;
+        QVERIFY(a::bind_product_native_fft_metadata(spec,48000U));
+        QVERIFY(a::bind_original_pair_profile_common(spec,*pair.value()));
+        m10::NativeDefinitionPolicy definitions;
+        definitions.exact_density_floor=1e-12;
+        definitions.exact_current_registry_and_phase6_policy_attested=true;
+        for(std::size_t i=0;i<definitions.records.size();++i){
+            const auto& binding=a::m07_frozen::kBindings[i];
+            definitions.records[i]={std::string(binding.binding_id),std::string(binding.source_feature_id),
+                fixture+"-"+std::to_string(i)};
+        }
+        definitions.records[9].exact_dependency=definitions.records[8].exact_dependency;
+        const m10::P2NativeProductWorkerScope owners{stamp,prepared,base->registry,
+            base->chain,base->bindings,*block.value(),true};
+        const std::string generation=fixture+"-generation",fixedTicket=fixture+"-fixed";
+        const auto fixed=m10::measure_current_product_fixed(owners,*pair.value(),spec,generation,
+            fixedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
+                return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,fixedTicket,spec);
+            });
+        QVERIFY(fixed);
+        const a::m08_frozen::AmountConfig amount{1.0,{1.0,1.0,1.0,1.0},1U};
+        namespace v3=a::engine_v3;
+        const std::array<bool,4> requested{allDomains,true,stereoActuator,true};
+        const auto assessment=a::m11_frozen::assess_native_fixed_targets(*fixed,amount,requested);
+        QVERIFY(assessment.valid_current);
+        qInfo("V3_JOINT_FIXED dynamics=%d loudness=%d all_met=%d",assessment.corrective[1]?1:0,
+            assessment.corrective[3]?1:0,assessment.all_requested_targets_met?1:0);
+        // Initial anchor is fixed independently of the oracle parameters.
+        const auto gain=dsp::GainParameters::create(initialGain);
+        const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,initialRatio,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
+        if(nearNeutral){
+            QVERIFY(retainedPeq&&sevenAxes&&eightAxes&&allDomains&&compareV2&&!stereoBandLimited&&!activeP2);
+            const auto& eq=std::get<dsp::ParametricEqParameters>(base->bindings[1].parameters);
+            const auto& deq=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters);
+            const auto& ts=std::get<dsp::TransientShaperParameters>(base->bindings[3].parameters);
+            QCOMPARE(std::get<dsp::BellPayload>(eq.bands().front().payload()).gain_db,0.0);
+            QCOMPARE(deq.bands().front().spec().control.range_db,-0.01);
+            QCOMPARE(deq.bands().front().spec().control.base_gain_db,0.0);
+            QCOMPARE(ts.attack_amount_db(),0.0);QCOMPARE(ts.sustain_amount_db(),0.0);
+            qInfo("V3_NEAR_NEUTRAL_INIT case=%d policy=near_neutral_v1 gain_db=%.17g ratio=%.17g side_db=%.17g peq_db=%.17g deq_range_db=%.17g ts_attack_db=%.17g ts_sustain_db=%.17g",
+                nonlinear,initialGain,initialRatio,initialSide,initialPeq,initialDeq,initialAttack,initialSustain);
+        }
+        QVERIFY(gain&&comp);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::compressor,base->bindings[4].instance_id,*comp.value(),false}}};
+        const auto center=retainedMbeq?canonical::draft_by_instance(*base,edits):canonical::draft(*base,edits);QVERIFY(center);
+        canonical::SeedPermissions allow;
+        allow.allow_payload_change[0]=true;allow.allow_payload_change[4]=true;
+        allow.allow_activation[4]=true;allow.allow_existing_activation=true;
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> reqs{{
+            {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
+            {canonical::Slot::compressor,edits[1].instance,F::threshold_dbfs,{},{},{}}}};
+        if(retainedMbeq){
+            // Expanded baseline needs the existing ordinary-instance
+            // authority even for a SAME-size delta. Preserve the refusal
+            // without it; no EQ edits or activation authority is added.
+            QVERIFY(!canonical::search_coordinates(*base,*center,reqs,48000,allow));
+            QVERIFY(!canonical::delta_permitted(*base,*center,allow));
+            QVERIFY(canonical::exact_coordinate_draft_current(*base,*center));
+            allow.allow_ordinary_additions=true;
+            QVERIFY(!allow.allow_payload_change[1]&&!allow.allow_activation[1]);
+            QVERIFY(canonical::instance_delta_permitted(*base,*center,allow));
+            QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,*center,allow,assessment.corrective));
+            QCOMPARE(center->chain.instances().size(),base->chain.instances().size());
+            qInfo("V3_RETAINED_MBEQ_AUTHORITY expanded=1 missing_refused=1 same_size=1 eq_edit=0");
+        }
+        if(stereoActuator){
+            // New oracle has a real Stereo target; the existing 2D and 3D
+            // controls above remain unchanged on their original fixtures.
+            const auto cost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,assessment.corrective);
+            qInfo("V3_STEREO_ACTUATOR_GATE case=%d dynamics=%d stereo=%d loudness=%d cost_status=%u cost_valid=%d",
+                nonlinear,assessment.corrective[1]?1:0,assessment.corrective[2]?1:0,assessment.corrective[3]?1:0,
+                static_cast<unsigned>(cost.status),cost.valid_measured()?1:0);
+            if(allDomains)qInfo("V3_ALL_DOMAIN_GATE case=%d tonal=%d",nonlinear,assessment.corrective[0]?1:0);
+            if(!cost.valid_measured()||(allDomains&&!assessment.corrective[0])||!assessment.corrective[1]||!assessment.corrective[2]||!assessment.corrective[3]){
+                qInfo("V3_STEREO_ACTUATOR case=%d unavailable=fixed",nonlinear);
+                if(isoLevel&&(holdout||thirdBank||privateIso))
+                    qInfo("V3_ISO_COHORT_REFUSAL case=%d reason=fixed",nonlinear);
+                return;
+            }
+            if(nearNeutral){
+                for(const auto& v:cost.domain_loss)QVERIFY(v&&std::isfinite(*v));
+                const auto b=m10::balanced_native_target_loss(cost,cost);QVERIFY(b);
+                qInfo("V3_NEAR_NEUTRAL_FIXED case=%d Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g",
+                    nonlinear,*b,*cost.domain_loss[0],*cost.domain_loss[1],*cost.domain_loss[2],*cost.domain_loss[3]);
+            }
+            // Test-only observational diagnostics. No host receipt or Apply
+            // authority; all measurements share the actual Fixed/P/G.
+            const auto reportDiagnostic=[&](const audio::AudioBuffer& pcm,const char* engine,
+                bool compensated,double gainDb,std::optional<double> controlledTarget={},std::size_t replayIndex=0U,const char* stagingArm=nullptr,std::optional<double>* eligibleCost=nullptr){
+                const auto refuse=[&](const char* reason){
+                    if(stagingArm)qInfo("V3_STAGE_RESULT case=%d arm=%s unavailable=%s",nonlinear,stagingArm,reason);
+                    else if(controlledTarget)qInfo("V3_CONTROLLED_TRIAL case=%d engine=%s index=%zu unavailable=%s",
+                        nonlinear,engine,replayIndex,reason);
+                    else if(compensated)qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=%s",nonlinear,engine,reason);
+                    else qInfo("V3_EXTERNAL_MASTER case=%d unavailable=%s",nonlinear,reason);
+                };
+                auto extSpec=spec;
+                extSpec.retain_native_spectral_energy=false;
+                auto observation=a::measure_real_full_owned_pcm_native_once(pcm,std::move(extSpec));
+                if(!observation){refuse("analysis");return;}
+                double actualLufs=0.0,referenceLufs=0.0;
+                if(compensated){
+                    const auto& level=observation.value()->levels.integrated_lufs;
+                    const auto& ref=pair.value()->reference.full_native.levels.integrated_lufs;
+                    if(!level.db||!ref.db||!std::isfinite(*level.db)||!std::isfinite(*ref.db)||
+                       (!stagingArm&&std::abs(*level.db-controlledTarget.value_or(*ref.db))>0.05)){refuse("level_mismatch");return;}
+                    actualLufs=*level.db;referenceLufs=*ref.db;
+                }
+                const auto ticket=fixture+"-diagnostic-"+engine+(stagingArm?std::string("-stage-")+stagingArm:controlledTarget?
+                    "-controlled-"+std::to_string(replayIndex):compensated?"-level-matched":"-raw");
+                auto definition=m10::resolve_original_definitions_from_fixed(*fixed,*pair.value(),stamp,generation,ticket);
+                if(!definition){refuse("definitions");return;}
+                const auto owner=a::native_product_candidate_identity(stamp,ticket);
+                if(!m10::rebind_independent_original_native_pair(*definition,*pair.value(),owner)){refuse("definitions");return;}
+                const auto actual=a::m05m06_real::import_actual_full_source(
+                    observation.value()->levels,observation.value()->tonal,owner,
+                    observation.value()->selected_original_m20_ordinals);
+                if(!actual.source){refuse("source");return;}
+                const auto bound=m10::bind_original_native_triple_from_measured_source(
+                    std::move(*definition),*actual.source,observation.value()->tonal,pcm.view(),
+                    observation.value()->d07_d09,observation.value()->d10_d12,observation.value()->s03_s06,
+                    owner,static_cast<std::int64_t>(observation.value()->exact_observed_active_frames),true);
+                if(!bound.fragments){refuse("bindings");return;}
+                a::m07_frozen::ExactTwentySevenFeatureAssembler assembler{generation,true};
+                const auto admission=a::m07_frozen::collect_existing_m05m06_native_fragments(assembler,*bound.fragments);
+                if(admission.status!=a::m07_frozen::NativeFragmentAdmission::accepted_complete){refuse("features");return;}
+                const auto population=assembler.complete_canonical_population();
+                if(!population){refuse("population");return;}
+                const auto target=m10::diagnostic_native_target_loss(*fixed,*population,amount,assessment.corrective);
+                const auto balanced=m10::balanced_native_target_loss(cost,target);
+                if(!balanced||target.effective_coverage!=cost.effective_coverage||
+                   !std::all_of(target.domain_loss.begin(),target.domain_loss.end(),[](const auto& v){return v&&std::isfinite(*v);})||
+                   !observation.value()->exact_full_resource_m16){refuse("cost");return;}
+                const auto peak=observation.value()->exact_full_resource_m16->global_linear_peak();
+                if(controlledTarget){
+                    const auto safety=a::audit_native_observed_safety(*fixed,*pair.value(),pcm.view(),
+                        observation.value()->levels,observation.value()->tonal,observation.value()->s03_s06,
+                        observation.value()->selected_original_m20_ordinals,*observation.value()->exact_full_resource_m16,
+                        owner,*population,amount,0.0);
+                    double tds=0.0,scaleSum=0.0;
+                    for(std::size_t k=0;k<4U;++k){
+                        const auto scale=(std::max)(1.0,*cost.domain_loss[k]);
+                        scaleSum+=scale;
+                        if(k<3U)tds+=*target.domain_loss[k]/scale;
+                    }
+                    tds*=scaleSum/16.0;
+                    const bool stereoPass=!safety.stereo_required||(safety.stereo&&safety.stereo->passes_hard_gate());
+                    if(eligibleCost&&safety.passes()&&v3::iso_level_within(actualLufs,*controlledTarget))
+                        *eligibleCost=tds;
+                    if(stagingArm)qInfo("V3_STAGE_RESULT case=%d arm=%s status=measured gain_db=%.17g target_lufs=%.17g actual_lufs=%.17g Jtds=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g peak=%d protected=%d stereo=%d eligible=%d",
+                        nonlinear,stagingArm,gainDb,*controlledTarget,actualLufs,tds,
+                        *target.domain_loss[0],*target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],
+                        peak,safety.peak.passes()?1:0,safety.protected_k.is_admissible()?1:0,stereoPass?1:0,
+                        safety.passes()&&v3::iso_level_within(actualLufs,*controlledTarget)?1:0);
+                    else qInfo("V3_CONTROLLED_TRIAL case=%d engine=%s index=%zu status=measured gain_db=%.17g target_lufs=%.17g actual_lufs=%.17g Jtds=%.17g Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g peak=%d protected=%d stereo=%d eligible=%d",
+                        nonlinear,engine,replayIndex,gainDb,*controlledTarget,actualLufs,tds,*balanced,
+                        *target.domain_loss[0],*target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],
+                        peak,safety.peak.passes()?1:0,safety.protected_k.is_admissible()?1:0,stereoPass?1:0,
+                        safety.passes()?1:0);
+                }else if(compensated){
+                    qInfo("V3_LEVEL_MATCHED case=%d engine=%s status=measured frames=%lld gain_db=%.17g reference_lufs=%.17g actual_lufs=%.17g Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g",
+                        nonlinear,engine,static_cast<long long>(pcm.view().frame_count().value()),
+                        gainDb,referenceLufs,actualLufs,*balanced,*target.domain_loss[0],
+                        *target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],peak);
+                }else{
+                    qInfo("V3_EXTERNAL_MASTER case=%d status=measured frames=%lld Jbalanced=%.17g T=%.17g D=%.17g S=%.17g L=%.17g linear_peak=%.17g",
+                        nonlinear,static_cast<long long>(pcm.view().frame_count().value()),*balanced,
+                        *target.domain_loss[0],*target.domain_loss[1],*target.domain_loss[2],*target.domain_loss[3],peak);
+                }
+            };
+            // Uniform double-precision gain only, no limiter, clipping or
+            // change to the original resources. Re-measure native M19 after
+            // scaling; gating may move and a mismatch is explicitly refused.
+            const auto scaledCopy=[](const audio::AudioBuffer& pcm,double gainDb)->std::optional<audio::AudioBuffer>{
+                const auto input=pcm.view();
+                const auto frames=core::FrameCount::create(input.frame_count().value());
+                if(!frames||!std::isfinite(gainDb)||std::abs(gainDb)>24.0)return {};
+                auto scaled=audio::AudioBuffer::create(input.format(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                    core::FrameIndex{0},*frames.value());
+                if(!scaled)return {};
+                const auto factor=std::pow(10.0,gainDb/20.0);
+                for(std::size_t channel=0;channel<input.format().channel_count();++channel){
+                    const auto from=input.channel(channel);
+                    const auto to=scaled.value()->mutable_view().channel(channel);
+                    if(!from||!to||from.value()->size()!=to.value()->size())return {};
+                    for(std::size_t i=0;i<from.value()->size();++i){
+                        const auto x=(*from.value())[i]*factor;
+                        if(!std::isfinite(x))return {};
+                        (*to.value())[i]=x;
+                    }
+                }
+                return std::move(*scaled.value());
+            };
+            const auto reportLevelMatched=[&](const audio::AudioBuffer& pcm,const char* engine){
+                const auto level=analysis::measure_basic_level_scope(pcm.view(),core::FrameIndex{0},
+                    pcm.view().frame_count(),audio::FrameDomainId::SOURCE_PROCESSING_RATE);
+                const auto& ref=pair.value()->reference.full_native.levels.integrated_lufs;
+                if(!level||!level.value()->integrated_lufs.db||!ref.db){
+                    qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=loudness",nonlinear,engine);return;
+                }
+                const auto gainDb=*ref.db-*level.value()->integrated_lufs.db;
+                const auto scaled=scaledCopy(pcm,gainDb);
+                if(!scaled){qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=gain",nonlinear,engine);return;}
+                reportDiagnostic(*scaled,engine,true,gainDb);
+            };
+            // Exact oracle as positive raw control, plus a deliberately
+            // attenuated copy to exercise nonzero compensation in CI.
+            const bool diagnosticControl=!privateMusic&&nonlinear==42479903;
+            if(musicExternal||diagnosticControl){
+                const auto& external=musicExternal?*musicExternal:gold.value()->buffer();
+                reportDiagnostic(external,"external",false,0.0);
+                if(diagnosticControl){
+                    const auto attenuated=scaledCopy(external,-6.0);QVERIFY(attenuated);
+                    reportLevelMatched(*attenuated,"external");
+                }else reportLevelMatched(external,"external");
+            }
+            const auto ms=stereoBandLimited?dsp::StereoMsParameters::create(0.0,0.25,false,dsp::MonoBassMode::LR24,250.0,45.0):
+                dsp::StereoMsParameters::create(0.0,initialSide);QVERIFY(ms);
+            const std::array<canonical::SlotEdit,3> stereoEdits{{edits[0],edits[1],
+                {canonical::Slot::stereo,base->bindings[5].instance_id,*ms.value(),false}}};
+            const auto stereoCenter=canonical::draft(*base,stereoEdits);QVERIFY(stereoCenter);
+            std::vector<canonical::CoordinateRequest> stereoReqs{
+                reqs[0],reqs[1],{canonical::Slot::compressor,edits[1].instance,F::ratio,{},{},{}},
+                {canonical::Slot::stereo,stereoEdits[2].instance,F::side_gain_db,{},{},{}}};
+            if(stereoBandLimited)stereoReqs.push_back({canonical::Slot::stereo,stereoEdits[2].instance,F::low_width_percent,{},{},{}});
+            // No Stereo activation or payload permission in original allow.
+            QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
+            allow.allow_payload_change[5]=true;allow.allow_activation[5]=true;
+            if(allDomains){
+                const auto& eq=std::get<dsp::ParametricEqParameters>(base->bindings[1].parameters);
+                stereoReqs.push_back({canonical::Slot::peq,base->bindings[1].instance_id,F::gain_db,eq.bands().front().band_id(),{},{}});
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
+                allow.allow_payload_change[1]=true;
+            }
+            if(sevenAxes){
+                const auto& eq=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters);
+                stereoReqs.push_back({canonical::Slot::dynamic_eq,base->bindings[2].instance_id,F::range_db,eq.bands().front().spec().band_id,{},{}});
+                stereoReqs.push_back({canonical::Slot::transient,base->bindings[3].instance_id,F::attack_amount_db,{},{},{}});
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
+                allow.allow_payload_change[2]=true;
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
+                allow.allow_payload_change[3]=true;
+            }
+            if(eightAxes)stereoReqs.push_back({canonical::Slot::compressor,edits[1].instance,F::attack_ms,{},{},{}});
+            if(driveAxis){
+                using T=a::m10_frozen::Transform;
+                // Explicit research policy for this stress fixture only.
+                // Native typed limits and fixed Ceiling/Margin stay authoritative.
+                const a::m09_frozen::NativeP2CoordinatePolicy policy{
+                    {T::additive_or_linear,-12.0,0.0,-1.0,1.0},
+                    {T::additive_or_linear,0.0,16.0,0.0,1.0}};
+                QVERIFY(a::m09_frozen::valid_native_p2_coordinate_policy(policy));
+                stereoReqs.push_back({canonical::Slot::p2,base->bindings[6].instance_id,F::p2_drive_db,{},{},policy});
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow));
+                allow.allow_payload_change[6]=true;allow.allow_ordinary_additions=true;
+                auto missingPolicy=stereoReqs;missingPolicy.back().p2_policy.reset();
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,missingPolicy,48000,allow));
+                auto invalidPolicy=stereoReqs;invalidPolicy.back().p2_policy->drive.upper=25.0;
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,invalidPolicy,48000,allow));
+                auto ceilingRequest=stereoReqs;ceilingRequest.back().field=F::p2_ceiling_db_tp;
+                QVERIFY(!canonical::search_coordinates(*base,*stereoCenter,ceilingRequest,48000,allow));
+            }
+            const auto stereoInv=canonical::search_coordinates(*base,*stereoCenter,stereoReqs,48000,allow);
+            QVERIFY(stereoInv);
+            if(driveAxis){
+                const auto& binding=stereoInv->bindings.back();
+                QCOMPARE(binding.initial_physical,12.0);
+                QCOMPARE(binding.transform.lower(),0.0);
+                QCOMPARE(binding.transform.upper(),16.0);
+                QCOMPARE(binding.reference_u,0.0);
+                QCOMPARE(binding.weight,1.0);
+            }
+            std::vector<double> radii{0.75,0.75,signedSchedule?0.025:0.20,stereoContraction?0.25:0.50};
+            if(stereoBandLimited)radii.push_back(5.0);
+            if(allDomains)radii.push_back(0.75);
+            if(sevenAxes){radii.push_back(nearNeutral?0.0025:0.5);radii.push_back(0.5);}
+            if(eightAxes||driveAxis)radii.push_back(2.0);
+            if(expandedRadius){
+                const auto original=radii;
+                QVERIFY(!v3::expanded_multi_secant_radii(*stereoInv,original,2.01));
+                QVERIFY(!v3::expanded_multi_secant_radii(*stereoInv,original,0.99));
+                const auto unchanged=v3::expanded_multi_secant_radii(*stereoInv,original,1.0);
+                QVERIFY(unchanged&&*unchanged==original);
+                const auto expanded=v3::expanded_multi_secant_radii(*stereoInv,original,2.0);
+                QVERIFY(expanded&&expanded->size()==original.size());
+                for(std::size_t j=0;j<original.size();++j){
+                    QVERIFY((*expanded)[j]>=original[j]&&(*expanded)[j]<=2.0*original[j]);
+                    QVERIFY(stereoInv->bindings[j].initial_physical+(*expanded)[j]<=stereoInv->bindings[j].transform.upper()+1e-12);
+                }
+                radii=*expanded;
+                qInfo("V3_RADIUS_EXPANSION case=%d radii=%.12g/%.12g/%.12g/%.12g/%.12g/%.12g/%.12g/%.12g",
+                    nonlinear,radii[0],radii[1],radii[2],radii[3],radii[4],radii[5],radii[6],radii[7]);
+            }
+            const auto axes=radii.size();
+            // CI088 development arm: negative Side and DEQ, small
+            // positive ratio. All old synthetic policies remain unchanged.
+            const std::vector<int> initialSigns=signedSchedule?
+                std::vector<int>{1,1,1,-1,1,-1,1,1}:std::vector<int>{};
+            if(signedSchedule)QVERIFY(nearNeutral&&eightAxes&&compareV2&&axes==8U);
+            const auto probes=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,initialSigns);
+            QVERIFY(probes&&probes->size()==axes+1U);
+            // Independently inspect typed payloads: each axis must move
+            // only its own field, with the expected physical sign.
+            for(std::size_t k=0;k<probes->size();++k){
+                const auto& d=(*probes)[k];
+                const auto& g=std::get<dsp::GainParameters>(d.bindings[0].parameters);
+                const auto& c=std::get<dsp::CompressorParameters>(d.bindings[4].parameters);
+                const auto& m=std::get<dsp::StereoMsParameters>(d.bindings[5].parameters);
+                QVERIFY(std::abs(g.gain_db()-(initialGain+(k==1U?radii[0]:0.0)))<1e-8);
+                QVERIFY(std::abs(c.threshold_dbfs()-(-20.0+(k==2U?radii[1]:0.0)))<1e-8);
+                QVERIFY(std::abs(c.ratio()-(initialRatio+(k==3U?radii[2]:0.0)))<1e-8);
+                QVERIFY(std::abs(m.side_gain_db()-(initialSide+(k==4U?radii[3]*(signedSchedule?-1.0:1.0):0.0)))<1e-8);
+                if(allDomains){
+                    const auto& eq=std::get<dsp::ParametricEqParameters>(d.bindings[1].parameters);
+                    const auto& bell=std::get<dsp::BellPayload>(eq.bands().front().payload());
+                    QVERIFY(std::abs(bell.gain_db-(initialPeq+(k==((eightAxes||driveAxis)?5U:sevenAxes?axes-2U:axes)?radii[(eightAxes||driveAxis)?4U:sevenAxes?axes-3U:axes-1U]:0.0)))<1e-8);
+                    QCOMPARE(bell.frequency_hz,3000.0);
+                    QCOMPARE(bell.q,1.4);
+                }
+                if(sevenAxes){
+                    const auto& eq=std::get<dsp::DynamicEqParameters>(d.bindings[2].parameters);
+                    const auto& ts=std::get<dsp::TransientShaperParameters>(d.bindings[3].parameters);
+                    QVERIFY(std::abs(eq.bands().front().spec().control.range_db-(initialDeq+(k==6U?radii[5]*(signedSchedule?-1.0:1.0):0.0)))<1e-8);
+                    QCOMPARE(eq.bands().front().spec().control.threshold_dbfs,-35.0);
+                    QVERIFY(std::abs(ts.attack_amount_db()-(initialAttack+(k==7U?radii[6]:0.0)))<1e-8);
+                    QCOMPARE(ts.sustain_amount_db(),initialSustain);
+                }
+                if(driveAxis){
+                    const auto& p2=std::get<dsp::StreamingTruePeakLimiterParameters>(d.bindings[6].parameters);
+                    QCOMPARE(p2.drive_db(),12.0+(k==8U?2.0:0.0));
+                    QCOMPARE(p2.ceiling_db_tp(),-1.0);QCOMPARE(p2.margin_percent(),2);
+                    QVERIFY(d.chain.instances()[6]==base->chain.instances()[6]);
+                }
+                if(eightAxes){
+                    QVERIFY(std::abs(c.attack_ms()-(10.0+(k==8U?radii[7]:0.0)))<1e-8);
+                    QCOMPARE(c.release_ms(),100.0);
+                }
+                if(stereoBandLimited){
+                    QVERIFY(m.mono_bass_mode()==dsp::MonoBassMode::LR24);
+                    QCOMPARE(m.mono_bass_cutoff_hz(),250.0);
+                    QVERIFY(std::abs(m.low_band_width_percent()-(45.0+(k==5U?5.0:0.0)))<1e-8);
+                }
+            }
+            // Dedicated opt-in arm: two predeclared local alternatives.
+            // Retain original case 47 with the default single anchor.
+            const std::vector<std::vector<double>> alternatives=anchorRecovery?
+                std::vector<std::vector<double>>{{0.0,0.0,0.0,0.5,-0.5},{-0.5,0.0,0.0,-0.5,0.5}}:
+                std::vector<std::vector<double>>{};
+            if(reflectProbe){
+                std::vector<int> signs(axes,1);signs[3]=-1;
+                const auto reflected=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,signs);
+                QVERIFY(reflected&&reflected->size()==axes+1U);
+                const auto& m=std::get<dsp::StereoMsParameters>((*reflected)[4].bindings[5].parameters);
+                QVERIFY(std::abs(m.side_gain_db()-((stereoContraction?-0.5:0.25)-radii[3]))<1e-8);
+                if(stereoBandLimited)QCOMPARE(m.low_band_width_percent(),45.0);
+                signs[3]=0;QVERIFY(!v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,signs));
+            }
+            const std::vector<std::pair<std::size_t,std::size_t>> diagnosticPairs=mixedDiagnostic?
+                std::vector<std::pair<std::size_t,std::size_t>>{{0U,1U},{1U,2U},{1U,5U},{1U,6U}}:pairDiagnostic?
+                std::vector<std::pair<std::size_t,std::size_t>>{{0U,1U},{0U,2U},{0U,5U},{0U,6U},{1U,2U},{5U,6U}}:
+                std::vector<std::pair<std::size_t,std::size_t>>{};
+            if(pairDiagnostic){
+                // Keep the exact original third-bank options. Recovery is
+                // enabled but must not be used by a full positive pair arm.
+                QVERIFY(reflectProbe&&reduceModel&&!measuredControl&&alternatives.empty());
+            }
+            const std::optional<std::size_t> negativeAxis=mixedDiagnostic?std::optional<std::size_t>{1U}:std::nullopt;
+            if(negativeAxis){
+                std::vector<double> fractions(axes,0.0);fractions[*negativeAxis]=-1.0;
+                const auto negative=v3::multi_secant_draft(*base,*stereoCenter,*stereoInv,radii,fractions);
+                QVERIFY(negative);
+                const auto& c=std::get<dsp::CompressorParameters>(negative->bindings[4].parameters);
+                QVERIFY(std::abs(c.threshold_dbfs()-(-20.0-radii[1]))<1e-8);
+                QCOMPARE(c.ratio(),1.5);
+            }
+            const auto pairReserve=(std::max)(diagnosticPairs.size()+(negativeAxis?1U:0U),(reflectProbe||recalibrate)?std::size_t{1}:std::size_t{0});
+            if(retainedP2&&!driveAxis){
+                QVERIFY(base->inventory.has_p2());
+                QCOMPARE(base->chain.instances()[6].active(),activeP2);
+                QVERIFY(v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,allow,true));
+                QVERIFY(!v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,allow,false));
+                auto overbroad=allow;overbroad.allow_payload_change[6]=true;
+                QVERIFY(!v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,overbroad,true));
+                overbroad=allow;overbroad.allow_activation[6]=true;
+                QVERIFY(!v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,overbroad,true));
+                for(const auto& probe:*probes)
+                    QVERIFY(canonical::protected_product_p2_unchanged(*base,probe));
+            }
+            if(driveAxis){
+                QVERIFY(v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,allow,true,true));
+                QVERIFY(!v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,allow,true,false));
+                auto denied=allow;denied.allow_payload_change[6]=false;
+                QVERIFY(!v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,*stereoInv,denied,true,true));
+                auto bad=*stereoInv;bad.bindings.back().request.field=F::p2_ceiling_db_tp;
+                QVERIFY(!v3::multi_secant_retained_p2_allowed(*base,*stereoCenter,bad,allow,true,true));
+            }
+            // Predeclared reduced probe arm: retain all eight coordinates
+            // in the host diagnostic; freeze TS attack and compressor attack.
+            const std::vector<std::size_t> probeAxes=selectiveProbes?
+                (signedSchedule?std::vector<std::size_t>{0U,2U,3U,4U,5U,6U}:
+                 std::vector<std::size_t>{0U,1U,2U,3U,4U,5U}):std::vector<std::size_t>{};
+            if(signedSchedule){
+                QCOMPARE(radii[2],0.05);
+                qInfo("V3_SIGNED_PROBE_POLICY case=%d policy=signed_neutral_v1 ratio_radius=%.17g side_sign=-1 deq_sign=-1 selective=%d",
+                    nonlinear,radii[2],selectiveProbes?1:0);
+                auto invalidSigns=initialSigns;invalidSigns[3]=0;
+                QVERIFY(!v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
+                    *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,invalidSigns));
+            }
+            const auto probeCount=probeAxes.empty()?axes:probeAxes.size();
+            if(selectiveProbes){
+                QVERIFY(expandedRadius&&compareV2&&eightAxes&&axes==8U);
+                QVERIFY(!v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
+                    *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,false,false,false,{}, {},false,false,false,{0U,0U}));
+            }
+            std::optional<double> controlledLevel;
+            std::vector<canonical::CandidateDraft> controlledV2,controlledV3;
+            if(controlledReplay){
+                const auto& prep=pair.value()->prepared.full_native.levels.integrated_lufs;
+                const auto& ref=pair.value()->reference.full_native.levels.integrated_lufs;
+                if(prep.db&&ref.db&&std::isfinite(*prep.db)&&std::isfinite(*ref.db)){
+                    controlledLevel=(std::min)(*prep.db,*ref.db);
+                    qInfo("V3_CONTROLLED_POLICY case=%d policy=source_reference_min_v1 target_lufs=%.17g prepared_lufs=%.17g reference_lufs=%.17g ceiling_db_tp=0",
+                        nonlinear,*controlledLevel,*prep.db,*ref.db);
+                }else qInfo("V3_CONTROLLED_POLICY case=%d unavailable=loudness",nonlinear);
+            }
+            const auto v3Started=std::chrono::steady_clock::now();
+            const auto result=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,activeP2?-1.0:0.0,nullptr,alternatives,reflectProbe,reduceModel,measuredControl,allImproving,diagnosticPairs,negativeAxis,recalibrate,retainedP2,driveAxis,probeAxes,initialSigns,
+                controlledLevel?&controlledV3:nullptr,isoLevel,false,isoLevel);
+            QVERIFY(result&&!result->authorizes_apply()&&result->active_retained==((sevenAxes?0U:allDomains?2U:3U)+(activeP2&&!driveAxis?1U:0U)));
+            const auto v3Elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now()-v3Started).count();
+            const auto& rr=result->result;
+            if(isoLevel){
+                // An unavailable common anchor on a new programme is a
+                // measured feasibility result, never a successful pair.
+                if((holdout||thirdBank||privateIso)&&!result->anchor_index){
+                    const auto control=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
+                        *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,initialSigns,
+                        nullptr,true,true,true);
+                    QVERIFY(control&&!control->authorizes_apply()&&!control->anchor_index);
+                    const auto& cr=control->result;
+                    QVERIFY(rr.claims==1U&&cr.claims==1U&&rr.trials.size()==1U&&cr.trials.size()==1U&&
+                        result->trial_safety.size()==1U&&control->trial_safety.size()==1U&&
+                        rr.receipts==0U&&cr.receipts==0U&&!rr.selected&&!cr.selected&&!rr.fresh&&!cr.fresh&&
+                        rr.fresh_attempts==0U&&cr.fresh_attempts==0U&&!rr.cancelled&&!cr.cancelled);
+                    QVERIFY(!rr.trials[0].admitted&&!cr.trials[0].admitted);
+                    QCOMPARE(rr.trials[0].measured,cr.trials[0].measured);
+                    QVERIFY(rr.trials[0].balanced_target==cr.trials[0].balanced_target);
+                    const auto& p=result->trial_safety[0];
+                    const auto& q=control->trial_safety[0];
+                    QVERIFY(p.available==q.available&&p.peak_pass==q.peak_pass&&p.protected_pass==q.protected_pass&&
+                        p.stereo_pass==q.stereo_pass&&p.domain_loss==q.domain_loss&&p.integrated_lufs==q.integrated_lufs);
+                    qInfo("V3_ISO_COHORT_REFUSAL case=%d reason=anchor claims=1 measured=%d peak=%d protected=%d stereo=%d",
+                        nonlinear,rr.trials[0].measured?1:0,p.peak_pass?1:0,p.protected_pass?1:0,p.stereo_pass?1:0);
+                    if(!privateIso)return;
+                    // Continue the historical unconstrained V2 baseline
+                    // and ordinary trace on private anchor refusal.
+                }else{
+                QVERIFY(signedSchedule&&result->iso_anchor_lufs&&result->iso_anchor_tds);
+                const auto smallRadius=v3::iso_headroom_gain_radius(1.5,0.89,0.0);
+                QVERIFY(smallRadius&&*smallRadius>0.5&&*smallRadius<0.51);
+                QCOMPARE(v3::iso_headroom_gain_radius(1.5,0.6,0.0).value_or(-1),1.5);
+                QCOMPARE(v3::iso_headroom_gain_radius(1.5,1.0,0.0).value_or(-1),0.05);
+                QVERIFY(!v3::iso_headroom_gain_radius(1.5,std::nullopt,0.0));
+                QVERIFY(!v3::iso_headroom_gain_radius(1.5,0.0,0.0));
+                // Isolated causal feasibility witness on one profile per
+                // synthetic programme. No new search offers or free renders.
+                // All arms use the same fixed compressor perturbation and
+                // the original native anchor's output LUFS.
+                if(!privateMusic&&!selectiveProbes){
+                    QVERIFY(!v3::iso_staging_plan(1.0,false));
+                    QVERIFY(!v3::iso_staging_plan(-7.0,true));
+                    QVERIFY(!v3::iso_staging_plan(std::numeric_limits<double>::quiet_NaN(),true));
+                    QCOMPARE(v3::iso_staging_restore(-20.0,-17.0).value_or(-1),3.0);
+                    QVERIFY(!v3::iso_staging_restore(-40.0,-17.0));
+                    for(const auto* arm:{"unattenuated","attenuated","translated"}){
+                        const std::string label=arm;
+                        const auto plan=v3::iso_staging_plan(label=="unattenuated"?0.0:-3.0,label=="translated");
+                        QVERIFY(plan);
+                        const auto preGain=dsp::GainParameters::create(plan->input_db);
+                        const auto compressor=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+                            dsp::CompressorChannelLink::LINKED_MAX,-20.0+plan->threshold_delta_db,
+                            1.05,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
+                        auto bandSpec=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec();
+                        bandSpec.control.threshold_dbfs+=plan->threshold_delta_db;
+                        const auto band=dsp::DynamicEqBandParameters::create(bandSpec);QVERIFY(band);
+                        const auto deq=dsp::DynamicEqParameters::create({*band.value()});
+                        QVERIFY(preGain&&compressor&&deq);
+                        const std::vector<canonical::SlotEdit> stageEdits{
+                            {canonical::Slot::input_gain,base->bindings[0].instance_id,*preGain.value(),false},
+                            {canonical::Slot::compressor,base->bindings[4].instance_id,*compressor.value(),false},
+                            stereoEdits[2],
+                            {canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*deq.value(),false}};
+                        const auto staged=canonical::draft(*base,stageEdits);QVERIFY(staged);
+                        const auto sourceView=prepared->buffer().view();
+                        const auto preRequest=render::RenderRequest::create(sourceView,sourceView.absolute_range(),
+                            staged->chain,staged->bindings,*block.value());QVERIFY(preRequest);
+                        const auto intermediate=render::render_preview(*preRequest.value(),*base->registry);QVERIFY(intermediate);
+                        auto intermediateSpec=spec;
+                        intermediateSpec.retain_native_spectral_energy=false;
+                        const auto measured=a::measure_real_full_owned_pcm_native_once(intermediate.value()->buffer(),std::move(intermediateSpec));
+                        QVERIFY(measured&&measured.value()->levels.integrated_lufs.db&&measured.value()->exact_full_resource_m16);
+                        const auto preLufs=*measured.value()->levels.integrated_lufs.db;
+                        const auto prePeak=measured.value()->exact_full_resource_m16->global_linear_peak();
+                        const auto restore=v3::iso_staging_restore(preLufs,*result->iso_anchor_lufs);QVERIFY(restore);
+                        const auto postGain=dsp::GainParameters::create(*restore);QVERIFY(postGain);
+                        const canonical::OrdinaryAddition add{staged->chain.instances().size(),
+                            id("be000000-0000-4000-8000-00000000079f"),"rgsml.dsp.gain",*postGain.value()};
+                        const auto restored=canonical::stage_ordinary_additions(base->registry,staged->chain,staged->bindings,
+                            std::span<const canonical::OrdinaryAddition>{&add,1});QVERIFY(restored);
+                        const auto finalRequest=render::RenderRequest::create(sourceView,sourceView.absolute_range(),
+                            restored->chain,restored->bindings,*block.value());QVERIFY(finalRequest);
+                        const auto final=render::render_preview(*finalRequest.value(),*restored->registry);QVERIFY(final);
+                        qInfo("V3_STAGE_PLAN case=%d arm=%s input_db=%.17g threshold_delta_db=%.17g intermediate_lufs=%.17g intermediate_peak=%.17g restore_db=%.17g renders=2",
+                            nonlinear,arm,plan->input_db,plan->threshold_delta_db,preLufs,prePeak,*restore);
+                        reportDiagnostic(final.value()->buffer(),"staging",true,*restore,*result->iso_anchor_lufs,0U,arm);
+                    }
+                }
+                // Selective-profile causal search witness. Shared anchor
+                // already charged in the original round; six additional
+                // full renders per arm, at most one independent replay.
+                // No host receipt or production Apply authority.
+                if(!privateMusic&&selectiveProbes){
+                    QVERIFY(!v3::iso_staging_improves({},1.0));
+                    QVERIFY(!v3::iso_staging_improves(1.0,1.0));
+                    QVERIFY(v3::iso_staging_improves(0.9,1.0));
+                    const auto sourceView=prepared->buffer().view();
+                    for(const auto* placement:{"upstream","postgain","translated"}){
+                        const std::string mode=placement;
+                        const auto plan=v3::iso_staging_plan(mode=="translated"?-3.0:0.0,mode=="translated");
+                        QVERIFY(plan);
+                        auto best=*result->iso_anchor_tds;
+                        std::optional<canonical::CandidateDraft> winner;
+                        std::optional<std::size_t> chosen;
+                        double bestRestore=0.0;
+                        std::size_t renders=0;
+                        for(std::size_t j=0;j<v3::iso_staging_probes.size();++j){
+                            const auto probe=v3::iso_staging_probes[j];
+                            const auto label=mode+"_"+std::to_string(j);
+                            const auto preGain=dsp::GainParameters::create(plan->input_db);
+                            const auto compressor=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+                                dsp::CompressorChannelLink::LINKED_MAX,-20.0+plan->threshold_delta_db,
+                                probe.ratio,6.0,10.0,100.0,10.0,0.0,100.0,0.0);
+                            auto bandSpec=std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec();
+                            bandSpec.control.threshold_dbfs+=plan->threshold_delta_db;
+                            const auto band=dsp::DynamicEqBandParameters::create(bandSpec);QVERIFY(band);
+                            const auto deq=dsp::DynamicEqParameters::create({*band.value()});
+                            const auto& original=std::get<dsp::ParametricEqParameters>(base->bindings[1].parameters).bands().front();
+                            const auto eqBand=dsp::EqBandParameters::create(original.band_id(),true,
+                                dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,probe.peq_db,1.4});
+                            QVERIFY(eqBand);
+                            const auto eq=dsp::ParametricEqParameters::create({*eqBand.value()});
+                            QVERIFY(preGain&&compressor&&deq&&eq);
+                            std::vector<canonical::SlotEdit> stageEdits{
+                                {canonical::Slot::input_gain,base->bindings[0].instance_id,*preGain.value(),false},
+                                {canonical::Slot::compressor,base->bindings[4].instance_id,*compressor.value(),false},
+                                stereoEdits[2],
+                                {canonical::Slot::dynamic_eq,base->bindings[2].instance_id,*deq.value(),false},
+                                {canonical::Slot::peq,base->bindings[1].instance_id,*eq.value(),false}};
+                            const auto staged=canonical::draft(*base,stageEdits);QVERIFY(staged);
+                            const auto preRequest=render::RenderRequest::create(sourceView,sourceView.absolute_range(),
+                                staged->chain,staged->bindings,*block.value());QVERIFY(preRequest);
+                            ++renders;
+                            const auto intermediate=render::render_preview(*preRequest.value(),*base->registry);QVERIFY(intermediate);
+                            auto intermediateSpec=spec;
+                            intermediateSpec.retain_native_spectral_energy=false;
+                            const auto measured=a::measure_real_full_owned_pcm_native_once(intermediate.value()->buffer(),std::move(intermediateSpec));
+                            QVERIFY(measured&&measured.value()->levels.integrated_lufs.db&&measured.value()->exact_full_resource_m16);
+                            const auto preLufs=*measured.value()->levels.integrated_lufs.db;
+                            const auto prePeak=measured.value()->exact_full_resource_m16->global_linear_peak();
+                            const auto restore=v3::iso_staging_restore(preLufs,*result->iso_anchor_lufs);QVERIFY(restore);
+                            const auto correction=dsp::GainParameters::create(*restore);QVERIFY(correction);
+                            std::optional<canonical::CandidateDraft> finalDraft;
+                            if(mode=="upstream"){
+                                stageEdits[0].payload=*correction.value();
+                                finalDraft=canonical::draft(*base,stageEdits);
+                            }else{
+                                const canonical::OrdinaryAddition add{staged->chain.instances().size(),
+                                    id("be000000-0000-4000-8000-00000000079e"),"rgsml.dsp.gain",*correction.value()};
+                                const auto restored=canonical::stage_ordinary_additions(base->registry,staged->chain,staged->bindings,
+                                    std::span<const canonical::OrdinaryAddition>{&add,1});QVERIFY(restored);
+                                finalDraft=canonical::CandidateDraft{restored->registry,restored->chain,restored->bindings,
+                                    restored->before_identity,restored->after_identity};
+                            }
+                            QVERIFY(finalDraft);
+                            const auto finalRequest=render::RenderRequest::create(sourceView,sourceView.absolute_range(),
+                                finalDraft->chain,finalDraft->bindings,*block.value());QVERIFY(finalRequest);
+                            ++renders;
+                            const auto final=render::render_preview(*finalRequest.value(),*finalDraft->registry);QVERIFY(final);
+                            qInfo("V3_STAGE_SEARCH_PLAN case=%d arm=%s probe=%zu ratio=%.17g peq_db=%.17g input_db=%.17g threshold_delta_db=%.17g intermediate_lufs=%.17g intermediate_peak=%.17g restore_db=%.17g renders=2",
+                                nonlinear,label.c_str(),j,probe.ratio,probe.peq_db,plan->input_db,plan->threshold_delta_db,preLufs,prePeak,*restore);
+                            std::optional<double> eligible;
+                            reportDiagnostic(final.value()->buffer(),"staging-search",true,*restore,*result->iso_anchor_lufs,0U,label.c_str(),&eligible);
+                            if(v3::iso_staging_improves(eligible,best)){
+                                best=*eligible;winner=std::move(finalDraft);chosen=j;bestRestore=*restore;
+                            }
+                        }
+                        QCOMPARE(renders,std::size_t{6});
+                        std::size_t fresh=0;bool verified=false;
+                        if(winner){
+                            const auto replay=render::RenderRequest::create(sourceView,sourceView.absolute_range(),
+                                winner->chain,winner->bindings,*block.value());QVERIFY(replay);
+                            ++fresh;
+                            const auto rendered=render::render_preview(*replay.value(),*winner->registry);QVERIFY(rendered);
+                            const auto label=mode+"_fresh";
+                            std::optional<double> eligible;
+                            reportDiagnostic(rendered.value()->buffer(),"staging-search",true,bestRestore,*result->iso_anchor_lufs,0U,label.c_str(),&eligible);
+                            verified=eligible&&std::abs(*eligible-best)<=1e-10*(std::max)(1.0,best);
+                            QVERIFY(verified);
+                        }
+                        qInfo("V3_STAGE_SEARCH_END case=%d placement=%s renders=%zu fresh=%zu selected=%d verified=%d anchor_tds=%.17g best_tds=%.17g",
+                            nonlinear,placement,renders,fresh,chosen?static_cast<int>(*chosen):-1,verified?1:0,*result->iso_anchor_tds,best);
+                    }
+                }
+                // Native host integration of the independent gain actuator.
+                // Both placement arms use the same neutral expanded graph,
+                // freshly bound Fixed and same original target. No P2 or Apply.
+                if(selectiveProbes&&(!privateMusic||privateTerminal)){
+                    const auto terminal=id("be000000-0000-4000-8000-00000000079d");
+                    const auto expanded=v3::iso_terminal_gain_baseline(*base,terminal);QVERIFY(expanded);
+                    QVERIFY(!v3::iso_terminal_gain_baseline(*expanded,terminal));
+                    QVERIFY(expanded->graph_identity!=base->graph_identity);
+                    const auto expandedCenter=canonical::draft_by_instance(*expanded,stereoEdits);QVERIFY(expandedCenter);
+                    auto expandedAllow=allow;expandedAllow.allow_ordinary_additions=true;
+                    const m10::P2NativeProductWorkerScope expandedOwners{stamp,prepared,expanded->registry,
+                        expanded->chain,expanded->bindings,*block.value(),true};
+                    const auto expandedGeneration=generation+"-terminal";
+                    const auto expandedTicket=fixedTicket+"-terminal";
+                    const auto expandedFixed=m10::measure_current_product_fixed(expandedOwners,*pair.value(),spec,expandedGeneration,
+                        expandedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
+                            return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,expandedTicket,spec);
+                        });
+                    QVERIFY(expandedFixed);
+                    const auto expandedAssessment=a::m11_frozen::assess_native_fixed_targets(*expandedFixed,amount,requested);
+                    QVERIFY(expandedAssessment.valid_current&&expandedAssessment.corrective==assessment.corrective);
+                    const auto expandedCost=m10::diagnostic_native_target_loss(*expandedFixed,expandedFixed->measured_fixed,amount,expandedAssessment.corrective);
+                    QVERIFY(expandedCost.valid_measured()&&expandedCost.effective_coverage==cost.effective_coverage);
+                    for(std::size_t k=0;k<4U;++k){
+                        QVERIFY(expandedCost.domain_loss[k]&&cost.domain_loss[k]);
+                        QVERIFY(std::abs(*expandedCost.domain_loss[k]-*cost.domain_loss[k])<=1e-10*(std::max)(1.0,*cost.domain_loss[k]));
+                    }
+                    qInfo("V3_TERMINAL_HOST_FIXED case=%d equivalent=1 T=%.17g D=%.17g S=%.17g L=%.17g",
+                        nonlinear,*expandedCost.domain_loss[0],*expandedCost.domain_loss[1],*expandedCost.domain_loss[2],*expandedCost.domain_loss[3]);
+                    for(const bool useTerminal:{false,true}){
+                        const auto placement=useTerminal?"terminal":"upstream";
+                        const auto requests=v3::iso_terminal_gain_requests(*expanded,stereoReqs,terminal,useTerminal);
+                        QVERIFY(requests&&requests->size()==stereoReqs.size());
+                        QVERIFY((*requests)[0].instance==(useTerminal?terminal:base->bindings[0].instance_id));
+                        QVERIFY(!canonical::search_coordinates(*expanded,*expandedCenter,*requests,48000,allow));
+                        const auto expandedInv=canonical::search_coordinates(*expanded,*expandedCenter,*requests,48000,expandedAllow);
+                        QVERIFY(expandedInv);
+                        const auto expandedStarted=std::chrono::steady_clock::now();
+                        const auto expandedRun=v3::run_multi_secant_round(*expanded,*expandedCenter,*expandedInv,radii,expandedAllow,
+                            expandedOwners,*pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,
+                            nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,initialSigns,
+                            nullptr,true,false,true);
+                        const auto expandedElapsed=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-expandedStarted).count();
+                        QVERIFY(expandedRun&&!expandedRun->authorizes_apply()&&expandedRun->anchor_index&&expandedRun->iso_anchor_lufs&&expandedRun->iso_anchor_tds);
+                        QVERIFY(std::abs(*expandedRun->iso_anchor_lufs-*result->iso_anchor_lufs)<=1e-10);
+                        QVERIFY(std::abs(*expandedRun->iso_anchor_tds-*result->iso_anchor_tds)<=1e-10);
+                        const auto& er=expandedRun->result;
+                        QVERIFY(er.claims<=8U&&er.claims==er.trials.size()&&er.receipts<=er.claims&&er.fresh_attempts<=1U&&!er.cancelled);
+                        if(er.verified()){
+                            QVERIFY(expandedRun->iso_fresh_lufs&&expandedRun->iso_fresh_tds&&
+                                v3::iso_level_within(expandedRun->iso_fresh_lufs,*result->iso_anchor_lufs)&&
+                                *expandedRun->iso_fresh_tds+1e-12<*result->iso_anchor_tds);
+                        }
+                        qInfo("V3_TERMINAL_HOST_END case=%d placement=%s engine=predictive cap=8 claims=%zu receipts=%zu fresh=%zu verified=%d anchor_tds=%.17g target_lufs=%.17g final_tds=%.17g final_lufs=%.17g elapsed_us=%lld",
+                            nonlinear,placement,er.claims,er.receipts,er.fresh_attempts,er.verified()?1:0,
+                            *expandedRun->iso_anchor_tds,*expandedRun->iso_anchor_lufs,
+                            er.verified()?expandedRun->iso_fresh_tds.value_or(-1.0):-1.0,er.verified()?expandedRun->iso_fresh_lufs.value_or(0.0):0.0,static_cast<long long>(expandedElapsed));
+                        const auto iterativeStarted=std::chrono::steady_clock::now();
+                        const auto iterative=v3::run_iso_iterative_round(*expanded,*expandedCenter,*expandedInv,radii,
+                            probeAxes,initialSigns,expandedAllow,expandedOwners,*pair.value(),*expandedFixed,spec,expandedGeneration,
+                            amount,requested,0.0,8U,nullptr,false,true);
+                        const auto iterativeElapsed=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-iterativeStarted).count();
+                        QVERIFY(iterative&&!iterative->authorizes_apply()&&iterative->anchor_tds&&iterative->target_lufs);
+                        QVERIFY(std::abs(*iterative->anchor_tds-*result->iso_anchor_tds)<=1e-10&&
+                            std::abs(*iterative->target_lufs-*result->iso_anchor_lufs)<=1e-10);
+                        QVERIFY(iterative->claims<=8U&&iterative->claims==iterative->trials.size()&&
+                            iterative->receipts<=iterative->claims&&iterative->fresh_attempts<=1U&&!iterative->cancelled);
+                        if(iterative->verified()){
+                            QVERIFY(iterative->fresh_tds&&iterative->fresh_lufs&&
+                                v3::iso_level_within(iterative->fresh_lufs,*result->iso_anchor_lufs)&&
+                                *iterative->fresh_tds+1e-12<*result->iso_anchor_tds);
+                        }
+                        qInfo("V3_TERMINAL_HOST_END case=%d placement=%s engine=iterative cap=8 claims=%zu receipts=%zu fresh=%zu verified=%d anchor_tds=%.17g target_lufs=%.17g final_tds=%.17g final_lufs=%.17g elapsed_us=%lld",
+                            nonlinear,placement,iterative->claims,iterative->receipts,iterative->fresh_attempts,iterative->verified()?1:0,
+                            *iterative->anchor_tds,*iterative->target_lufs,
+                            iterative->fresh_tds.value_or(-1.0),iterative->fresh_lufs.value_or(0.0),static_cast<long long>(iterativeElapsed));
+                    }
+                }
+                QVERIFY(result->iso_gain_radius&&result->trial_safety[0].full_peak);
+                QCOMPARE(*result->iso_gain_radius,v3::iso_headroom_gain_radius(
+                    radii[0],result->trial_safety[0].full_peak,0.0).value_or(-1));
+                const auto p=v3::iso_project_gain({0.0,0.5},{1.5,-0.6},{1,1},0U,-20.0,-20.0);
+                QVERIFY(p&&std::abs((*p)[0]-0.2)<1e-12);
+                QVERIFY(!v3::iso_project_gain({0.0,1.0},{0.1,2.0},{1,1},0U,-20.0,-20.0));
+                QVERIFY(!v3::iso_project_gain({0.0,0.5},{0.0,-0.6},{1,1},0U,-20.0,-20.0));
+                QVERIFY(!v3::iso_project_gain({0.0,0.5},{1.5,-0.6},{1,-1},0U,-20.0,-20.0));
+                QVERIFY(!v3::iso_level_within(-19.94,-20.0));
+                QVERIFY(v3::iso_level_within(-19.96,-20.0));
+                const auto measured=v3::iso_measured_prefix(3.0,-20.0,{3.0,2.0,2.5},{-18.5,-20.6,-20.3},{1,1,-1},0U);
+                QVERIFY(measured&&std::abs((*measured)[0]-0.6)<1e-12&&(*measured)[1]==1.0&&(*measured)[2]==-1.0);
+                const auto reduced=v3::iso_measured_prefix(3.0,-20.0,{3.0,2.0,2.5},{-19.0,-20.6,-20.6},{1,1,-1},0U);
+                QVERIFY(reduced&&std::abs((*reduced)[0]-0.6)<1e-12&&(*reduced)[1]==1.0&&(*reduced)[2]==0.0);
+                QVERIFY(!v3::iso_measured_prefix(3.0,-20.0,{3.0,3.0},{-18.5,-20.6},{1,1},0U));
+                const std::array<std::optional<double>,4> scales{1.,2.,3.,4.},loss{1.,2.,3.,100.};
+                const auto tds=v3::iso_tds_cost(scales,loss);
+                QVERIFY(tds&&std::abs(*tds-1.875)<1e-12);
+                const auto absent=std::numeric_limits<double>::quiet_NaN();
+                qInfo("V3_ISO_POLICY case=%d target_lufs=%.17g anchor_tds=%.17g tolerance_lu=%.17g",
+                    nonlinear,*result->iso_anchor_lufs,*result->iso_anchor_tds,v3::iso_loudness_tolerance_lu);
+                for(std::size_t k=0;k<rr.trials.size();++k){
+                    const auto& t=result->trial_safety[k];
+                    const auto costTds=v3::iso_tds_cost(cost.domain_loss,t.domain_loss);
+                    if(rr.trials[k].admitted)QVERIFY(rr.trials[k].measured&&t.peak_pass&&t.protected_pass&&t.stereo_pass);
+                    qInfo("V3_ISO_TRIAL case=%d trial=%zu native_admitted=%d actual_lufs=%.17g tds=%.17g in_level=%d peak=%d protected=%d stereo=%d T=%.17g D=%.17g S=%.17g L=%.17g",
+                        nonlinear,k,rr.trials[k].admitted?1:0,t.integrated_lufs.value_or(absent),costTds.value_or(absent),
+                        v3::iso_level_within(t.integrated_lufs,*result->iso_anchor_lufs)?1:0,
+                        t.peak_pass?1:0,t.protected_pass?1:0,t.stereo_pass?1:0,
+                        t.domain_loss[0].value_or(absent),t.domain_loss[1].value_or(absent),
+                        t.domain_loss[2].value_or(absent),t.domain_loss[3].value_or(absent));
+                }
+                if(result->nomination){
+                    const auto& m=*result->nomination;
+                    QVERIFY(m.iso_target_lufs&&m.iso_predicted_lufs&&m.iso_best_tds&&m.iso_predicted_tds);
+                    QCOMPARE(*m.iso_target_lufs,*result->iso_anchor_lufs);
+                    QVERIFY(v3::iso_level_within(m.iso_predicted_lufs,*m.iso_target_lufs));
+                    QVERIFY(*m.iso_predicted_tds<*m.iso_best_tds);
+                    qInfo("V3_ISO_NOMINATION case=%d predicted_lufs=%.17g predicted_tds=%.17g best_tds=%.17g",
+                        nonlinear,*m.iso_predicted_lufs,*m.iso_predicted_tds,*m.iso_best_tds);
+                }
+                if(rr.selected){
+                    QVERIFY(result->iso_selected_tds&&*result->iso_selected_tds<*result->iso_anchor_tds);
+                    QVERIFY(v3::iso_level_within(result->trial_safety[*rr.selected].integrated_lufs,*result->iso_anchor_lufs));
+                }
+                if(rr.verified()){
+                    QVERIFY(result->iso_fresh_tds&&*result->iso_fresh_tds<*result->iso_anchor_tds);
+                    QVERIFY(v3::iso_level_within(result->iso_fresh_lufs,*result->iso_anchor_lufs));
+                }
+                qInfo("V3_ISO_END case=%d selected=%d verified=%d selected_tds=%.17g fresh_lufs=%.17g fresh_tds=%.17g",
+                    nonlinear,rr.selected?static_cast<int>(*rr.selected):-1,rr.verified()?1:0,
+                    result->iso_selected_tds.value_or(absent),result->iso_fresh_lufs.value_or(absent),
+                    result->iso_fresh_tds.value_or(absent));
+                const auto controlStart=std::chrono::steady_clock::now();
+                const auto control=v3::run_multi_secant_round(*base,*stereoCenter,*stereoInv,radii,allow,owners,*pair.value(),
+                    *fixed,spec,generation,amount,requested,0.0,nullptr,{},false,true,false,false,{}, {},false,false,false,probeAxes,initialSigns,
+                    nullptr,true,true,true);
+                QVERIFY(control&&!control->authorizes_apply()&&!control->nomination&&control->iso_anchor_lufs&&control->iso_anchor_tds);
+                const auto controlElapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now()-controlStart).count();
+                const auto& cr=control->result;
+                QCOMPARE(*control->iso_anchor_lufs,*result->iso_anchor_lufs);
+                QCOMPARE(*control->iso_anchor_tds,*result->iso_anchor_tds);
+                QVERIFY(control->iso_gain_radius==result->iso_gain_radius);
+                QVERIFY(control->modeled_axes==result->modeled_axes);
+                const auto prefix=probeCount+1U;
+                QVERIFY(rr.claims>=prefix&&cr.claims>=prefix&&cr.claims<=prefix+1U&&cr.fresh_attempts<=1U&&!cr.cancelled);
+                QCOMPARE(cr.claims,prefix+(control->iso_control_attempted?1U:0U));
+                for(std::size_t k=0;k<prefix;++k){
+                    QCOMPARE(cr.trials[k].measured,rr.trials[k].measured);
+                    QCOMPARE(cr.trials[k].admitted,rr.trials[k].admitted);
+                    QVERIFY(cr.trials[k].balanced_target==rr.trials[k].balanced_target);
+                    QVERIFY(control->trial_safety[k].domain_loss==result->trial_safety[k].domain_loss);
+                    QVERIFY(control->trial_safety[k].integrated_lufs==result->trial_safety[k].integrated_lufs);
+                }
+                std::optional<double> minTds=control->iso_anchor_tds;
+                for(std::size_t k=0;k<cr.trials.size();++k){
+                    const auto& t=control->trial_safety[k];
+                    const auto costTds=v3::iso_tds_cost(cost.domain_loss,t.domain_loss);
+                    const bool eligible=cr.trials[k].admitted&&v3::iso_level_within(t.integrated_lufs,*control->iso_anchor_lufs);
+                    if(eligible){
+                        QVERIFY(costTds);
+                        minTds=(std::min)(*minTds,*costTds);
+                    }
+                    if(cr.trials[k].admitted)QVERIFY(cr.trials[k].measured&&t.peak_pass&&t.protected_pass&&t.stereo_pass);
+                    qInfo("V3_ISO_CONTROL_TRIAL case=%d trial=%zu native_admitted=%d actual_lufs=%.17g tds=%.17g eligible=%d peak=%d protected=%d stereo=%d T=%.17g D=%.17g S=%.17g L=%.17g",
+                        nonlinear,k,cr.trials[k].admitted?1:0,t.integrated_lufs.value_or(absent),costTds.value_or(absent),eligible?1:0,
+                        t.peak_pass?1:0,t.protected_pass?1:0,t.stereo_pass?1:0,
+                        t.domain_loss[0].value_or(absent),t.domain_loss[1].value_or(absent),
+                        t.domain_loss[2].value_or(absent),t.domain_loss[3].value_or(absent));
+                }
+                if(cr.selected){
+                    QVERIFY(control->iso_selected_tds&&std::abs(*control->iso_selected_tds-*minTds)<=1e-12);
+                    QVERIFY(*control->iso_selected_tds<*control->iso_anchor_tds);
+                    QVERIFY(cr.trials[*cr.selected].admitted&&v3::iso_level_within(control->trial_safety[*cr.selected].integrated_lufs,*control->iso_anchor_lufs));
+                }else QVERIFY(!(*minTds+1e-12<*control->iso_anchor_tds));
+                if(cr.verified()){
+                    QVERIFY(control->iso_fresh_tds&&*control->iso_fresh_tds<*control->iso_anchor_tds);
+                    QVERIFY(v3::iso_level_within(control->iso_fresh_lufs,*control->iso_anchor_lufs));
+                }
+                qInfo("V3_ISO_CONTROL_END case=%d prefix=%zu claims=%zu attempted=%d selected=%d verified=%d selected_tds=%.17g fresh_lufs=%.17g fresh_tds=%.17g v3_elapsed_us=%lld control_elapsed_us=%lld",
+                    nonlinear,prefix,cr.claims,control->iso_control_attempted?1:0,cr.selected?static_cast<int>(*cr.selected):-1,cr.verified()?1:0,
+                    control->iso_selected_tds.value_or(absent),control->iso_fresh_lufs.value_or(absent),control->iso_fresh_tds.value_or(absent),
+                    static_cast<long long>(v3Elapsed),static_cast<long long>(controlElapsed));
+                const auto reportIsoFresh=[&](const char* arm,const v3::MultiSecantRound& run){
+                    if(!run.result.verified())return;
+                    const auto& d=run.result.fresh->evidence().target.domain_loss;
+                    for(const auto& item:d)QVERIFY(item&&std::isfinite(*item));
+                    qInfo("V3_ISO_FRESH_DOMAINS case=%d arm=%s T=%.17g D=%.17g S=%.17g L=%.17g",
+                        nonlinear,arm,*d[0],*d[1],*d[2],*d[3]);
+                };
+                qInfo("V3_ISO_GAIN_RADIUS case=%d arm=predictive original_db=%.17g anchor_peak=%.17g ceiling_db=0 radius_db=%.17g",
+                    nonlinear,radii[0],*result->trial_safety[0].full_peak,*result->iso_gain_radius);
+                qInfo("V3_ISO_GAIN_RADIUS case=%d arm=control original_db=%.17g anchor_peak=%.17g ceiling_db=0 radius_db=%.17g",
+                    nonlinear,radii[0],*control->trial_safety[0].full_peak,*control->iso_gain_radius);
+                reportIsoFresh("predictive",*result);
+                reportIsoFresh("control",*control);
+                const auto corrected=v3::iso_iterative_gain_fraction(0.0,-20.4,-20.0,2.0);
+                QVERIFY(corrected&&std::abs(*corrected-0.2)<1e-12);
+                QVERIFY(!v3::iso_iterative_gain_fraction(0.9,-20.4,-20.0,2.0));
+                QVERIFY(!v3::iso_iterative_gain_fraction(0.0,-20.4,-20.0,0.0));
+                QVERIFY(!v3::iso_iterative_gain_fraction(0.0,absent,-20.0,2.0));
+                auto iterativeAxes=probeAxes;
+                if(iterativeAxes.empty())for(std::size_t j=0;j<axes;++j)iterativeAxes.push_back(j);
+                for(const bool residualPriority:{false,true}){
+                const auto iterativeStart=std::chrono::steady_clock::now();
+                const auto iterative=v3::run_iso_iterative_round(*base,*stereoCenter,*stereoInv,radii,
+                    iterativeAxes,initialSigns,allow,owners,*pair.value(),*fixed,spec,generation,amount,
+                    requested,0.0,probeCount+2U,nullptr,residualPriority,true);
+                QVERIFY(iterative&&!iterative->authorizes_apply()&&!iterative->cancelled);
+                const auto iterativeElapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now()-iterativeStart).count();
+                QVERIFY(iterative->target_lufs&&iterative->anchor_tds&&iterative->best_tds);
+                QCOMPARE(*iterative->target_lufs,*result->iso_anchor_lufs);
+                QCOMPARE(*iterative->anchor_tds,*result->iso_anchor_tds);
+                QVERIFY(iterative->iso_gain_radius==result->iso_gain_radius);
+                qInfo("V3_ISO_GAIN_RADIUS case=%d arm=%s original_db=%.17g anchor_peak=%.17g ceiling_db=0 radius_db=%.17g",
+                    nonlinear,residualPriority?"guided":"iterative",radii[0],*result->trial_safety[0].full_peak,*iterative->iso_gain_radius);
+                QVERIFY(iterative->claims>=1U&&iterative->claims<=probeCount+2U&&
+                    iterative->claims==iterative->trials.size()&&iterative->fresh_attempts<=1U);
+                std::size_t admitted=0U;double bestTds=*iterative->anchor_tds;std::size_t bestIndex=0U;
+                for(std::size_t k=0;k<iterative->trials.size();++k){
+                    const auto& t=iterative->trials[k];
+                    if(t.admitted){++admitted;QVERIFY(t.measured&&t.peak_pass&&t.protected_pass&&t.stereo_pass);}
+                    const bool eligible=t.admitted&&t.tds&&v3::iso_level_within(t.lufs,*iterative->target_lufs);
+                    QCOMPARE(t.eligible,eligible);
+                    const bool accepted=k>0&&eligible&&*t.tds+1e-12<bestTds;
+                    QCOMPARE(t.accepted,accepted);
+                    if(accepted){bestTds=*t.tds;bestIndex=k;}
+                    if(t.correction){
+                        QVERIFY(k>1U&&!iterative->trials[k-1U].correction&&iterative->trials[k-1U].admitted);
+                        QCOMPARE(t.axis,iterative->trials[k-1U].axis);
+                        QVERIFY(!v3::iso_level_within(iterative->trials[k-1U].lufs,*iterative->target_lufs));
+                    }
+                    qInfo("%s case=%d trial=%zu axis=%zu correction=%d measured=%d admitted=%d eligible=%d accepted=%d peak=%d protected=%d stereo=%d actual_lufs=%.17g tds=%.17g T=%.17g D=%.17g S=%.17g L=%.17g",
+                        residualPriority?"V3_ISO_ITER_PRIORITY_TRIAL":"V3_ISO_ITER_TRIAL",nonlinear,k,t.axis,t.correction?1:0,t.measured?1:0,t.admitted?1:0,t.eligible?1:0,t.accepted?1:0,
+                        t.peak_pass?1:0,t.protected_pass?1:0,t.stereo_pass?1:0,t.lufs.value_or(absent),t.tds.value_or(absent),
+                        t.domains[0].value_or(absent),t.domains[1].value_or(absent),t.domains[2].value_or(absent),t.domains[3].value_or(absent));
+                }
+                QCOMPARE(admitted,iterative->receipts);
+                QCOMPARE(bestTds,*iterative->best_tds);
+                QCOMPARE(iterative->selected.has_value(),bestIndex!=0U);
+                if(iterative->selected){QCOMPARE(*iterative->selected,bestIndex);QCOMPARE(iterative->fresh_attempts,std::size_t{1});}
+                else QCOMPARE(iterative->fresh_attempts,std::size_t{0});
+                if(iterative->verified()){
+                    QVERIFY(iterative->fresh_tds&&*iterative->fresh_tds<*iterative->anchor_tds);
+                    QVERIFY(v3::iso_level_within(iterative->fresh_lufs,*iterative->target_lufs));
+                    for(const auto& d:iterative->fresh_domains)QVERIFY(d&&std::isfinite(*d));
+                }
+                qInfo("%s case=%d cap=%zu claims=%zu receipts=%zu selected=%d fresh=%zu verified=%d selected_tds=%.17g fresh_lufs=%.17g fresh_tds=%.17g elapsed_us=%lld T=%.17g D=%.17g S=%.17g L=%.17g",
+                    residualPriority?"V3_ISO_ITER_PRIORITY_END":"V3_ISO_ITER_END",nonlinear,probeCount+2U,iterative->claims,iterative->receipts,iterative->selected?static_cast<int>(*iterative->selected):-1,
+                    iterative->fresh_attempts,iterative->verified()?1:0,*iterative->best_tds,
+                    iterative->fresh_lufs.value_or(absent),iterative->fresh_tds.value_or(absent),static_cast<long long>(iterativeElapsed),
+                    iterative->fresh_domains[0].value_or(absent),iterative->fresh_domains[1].value_or(absent),
+                    iterative->fresh_domains[2].value_or(absent),iterative->fresh_domains[3].value_or(absent));
+                }
+                }
+            }
+            QVERIFY(rr.claims>=1U&&rr.claims<=probeCount+2U+alternatives.size()+pairReserve&&rr.trials.size()==rr.claims);
+            if(compareV2){
+                QVERIFY(!reflectProbe&&!recalibrate&&alternatives.empty()&&diagnosticPairs.empty()&&axes==8U);
+                const auto endpointPermissions=canonical::direct_endpoint_permissions(allow,assessment.corrective);
+                const std::vector<canonical::SeedStreamEntry> stream{{{},canonical::SeedDisposition::ready,*stereoCenter}};
+                const auto matchedCap=static_cast<std::uint32_t>(probeCount+2U);
+                canonical::SearchBudget budget;budget.total_attempts=matchedCap+1U;budget.seed_attempts=1U;
+                budget.refinement.max_attempts=matchedCap-1U;budget.refinement.balanced_residual_priority=true;
+                budget.refinement.coordinate_pair_blocks=true;budget.refinement.finer_second_pass=true;
+                QVERIFY(canonical::valid_search_budget(budget));
+                const auto coordinates=[&](const canonical::CandidateDraft& d){
+                    return canonical::search_coordinates(*base,d,stereoReqs,48000,endpointPermissions);
+                };
+                std::string v2Failure;
+                const auto start=std::chrono::steady_clock::now();
+                const auto v2=canonical::run_native_search_experiment(*base,stream,owners,*pair.value(),
+                    *fixed,spec,generation,amount,requested,0.0,true,budget,endpointPermissions,coordinates,
+                    nullptr,nullptr,nullptr,canonical::engine_v2.selection,&v2Failure,controlledLevel?&controlledV2:nullptr);
+                const auto elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+                    std::chrono::steady_clock::now()-start).count();
+                QVERIFY2(v2,v2Failure.c_str());
+                QVERIFY(v2->engine.id==canonical::EngineId::v2&&!v2->authorizes_apply()&&!v2->search.cancelled);
+                QVERIFY(v2->host_trial_calls<=matchedCap&&v2->fresh_attempts<=1U&&rr.claims<=matchedCap&&rr.fresh_attempts<=1U);
+                QCOMPARE(v2->host_trial_calls,v2->search.qualification_attempts);
+                QVERIFY(!v2->search.parallel_seeds_requested&&v2->search.screen.trials.size()==1U);
+                const auto& anchor=v2->search.screen.trials.front();
+                QVERIFY(!rr.trials.empty());
+                QCOMPARE(anchor.measured,rr.trials[0].measured);QCOMPARE(anchor.admissible,rr.trials[0].admitted);
+                // V2 seed selection exposes balanced_target only for an
+                // admitted seed. V3 retains the diagnostic cost even for
+                // a measured veto. Compare like semantics, not presence
+                // of a selection-only field against a diagnostic field.
+                QCOMPARE(anchor.balanced_target.has_value(),anchor.admissible);
+                if(anchor.admissible){
+                    QVERIFY(rr.trials[0].balanced_target);
+                    QVERIFY(std::abs(*anchor.balanced_target-*rr.trials[0].balanced_target)<1e-8*(1.0+std::abs(*anchor.balanced_target)));
+                }else{
+                    QCOMPARE(v2->host_trial_calls,std::size_t{1});
+                    QCOMPARE(rr.claims,std::size_t{1});
+                    QVERIFY(v2->host_receipts_retained==0U&&rr.receipts==0U&&
+                        v2->fresh_attempts==0U&&rr.fresh_attempts==0U&&
+                        !v2->host_verified_proposal_ready()&&!rr.verified()&&!rr.selected);
+                }
+                QVERIFY(!result->trial_safety.empty());
+                const auto& anchorSafety=result->trial_safety.front();
+                QCOMPARE(anchor.observation.has_value(),anchorSafety.available);
+                if(anchor.observation){
+                    QCOMPARE(anchor.observation->peak_pass,anchorSafety.peak_pass);
+                    QCOMPARE(anchor.observation->protected_pass,anchorSafety.protected_pass);
+                    QCOMPARE(anchor.observation->stereo_pass,anchorSafety.stereo_pass);
+                }
+                const double nan=std::numeric_limits<double>::quiet_NaN();
+                // Report existing serial seed/IDIR observations, never render
+                // again or alter host selection. Balanced diagnostic is derived
+                // from the native Fixed scale and measured ledger losses,
+                // including a refused observation; it is not a rank key.
+                QVERIFY(!v2->search.discarded_refinement&&!v2->search.complements&&
+                    !v2->search.peak_repairs&&!v2->search.tonal_gain&&!v2->search.mbeq_repairs);
+                const auto reportV2Trial=[&](std::size_t trial,int phase,int slot,int pass,
+                    bool measured,bool admitted,bool accepted,std::int64_t us,
+                    const std::optional<canonical::AttemptObservation>& observation){
+                    double balanced=nan;
+                    if(measured&&observation){
+                        auto target=cost;
+                        target.j_target=observation->raw_target;
+                        target.domain_loss=observation->domain_target;
+                        balanced=m10::balanced_native_target_loss(cost,target).value_or(nan);
+                    }
+                    const auto domain=[&](std::size_t k){return observation?observation->domain_target[k].value_or(nan):nan;};
+                    qInfo("V3_V2_NATIVE_TRIAL case=%d trial=%zu phase=%d slot=%d pass=%d measured=%d admitted=%d accepted=%d elapsed_us=%lld observed=%d peak=%d protected=%d stereo=%d Jbalanced=%.17g raw=%.17g T=%.17g D=%.17g S=%.17g L=%.17g",
+                        nonlinear,trial,phase,slot,pass,measured?1:0,admitted?1:0,accepted?1:0,
+                        static_cast<long long>(us),observation?1:0,
+                        observation&&observation->peak_pass?1:0,observation&&observation->protected_pass?1:0,
+                        observation&&observation->stereo_pass?1:0,balanced,
+                        observation?observation->raw_target.value_or(nan):nan,domain(0),domain(1),domain(2),domain(3));
+                    return balanced;
+                };
+                std::size_t traceIndex=0;
+                const auto seedBalanced=reportV2Trial(traceIndex++,0,-1,-1,anchor.measured,anchor.admissible,
+                    v2->search.screen.winner.has_value(),anchor.elapsed_us,anchor.observation);
+                if(anchor.balanced_target)QVERIFY(std::isfinite(seedBalanced)&&
+                    std::abs(seedBalanced-*anchor.balanced_target)<=1e-10*(1.0+std::abs(seedBalanced)));
+                QCOMPARE(std::isfinite(seedBalanced),rr.trials[0].balanced_target.has_value());
+                if(rr.trials[0].balanced_target)
+                    QVERIFY(std::abs(seedBalanced-*rr.trials[0].balanced_target)<=1e-8*(1.0+std::abs(seedBalanced)));
+                qInfo("V3_MATCHED_COMMON_ANCHOR case=%d measured=%d admitted=%d observed=%d peak=%d protected=%d stereo=%d peak_reason=%d protected_reason=%d stereo_reason=%d Jbalanced=%.17g",
+                    nonlinear,anchor.measured?1:0,anchor.admissible?1:0,anchorSafety.available?1:0,
+                    anchorSafety.peak_pass?1:0,anchorSafety.protected_pass?1:0,anchorSafety.stereo_pass?1:0,
+                    anchorSafety.peak_reason,anchorSafety.protected_reason,anchorSafety.stereo_reason,seedBalanced);
+                if(v2->search.refinement){
+                    QVERIFY(v2->search.refinement->ledger.reconciled());
+                    for(const auto& item:v2->search.refinement->ledger.attempts){
+                        const auto score=reportV2Trial(traceIndex++,1,static_cast<int>(item.block),
+                            static_cast<int>(item.pass_index),item.measured,item.admissible,item.accepted,
+                            item.elapsed_us,item.observation);
+                        if(item.admissible)QVERIFY(std::isfinite(score));
+                    }
+                }
+                QCOMPARE(traceIndex,v2->host_trial_calls);
+                qInfo("V3_V2_NATIVE_TRACE_END case=%d claims=%zu choice=%d fresh=%zu verified=%d",
+                    nonlinear,traceIndex,v2->choice?(*v2->choice==canonical::SearchFinalChoice::refined?1:0):-1,
+                    v2->fresh_attempts,v2->host_verified_proposal_ready()?1:0);
+                qInfo("V3_V2_MATCHED_REFINEMENT case=%d engine=V2 cap=%u claims=%zu receipts=%zu fresh=%zu verified=%d Jbalanced=%.12g Jdiagnostic=%.12g elapsed_us=%lld",
+                    nonlinear,matchedCap,v2->host_trial_calls,v2->host_receipts_retained,v2->fresh_attempts,
+                    v2->host_verified_proposal_ready()?1:0,v2->total?v2->total->balanced_target:nan,v2->total?v2->total->total:nan,
+                    static_cast<long long>(elapsed));
+                qInfo("V3_V2_MATCHED_REFINEMENT case=%d engine=V3 cap=%u claims=%zu receipts=%zu fresh=%zu verified=%d Jbalanced=%.12g Jdiagnostic=%.12g elapsed_us=%lld",
+                    nonlinear,matchedCap,rr.claims,rr.receipts,rr.fresh_attempts,rr.verified()?1:0,
+                    rr.selected?rr.trials[*rr.selected].balanced_target.value_or(nan):nan,
+                    rr.selected?rr.trials[*rr.selected].diagnostic_total.value_or(nan):nan,static_cast<long long>(v3Elapsed));
+                const auto reportDomains=[&](const char* engine,const std::array<std::optional<double>,4>& d){
+                    qInfo("V3_V2_MATCHED_DOMAINS case=%d engine=%s T=%.12g D=%.12g S=%.12g L=%.12g",
+                        nonlinear,engine,d[0].value_or(nan),d[1].value_or(nan),d[2].value_or(nan),d[3].value_or(nan));
+                };
+                if(v2->host_verified_proposal_ready()){
+                    QVERIFY(v2->selected_evidence);
+                    for(const auto& d:v2->selected_evidence->target.domain_loss)QVERIFY(d&&std::isfinite(*d));
+                    reportDomains("V2",v2->selected_evidence->target.domain_loss);
+                }
+                if(rr.verified()){
+                    for(const auto& d:result->measured_domain_loss)QVERIFY(d&&std::isfinite(*d));
+                    reportDomains("V3",result->measured_domain_loss);
+                }
+                // Controlled-level replay is a separate observational arm:
+                // every admitted raw draft, including repeated identities,
+                // same pre-search target, no feedback into either search.
+                if(controlledLevel){
+                    QCOMPARE(controlledV2.size(),v2->host_receipts_retained);
+                    QCOMPARE(controlledV3.size(),rr.receipts);
+                    const auto replayBank=[&](const std::vector<canonical::CandidateDraft>& bank,const char* engine){
+                        qInfo("V3_CONTROLLED_BANK case=%d engine=%s count=%zu",nonlinear,engine,bank.size());
+                        for(std::size_t i=0;i<bank.size();++i){
+                            const auto refuse=[&](const char* reason){
+                                qInfo("V3_CONTROLLED_TRIAL case=%d engine=%s index=%zu unavailable=%s",nonlinear,engine,i,reason);
+                            };
+                            const auto job=canonical::NativeDraftJob::recreate(*base,bank[i],owners);
+                            if(!job){refuse("identity");continue;}
+                            const auto rendered=job->execute();
+                            if(!rendered||!job->result_has_expected_scope(*rendered.value())){refuse("render");continue;}
+                            const auto& pcm=rendered.value()->buffer();
+                            const auto level=analysis::measure_basic_level_scope(pcm.view(),core::FrameIndex{0},
+                                pcm.view().frame_count(),audio::FrameDomainId::SOURCE_PROCESSING_RATE);
+                            if(!level||!level.value()->integrated_lufs.db){refuse("loudness");continue;}
+                            const auto gainDb=*controlledLevel-*level.value()->integrated_lufs.db;
+                            const auto scaled=scaledCopy(pcm,gainDb);
+                            if(!scaled){refuse("gain");continue;}
+                            reportDiagnostic(*scaled,engine,true,gainDb,controlledLevel,i);
+                        }
+                    };
+                    const auto replayStart=std::chrono::steady_clock::now();
+                    replayBank(controlledV2,"V2");replayBank(controlledV3,"V3");
+                    qInfo("V3_CONTROLLED_END case=%d elapsed_us=%lld",nonlinear,
+                        static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(
+                            std::chrono::steady_clock::now()-replayStart).count()));
+                }
+                // Outside both timed searches and their evaluation budgets:
+                // rebuild only the final verified draft, check its PCM
+                // digest against the independent fresh replay, then apply
+                // a diagnostic scalar gain to a separate buffer.
+                if(privateMusic||diagnosticControl){
+                    const auto reportVerified=[&](const char* engine,
+                        const canonical::CandidateDraft* draft,const canonical::FreshNativeReplay* fresh){
+                        if(!draft||!fresh||!fresh->conformance().native_numerical_evidence_passed()){
+                            qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=not_verified",nonlinear,engine);return;
+                        }
+                        const auto job=canonical::NativeDraftJob::recreate(*base,*draft,owners);
+                        if(!job||draft->candidate_identity!=fresh->evidence().candidate_identity){
+                            qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=identity",nonlinear,engine);return;
+                        }
+                        const auto rendered=job->execute();
+                        if(!rendered||!job->result_has_expected_scope(*rendered.value())||
+                           rgsml::app::internal::native_pcm_sha256(rendered.value()->view()).toStdString()!=fresh->evidence().fresh_pcm_sha256){
+                            qInfo("V3_LEVEL_MATCHED case=%d engine=%s unavailable=pcm_digest",nonlinear,engine);return;
+                        }
+                        reportLevelMatched(rendered.value()->buffer(),engine);
+                    };
+                    reportVerified("V2",v2->host_verified_proposal_ready()?&*v2->selected_candidate:nullptr,
+                        v2->fresh?&*v2->fresh:nullptr);
+                    // Matched arm has no fallback, reflection, recalibration,
+                    // or diagnostic probes. Resolve by fresh identity, never
+                    // assume the nomination was selected.
+                    const auto witnessGraphs=v3::multi_secant_probes(*base,*stereoCenter,*stereoInv,radii,initialSigns);
+                    const canonical::CandidateDraft* selected=nullptr;
+                    if(rr.verified()&&rr.fresh&&witnessGraphs){
+                        const auto& identity=rr.fresh->evidence().candidate_identity;
+                        for(const auto& graph:*witnessGraphs)
+                            if(graph.candidate_identity==identity)selected=&graph;
+                        if(result->nomination&&result->nomination->draft.candidate_identity==identity)
+                            selected=&result->nomination->draft;
+                    }
+                    reportVerified("V3",selected,rr.fresh?&*rr.fresh:nullptr);
+                }
+            }
+            QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
+            QCOMPARE(result->trial_safety.size(),rr.trials.size());
+            if(!measuredControl&&rr.receipts>=probeCount+1U)QVERIFY(result->swapped_ticket_refused);
+            if(selectiveProbes){
+                for(const auto axis:result->modeled_axes)
+                    QVERIFY(std::binary_search(probeAxes.begin(),probeAxes.end(),axis));
+                qInfo("V3_SELECTIVE_PROBES case=%d planned=%zu modeled=%zu claims=%zu",nonlinear,probeCount,result->modeled_axes.size(),rr.claims);
+            }
+            if(measuredControl){
+                QVERIFY(!result->nomination&&!result->swapped_ticket_refused);
+                QVERIFY(result->control_axes.empty()||(result->control_axes.size()>=2U&&result->control_axes.size()<=(allImproving?axes:2U)));
+                if(allImproving){
+                    for(const auto axis:result->control_axes)QVERIFY(std::find(result->modeled_axes.begin(),result->modeled_axes.end(),axis)!=result->modeled_axes.end());
+                    qInfo("V3_ALL_IMPROVING_CONTROL case=%d chosen=%zu attempted=%d",nonlinear,result->control_axes.size(),result->measured_control_attempted?1:0);
+                }
+                if(result->measured_control_attempted)QCOMPARE(rr.claims,result->anchor_attempts+axes+1U+result->reflection_attempts);
+            }else QVERIFY(!result->measured_control_attempted&&result->control_axes.empty());
+            qInfo("V3_STEREO_MATCHED_CONTROL case=%d enabled=%d attempted=%d axes=%zu first=%d second=%d",
+                nonlinear,measuredControl?1:0,result->measured_control_attempted?1:0,result->control_axes.size(),
+                result->control_axes.empty()?-1:static_cast<int>(result->control_axes[0]),
+                result->control_axes.size()<2U?-1:static_cast<int>(result->control_axes[1]));
+            QVERIFY(result->modeled_axes.size()<=axes);
+            for(std::size_t j=0;j<result->modeled_axes.size();++j){
+                QVERIFY(result->modeled_axes[j]<axes);
+                if(j)QVERIFY(result->modeled_axes[j]>result->modeled_axes[j-1U]);
+            }
+            const bool sideModeled=std::find(result->modeled_axes.begin(),result->modeled_axes.end(),3U)!=result->modeled_axes.end();
+            qInfo("V3_STEREO_REDUCTION case=%d enabled=%d axes=%zu modeled=%zu side_modeled=%d",
+                nonlinear,reduceModel?1:0,axes,result->modeled_axes.size(),sideModeled?1:0);
+            QVERIFY(result->anchor_attempts>=1U&&result->anchor_attempts<=1U+alternatives.size());
+            if(result->anchor_index){
+                QVERIFY(*result->anchor_index<rr.trials.size()&&rr.trials[*result->anchor_index].admitted);
+                QCOMPARE(*result->anchor_index+1U,result->anchor_attempts);
+                for(std::size_t k=0;k<*result->anchor_index;++k)QVERIFY(!rr.trials[k].admitted);
+            }else{
+                QVERIFY(!result->nomination&&!rr.selected&&rr.receipts==0U);
+            }
+            qInfo("V3_STEREO_ANCHOR case=%d attempts=%zu index=%d cap=%zu",
+                nonlinear,result->anchor_attempts,result->anchor_index?static_cast<int>(*result->anchor_index):-1,
+                probeCount+2U+alternatives.size()+pairReserve);
+            QVERIFY(result->reflection_attempts<=(reflectProbe?1U:0U));
+            std::size_t reflectedAxes=0U;
+            for(std::size_t j=0;j<result->probe_signs.size();++j){
+                const int sign=result->probe_signs[j];QVERIFY(sign==1||sign==-1);
+                const int planned=initialSigns.empty()?1:initialSigns[j];
+                if(sign!=planned)++reflectedAxes;
+            }
+            QVERIFY(reflectedAxes<=result->reflection_attempts);
+            qInfo("V3_STEREO_REFLECTION case=%d attempts=%zu admitted_axes=%zu side_sign=%d",
+                nonlinear,result->reflection_attempts,reflectedAxes,result->probe_signs.size()>3U?result->probe_signs[3]:0);
+            for(std::size_t k=0;k<result->trial_safety.size();++k){
+                const auto& d=result->trial_safety[k];
+                qInfo("V3_STEREO_ACTUATOR_SAFETY case=%d trial=%zu available=%d peak=%d protected=%d stereo=%d peak_reason=%d protected_reason=%d stereo_reason=%d low_end=%d linear_peak=%.12g",
+                    nonlinear,k,d.available?1:0,d.peak_pass?1:0,d.protected_pass?1:0,d.stereo_pass?1:0,
+                    d.peak_reason,d.protected_reason,d.stereo_reason,d.low_end_ordinal,
+                    d.full_peak.value_or(std::numeric_limits<double>::quiet_NaN()));
+                if(allDomains)qInfo("V3_ALL_DOMAIN_TONAL case=%d trial=%zu T=%.12g",nonlinear,k,d.domain_loss[0].value_or(std::numeric_limits<double>::quiet_NaN()));
+                qInfo("V3_STEREO_DOMAIN_LOSS case=%d trial=%zu D=%.12g S=%.12g L=%.12g",
+                    nonlinear,k,d.domain_loss[1].value_or(std::numeric_limits<double>::quiet_NaN()),
+                    d.domain_loss[2].value_or(std::numeric_limits<double>::quiet_NaN()),
+                    d.domain_loss[3].value_or(std::numeric_limits<double>::quiet_NaN()));
+                for(std::size_t j=0;j<d.protected_vetoes.size();++j)if(d.protected_vetoes[j])
+                    qInfo("V3_STEREO_ACTUATOR_PROTECTED case=%d trial=%zu binding=%zu id=%s vetoes=%zu",
+                        nonlinear,k,j,std::string(a::m07_frozen::kBindings[j].binding_id).c_str(),d.protected_vetoes[j]);
+            }
+            QVERIFY(!result->negative_diagnostic_admitted||result->negative_diagnostic_attempted);
+            if(!mixedDiagnostic)QVERIFY(!result->negative_diagnostic_attempted&&!result->negative_diagnostic_admitted);
+            const std::size_t negativeAttempts=result->negative_diagnostic_attempted?1U:0U;
+            if(mixedDiagnostic)qInfo("V3_NEGATIVE_DIAGNOSTIC case=%d axis=1 attempted=%d admitted=%d",nonlinear,
+                result->negative_diagnostic_attempted?1:0,result->negative_diagnostic_admitted?1:0);
+            if(!mixedDiagnostic)QVERIFY(!result->signed_diagnostic);
+            if(mixedDiagnostic&&result->negative_diagnostic_admitted&&result->nomination&&
+               result->nomination->fractions[1]<0.0&&rr.selected&&*rr.selected==8U){
+                QVERIFY(result->signed_diagnostic);
+                const auto& d=*result->signed_diagnostic;
+                QVERIFY(rr.trials[8].balanced_target);
+                QVERIFY(std::abs(d.measured_total-*rr.trials[8].balanced_target)<=1e-8*(1.0+d.measured_total));
+                qInfo("V3_SIGNED_SECANT_TOTAL case=%d linear=%.17g signed=%.17g measured=%.17g",
+                    nonlinear,d.linear_total,d.signed_total,d.measured_total);
+                for(std::size_t z=0;z<4U;++z){
+                    QVERIFY(d.negative_linear[z]&&d.negative_measured[z]&&d.curvature_rms[z]&&
+                        d.nomination_linear[z]&&d.nomination_signed[z]&&d.nomination_measured[z]);
+                    qInfo("V3_SIGNED_SECANT_DOMAIN case=%d domain=%zu negative_linear=%.17g negative_measured=%.17g curvature_rms=%.17g linear=%.17g signed=%.17g measured=%.17g",
+                        nonlinear,z,*d.negative_linear[z],*d.negative_measured[z],*d.curvature_rms[z],
+                        *d.nomination_linear[z],*d.nomination_signed[z],*d.nomination_measured[z]);
+                }
+            }
+            if(mixedDiagnostic)qInfo("V3_SIGNED_SECANT_STATUS case=%d available=%d",nonlinear,result->signed_diagnostic?1:0);
+            std::size_t pairAttempts=0U;
+            if(pairDiagnostic&&result->anchor_index)QCOMPARE(result->pair_diagnostics.size(),diagnosticPairs.size());
+            if(!pairDiagnostic)QVERIFY(result->pair_diagnostics.empty());
+            for(std::size_t k=0;k<result->pair_diagnostics.size();++k){
+                const auto& d=result->pair_diagnostics[k];
+                QCOMPARE(d.first,diagnosticPairs[k].first);QCOMPARE(d.second,diagnosticPairs[k].second);
+                if(d.attempted){
+                    ++pairAttempts;
+                    if(mixedDiagnostic)QVERIFY(result->negative_diagnostic_admitted);
+                    QCOMPARE(result->reflection_attempts,std::size_t{0});
+                    QCOMPARE(result->modeled_axes.size(),axes);
+                    QVERIFY(std::all_of(result->probe_signs.begin(),result->probe_signs.end(),[](int sign){return sign==1;}));
+                }
+                QVERIFY(!d.admitted||d.attempted);QCOMPARE(d.reconciled,d.admitted);
+                if(d.reconciled)for(std::size_t z=0;z<4U;++z){
+                    QVERIFY(d.rms_standardized_interaction[z]&&d.cells[z]>0U);
+                    QVERIFY(std::isfinite(*d.rms_standardized_interaction[z])&&*d.rms_standardized_interaction[z]>=0.0);
+                }
+                qInfo("V3_PAIR_INTERACTION case=%d i=%zu j=%zu attempted=%d admitted=%d reconciled=%d T=%.12g D=%.12g S=%.12g L=%.12g",
+                    nonlinear,d.first,d.second,d.attempted?1:0,d.admitted?1:0,d.reconciled?1:0,
+                    d.rms_standardized_interaction[0].value_or(-1.0),d.rms_standardized_interaction[1].value_or(-1.0),
+                    d.rms_standardized_interaction[2].value_or(-1.0),d.rms_standardized_interaction[3].value_or(-1.0));
+            }
+            if(pairDiagnostic)qInfo("V3_PAIR_DIAGNOSTIC_SUMMARY case=%d pairs=%zu attempts=%zu",nonlinear,result->pair_diagnostics.size(),pairAttempts);
+            if(!recalibrate)QVERIFY(!result->recalibrated_nomination&&!result->recalibration_attempted&&!result->recalibration_admitted);
+            QVERIFY(!result->recalibration_admitted||result->recalibration_attempted);
+            if(result->recalibration_attempted){
+                QVERIFY(result->recalibrated_nomination&&result->nomination);
+                QCOMPARE(result->reflection_attempts,std::size_t{0});
+                QVERIFY(result->recalibrated_nomination->projections<=16U*axes);
+                QVERIFY(result->recalibrated_nomination->predicted<result->recalibrated_nomination->best_observed);
+            }
+            if(recalibrate)qInfo("V3_RECALIBRATION case=%d nominated=%d attempted=%d admitted=%d predicted=%.17g best=%.17g",
+                nonlinear,result->recalibrated_nomination?1:0,result->recalibration_attempted?1:0,result->recalibration_admitted?1:0,
+                result->recalibrated_nomination?result->recalibrated_nomination->predicted:-1.0,
+                result->recalibrated_nomination?result->recalibrated_nomination->best_observed:-1.0);
+            if(rr.selected)QVERIFY(*rr.selected<rr.trials.size()-pairAttempts-negativeAttempts);
+            if(result->nomination){
+                QCOMPARE(rr.claims,result->anchor_attempts+probeCount+1U+result->reflection_attempts+pairAttempts+negativeAttempts+(result->recalibration_attempted?1U:0U));
+                for(std::size_t j=0;j<result->probe_signs.size();++j)if(result->probe_signs[j]<0)
+                    QVERIFY(result->nomination->fractions[j]<=0.0);
+                QVERIFY(result->nomination->fractions.size()==axes&&result->nomination->projections<=16U*result->modeled_axes.size());
+                QVERIFY(result->swapped_ticket_refused);
+                for(std::size_t j=0;j<axes;++j)if(std::find(result->modeled_axes.begin(),result->modeled_axes.end(),j)==result->modeled_axes.end())
+                    QCOMPARE(result->nomination->fractions[j],0.0);
+                if(!sideModeled&&stereoBandLimited&&!holdout&&!allDomains){
+                    const auto& m=std::get<dsp::StereoMsParameters>(result->nomination->draft.bindings[5].parameters);
+                    QCOMPARE(m.side_gain_db(),0.5);
+                }
+                if(stereoBandLimited)qInfo("V3_STEREO_BANDLIMITED_LOW_WIDTH fraction=%.12g",result->nomination->fractions[4]);
+                QVERIFY(result->nomination->cells[2]>0U);
+                if(allDomains){
+                    const auto& eq=std::get<dsp::ParametricEqParameters>(result->nomination->draft.bindings[1].parameters);
+                    const auto& bell=std::get<dsp::BellPayload>(eq.bands().front().payload());
+                    qInfo("V3_ALL_DOMAIN_MODEL case=%d tonal_cells=%zu peq_fraction=%.12g peq_gain=%.12g",nonlinear,result->nomination->cells[0],result->nomination->fractions[sevenAxes?4U:axes-1U],bell.gain_db);
+                }
+                if(sevenAxes){
+                    const auto& predicted=result->nomination->projected_domain_loss;
+                    const auto& fixedLoss=result->nomination->fixed_domain_loss;
+                    double normalizedSum=0.0,scaleSum=0.0;
+                    for(std::size_t d=0;d<4U;++d){
+                        QVERIFY(predicted[d]&&fixedLoss[d]);
+                        QVERIFY(std::isfinite(*predicted[d])&&std::isfinite(*fixedLoss[d]));
+                        const double scale=(std::max)(1.0,*fixedLoss[d]);
+                        normalizedSum+=*predicted[d]/scale;scaleSum+=scale;
+                    }
+                    QVERIFY(std::abs(normalizedSum*scaleSum/16.0-result->nomination->predicted)
+                        <=1e-8*(1.0+std::abs(result->nomination->predicted)));
+                    qInfo("V3_PROJECTED_DOMAINS case=%d T=%.17g D=%.17g S=%.17g L=%.17g fixedT=%.17g fixedD=%.17g fixedS=%.17g fixedL=%.17g",
+                        nonlinear,*predicted[0],*predicted[1],*predicted[2],*predicted[3],
+                        *fixedLoss[0],*fixedLoss[1],*fixedLoss[2],*fixedLoss[3]);
+                    const auto& eq=std::get<dsp::DynamicEqParameters>(result->nomination->draft.bindings[2].parameters);
+                    const auto& ts=std::get<dsp::TransientShaperParameters>(result->nomination->draft.bindings[3].parameters);
+                    qInfo("V3_SEVEN_AXIS_MODEL case=%d deq_fraction=%.12g ts_fraction=%.12g deq_range=%.12g ts_attack=%.12g",nonlinear,
+                        result->nomination->fractions[5],result->nomination->fractions[6],
+                        eq.bands().front().spec().control.range_db,ts.attack_amount_db());
+                }
+                for(std::size_t k=sevenAxes?4U:allDomains?2U:1U;k<=3U;++k){
+                    QVERIFY(result->nomination->draft.bindings[k]==base->bindings[k]);
+                    QVERIFY(result->nomination->draft.chain.instances()[k]==base->chain.instances()[k]);
+                }
+                if(retainedP2&&!driveAxis)QVERIFY(canonical::protected_product_p2_unchanged(*base,result->nomination->draft));
+                if(driveAxis){
+                    const auto& p2=std::get<dsp::StreamingTruePeakLimiterParameters>(result->nomination->draft.bindings[6].parameters);
+                    QVERIFY(std::abs(p2.drive_db()-(12.0+2.0*result->nomination->fractions[7]))<1e-8);
+                    QCOMPARE(p2.ceiling_db_tp(),-1.0);QCOMPARE(p2.margin_percent(),2);
+                    QVERIFY(result->nomination->draft.chain.instances()[6]==base->chain.instances()[6]);
+                    qInfo("V3_P2_DRIVE_MODEL case=%d fraction=%.12g drive=%.12g",nonlinear,result->nomination->fractions[7],p2.drive_db());
+                }
+                if(eightAxes){
+                    const auto& c=std::get<dsp::CompressorParameters>(result->nomination->draft.bindings[4].parameters);
+                    QVERIFY(std::abs(c.attack_ms()-(10.0+radii[7]*result->nomination->fractions[7]))<1e-8);
+                    qInfo("V3_EIGHT_AXIS_MODEL case=%d attack_fraction=%.12g attack_ms=%.12g",nonlinear,result->nomination->fractions[7],c.attack_ms());
+                }
+                qInfo("V3_STEREO_ACTUATOR_MODEL case=%d projections=%zu refused=%zu stereo_cells=%zu fractions=%.12g/%.12g/%.12g/%.12g best=%.12g predicted=%.12g",
+                    nonlinear,result->nomination->projections,result->nomination->guard_refused,result->nomination->cells[2],
+                    result->nomination->fractions[0],result->nomination->fractions[1],result->nomination->fractions[2],
+                    result->nomination->fractions[3],result->nomination->best_observed,result->nomination->predicted);
+            }
+            for(std::size_t k=0;k<rr.trials.size();++k){
+                const auto& row=rr.trials[k];
+                qInfo("V3_STEREO_ACTUATOR_TRIAL case=%d trial=%zu measured=%d admitted=%d Jbalanced=%.12g",
+                    nonlinear,k,row.measured?1:0,row.admitted?1:0,
+                    row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            if(rr.selected){
+                QVERIFY(*rr.selected<rr.trials.size()&&rr.trials[*rr.selected].admitted);
+                QCOMPARE(rr.fresh_attempts,std::size_t{1});
+            }else QCOMPARE(rr.fresh_attempts,std::size_t{0});
+            if(retainedP2){
+                for(std::size_t k=0;k<rr.trials.size();++k)if(rr.trials[k].admitted){
+                    const auto& d=result->trial_safety[k];
+                    QVERIFY(d.peak_pass&&d.protected_pass&&d.stereo_pass&&d.full_peak);
+                }
+                qInfo("V3_RETAINED_P2 case=%d active=%d retained=%zu claims=%zu receipts=%zu fresh=%zu verified=%d",
+                    nonlinear,activeP2?1:0,result->active_retained,rr.claims,rr.receipts,rr.fresh_attempts,rr.verified()?1:0);
+            }
+            qInfo("V3_STEREO_ACTUATOR case=%d claims=%zu receipts=%zu nominated=%d selected=%d fresh=%zu verified=%d stereo_loss=%.12g Jbalanced=%.12g",
+                nonlinear,rr.claims,rr.receipts,result->nomination?1:0,rr.selected?static_cast<int>(*rr.selected):-1,
+                rr.fresh_attempts,rr.verified()?1:0,
+                result->measured_domain_loss[2].value_or(std::numeric_limits<double>::quiet_NaN()),
+                rr.selected?rr.trials[*rr.selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            return;
+        }
+        const auto inv=canonical::search_coordinates(*base,*center,reqs,48000,allow);QVERIFY(inv);
+        const std::array<double,2> displacements{-1.0,1.0};
+        canonical::SearchBudget budget;budget.total_attempts=6U;budget.seed_attempts=4U;
+        QVERIFY(canonical::valid_search_budget(budget));
+        std::string fixedFailure;
+        const auto cost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,assessment.corrective,&fixedFailure);
+        qInfo("V3_JOINT_FIXED_COST status=%u dynamics_coverage=%.17g loudness_coverage=%.17g actual_dynamics_coverage=%.17g detail=%s",
+            static_cast<unsigned>(cost.status),assessment.coverage[1].value_or(-1.0),
+            assessment.coverage[3].value_or(-1.0),cost.effective_coverage[1].value_or(-1.0),fixedFailure.c_str());
+        for(std::size_t k=0;k<fixed->measured_fixed.size();++k){
+            const auto& binding=a::m07_frozen::kBindings[k];
+            if(static_cast<std::size_t>(binding.domain)!=1U)continue;
+            const auto& components=fixed->measured_fixed[k].configured;
+            double supported=0.0;
+            for(const auto& component:components)
+                if(component.current_valid)supported+=component.paired_native_support;
+            qInfo("V3_JOINT_SUPPORT binding=%s components=%zu support_sum=%.17g",
+                std::string(binding.binding_id).c_str(),components.size(),supported);
+        }
+        if(nonlinear){
+            // Preserve original placement: Gain -> PEQ -> DEQ -> TS ->
+            // Compressor. Retained modules remain unchanged in every
+            // candidate. No commutation assumption for the nonlinear DSP.
+            const auto count=static_cast<std::size_t>((nonlinear&1?1:0)+(nonlinear&2?1:0)+(retainedPeq?1:0));
+            if(!cost.valid_measured()||!assessment.corrective[1]||!assessment.corrective[3]){
+                qInfo("V3_SECANT_RETAINED case=%d retained=%zu unavailable=fixed status=%u",
+                    nonlinear,count,static_cast<unsigned>(cost.status));return;
+            }
+            const std::atomic<bool> cancelledSecant{true};
+            QVERIFY(!v3::run_joint_secant_round(*base,*center,*inv,0U,1U,0.75,allow,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0,&cancelledSecant));
+            QVERIFY(!v3::run_joint_secant_round(*base,*center,*inv,1U,0U,0.75,allow,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0));
+            const auto tested=v3::run_joint_secant_round(*base,*center,*inv,0U,1U,0.75,allow,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0);
+            QVERIFY(tested&&!tested->authorizes_apply()&&tested->active_retained==count);
+            const auto& rr=tested->result;
+            QVERIFY(rr.claims>=1U&&rr.claims<=4U&&rr.trials.size()==rr.claims);
+            QVERIFY(rr.receipts<=rr.claims&&rr.fresh_attempts<=1U&&!rr.cancelled);
+            if(tested->nomination){
+                QCOMPARE(rr.claims,std::size_t{4});
+                if(stereoFixture)qInfo("V3_SECANT_STEREO_SUPPORT case=%d cells=%zu",nonlinear,tested->nomination->cells[2]);
+                QVERIFY(tested->nomination->predicted<tested->nomination->best_observed);
+                for(std::size_t k=0;k<base->bindings.size();++k)if(k!=0U&&k!=4U){
+                    QVERIFY(tested->nomination->draft.bindings[k]==base->bindings[k]);
+                    QVERIFY(tested->nomination->draft.chain.instances()[k]==base->chain.instances()[k]);
+                }
+            }
+            for(std::size_t k=0;k<rr.trials.size();++k){
+                const auto& row=rr.trials[k];
+                qInfo("V3_SECANT_RETAINED_TRIAL case=%d trial=%zu measured=%d admitted=%d Jbalanced=%.12g",
+                    nonlinear,k,row.measured?1:0,row.admitted?1:0,
+                    row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            if(rr.selected){
+                QVERIFY(*rr.selected<rr.trials.size()&&rr.trials[*rr.selected].admitted);
+                QCOMPARE(rr.fresh_attempts,std::size_t{1});
+            }else QCOMPARE(rr.fresh_attempts,std::size_t{0});
+            qInfo("V3_SECANT_RETAINED case=%d retained=%zu claims=%zu receipts=%zu nominated=%d fresh=%zu verified=%d selected=%d predicted=%.12g Jbalanced=%.12g",
+                nonlinear,count,rr.claims,rr.receipts,tested->nomination?1:0,rr.fresh_attempts,rr.verified()?1:0,
+                rr.selected?static_cast<int>(*rr.selected):-1,
+                tested->nomination?tested->nomination->predicted:std::numeric_limits<double>::quiet_NaN(),
+                rr.selected?rr.trials[*rr.selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            if(stereoFixture){
+                const std::array<canonical::CoordinateRequest,3> multiReqs{{
+                    reqs[0],reqs[1],
+                    {canonical::Slot::compressor,edits[1].instance,F::ratio,{},{},{}}}};
+                const auto multiInv=canonical::search_coordinates(*base,*center,multiReqs,48000,allow);
+                QVERIFY(multiInv);
+                const std::vector<double> radii{0.75,0.75,0.20};
+                const auto probes=v3::multi_secant_probes(*base,*center,*multiInv,radii);
+                QVERIFY(probes&&probes->size()==4U);
+                QVERIFY(!v3::multi_secant_probes(*base,*center,*multiInv,{0.75,0.0,0.20}));
+                QVERIFY(!v3::run_multi_secant_round(*base,*center,*multiInv,radii,allow,owners,*pair.value(),
+                    *fixed,spec,generation,amount,requested,0.0,&cancelledSecant));
+                const auto multi=v3::run_multi_secant_round(*base,*center,*multiInv,radii,allow,owners,*pair.value(),
+                    *fixed,spec,generation,amount,requested,0.0);
+                QVERIFY(multi&&!multi->authorizes_apply()&&multi->active_retained==count);
+                const auto& mr=multi->result;
+                QVERIFY(mr.claims>=1U&&mr.claims<=5U&&mr.trials.size()==mr.claims);
+                QVERIFY(mr.receipts<=mr.claims&&mr.fresh_attempts<=1U&&!mr.cancelled);
+                if(multi->nomination){
+                    QCOMPARE(mr.claims,std::size_t{5});
+                    QVERIFY(multi->nomination->fractions.size()==3U);
+                    QVERIFY(multi->nomination->projections<=48U);
+                    QVERIFY(multi->nomination->predicted<multi->nomination->best_observed);
+                    for(std::size_t k=0;k<base->bindings.size();++k)if(k!=0U&&k!=4U){
+                        QVERIFY(multi->nomination->draft.bindings[k]==base->bindings[k]);
+                        QVERIFY(multi->nomination->draft.chain.instances()[k]==base->chain.instances()[k]);
+                    }
+                    qInfo("V3_MULTI_SECANT_MODEL case=%d projections=%zu refused=%zu fractions=%.12g/%.12g/%.12g best=%.12g predicted=%.12g",
+                        nonlinear,multi->nomination->projections,multi->nomination->guard_refused,
+                        multi->nomination->fractions[0],multi->nomination->fractions[1],multi->nomination->fractions[2],
+                        multi->nomination->best_observed,multi->nomination->predicted);
+                }
+                for(std::size_t k=0;k<mr.trials.size();++k){
+                    const auto& row=mr.trials[k];
+                    qInfo("V3_MULTI_SECANT_TRIAL case=%d trial=%zu measured=%d admitted=%d Jbalanced=%.12g",
+                        nonlinear,k,row.measured?1:0,row.admitted?1:0,
+                        row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+                }
+                if(mr.selected){
+                    QVERIFY(*mr.selected<mr.trials.size()&&mr.trials[*mr.selected].admitted);
+                    QCOMPARE(mr.fresh_attempts,std::size_t{1});
+                }else QCOMPARE(mr.fresh_attempts,std::size_t{0});
+                qInfo("V3_MULTI_SECANT case=%d claims=%zu receipts=%zu nominated=%d selected=%d fresh=%zu verified=%d Jbalanced=%.12g",
+                    nonlinear,mr.claims,mr.receipts,multi->nomination?1:0,
+                    mr.selected?static_cast<int>(*mr.selected):-1,mr.fresh_attempts,mr.verified()?1:0,
+                    mr.selected?mr.trials[*mr.selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            }
+            return;
+        }
+        if(retainedPeq||retainedMbeq){
+            // Independent native render of both translated graphs, not
+            // model-produced PCM. The retained non-neutral PEQ is immutable.
+            const auto translated=v3::matched_gain_threshold_drafts(*base,*center,*inv,0U,1U,0.75,allow);
+            QVERIFY(translated);
+            const auto retainedIndex=retainedMbeq?base->bindings.size()-1U:1U;
+            QVERIFY(translated->translated.bindings[retainedIndex]==base->bindings[retainedIndex]);
+            QVERIFY(translated->gain_only.bindings[retainedIndex]==base->bindings[retainedIndex]);
+            QCOMPARE(translated->gain_only.chain.instances().size(),base->chain.instances().size());
+            QCOMPARE(translated->translated.chain.instances().size(),base->chain.instances().size());
+            QVERIFY(translated->gain_only.chain.instances()[retainedIndex]==base->chain.instances()[retainedIndex]);
+            QVERIFY(translated->translated.chain.instances()[retainedIndex]==base->chain.instances()[retainedIndex]);
+            const auto renderDraft=[&](const canonical::CandidateDraft& d){
+                const auto rq=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+                    d.chain,d.bindings,*block.value());
+                return rq?std::optional{render::render_preview(*rq.value(),*base->registry)}:std::nullopt;
+            };
+            const auto initial=renderDraft(*center),shifted=renderDraft(translated->translated);
+            QVERIFY(initial&&shifted&&*initial&&*shifted);
+            const auto x=initial->value()->view().channel(0),y=shifted->value()->view().channel(0);
+            QVERIFY(x&&y);QCOMPARE(x.value()->size(),y.value()->size());
+            double energy=0.0,error=0.0;
+            const double scale=std::pow(10.0,0.75/20.0);
+            for(std::size_t k=0;k<x.value()->size();++k){
+                const double predicted=scale*(*x.value())[k];
+                const double e=(*y.value())[k]-predicted;
+                energy+=predicted*predicted;error+=e*e;
+            }
+            QVERIFY(energy>0.0&&std::isfinite(error));
+            const double relative=std::sqrt(error/energy);
+            qInfo("V3_RETAINED_%s_PCM relative_rms=%.17g",retainedMbeq?"MBEQ":"PEQ",relative);
+            QVERIFY(relative<1e-3);
+            // Do not change any native guard to manufacture admission.
+            if(!cost.valid_measured()||!assessment.corrective[1]||!assessment.corrective[3]){
+                qInfo("V3_RETAINED_%s_HOST unavailable=fixed status=%u",retainedMbeq?"MBEQ":"PEQ",static_cast<unsigned>(cost.status));
+                return;
+            }
+            const auto strict=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+                owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,3U);
+            QVERIFY(strict&&strict->result.claims==1U&&!strict->result.selected&&!strict->result.fresh);
+            const auto expanded=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+                owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,3U,nullptr,
+                retainedMbeq?v3::GainNominationScope::retained_terminal_mbeq:v3::GainNominationScope::retained_intervening_peq);
+            QVERIFY(expanded&&!expanded->authorizes_apply());
+            const auto& rr=expanded->result;
+            QVERIFY(rr.claims<=3U&&rr.fresh_attempts<=1U&&!rr.cancelled);
+            QCOMPARE(rr.claims,rr.trials.size());
+            if(!rr.step)QVERIFY(rr.claims==1U&&!rr.selected&&!rr.fresh);
+            else QCOMPARE(rr.claims,std::size_t{3});
+            qInfo("V3_RETAINED_%s_HOST claims=%zu receipts=%zu nominated=%d fresh=%zu verified=%d strict_refused=1",
+                retainedMbeq?"MBEQ":"PEQ",rr.claims,rr.receipts,rr.step?1:0,rr.fresh_attempts,rr.verified()?1:0);
+            return;
+        }
+        std::string jointFailure;
+        // No oracle graph, payload, score or receipt reaches this call.
+        const auto result=v3::run_native_coordinated_gain_round(*base,*center,*inv,0U,1U,
+            displacements,{},owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,budget,allow,nullptr,&jointFailure);
+        if(!transientRich){
+            // Preserve CI022/023's observed insufficient-coverage case
+            // as a negative regression; never classify it as a solve.
+            QCOMPARE(cost.status,m10::TargetCostStatus::insufficient_effective_coverage);
+            QVERIFY(!result);
+            QVERIFY(jointFailure.find("fixed_target:")==0U);
+            qInfo("V3_JOINT_COVERAGE_REFUSAL preserved=1");
+            return;
+        }
+        QVERIFY(assessment.corrective[1]&&assessment.corrective[3]);
+        QVERIFY2(cost.valid_measured(),fixedFailure.c_str());
+        QVERIFY2(result,jointFailure.c_str());
+        QVERIFY(!result->authorizes_apply());
+        if(!assessment.corrective[1]||!assessment.corrective[3]){
+            QVERIFY(!result->measured&&result->plan.pairs.empty());
+            qInfo("V3_JOINT_NATIVE unavailable=1 reason=corrective_mask");
+        }else{
+            QVERIFY(result->plan.pairs.size()==2U&&result->measured);
+            const auto& measured=*result->measured;
+            QCOMPARE(measured.host_trial_calls,std::size_t{4});
+            QVERIFY(measured.fresh_attempts<=1U&&measured.total_attempts()<=budget.total_attempts);
+            QCOMPARE(measured.search.screen.trials.size(),std::size_t{4});
+            for(const auto& trial:measured.search.screen.trials){
+                qInfo("V3_JOINT_NATIVE index=%zu measured=%d admitted=%d Jbalanced=%.12g",
+                    trial.stream_index,trial.measured?1:0,trial.admissible?1:0,
+                    trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            qInfo("V3_JOINT_NATIVE_SUMMARY claims=%zu receipts=%zu fresh=%zu verified=%d",
+                measured.host_trial_calls,measured.host_receipts_retained,measured.fresh_attempts,
+                measured.host_verified_proposal_ready()?1:0);
+        }
+        // Explicit research-only receipt retention on the true measured
+        // Gain -> Compressor output. The ordinary candidate policy stays
+        // unchanged. Local suffix witness is not a Product proposal.
+        const auto stageContext=canonical::qualification_context(owners,*fixed,generation,amount,requested,0.0);
+        QVERIFY(stageContext);
+        const auto stageEvidence=canonical::evaluate_host_native_trial(*base,*center,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,*stageContext,nullptr,canonical::NativeTonalRetention::mean_psd);
+        QVERIFY(stageEvidence&&stageEvidence->admissible_diagnostic()&&stageEvidence->measured_tonal_spectrum);
+        const auto plainEvidence=canonical::evaluate_host_native_trial(*base,*center,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,*stageContext);
+        QVERIFY(plainEvidence&&!plainEvidence->measured_tonal_spectrum);
+        QVERIFY(plainEvidence->ticket==stageEvidence->ticket&&plainEvidence->target.j_target==stageEvidence->target.j_target);
+        QVERIFY(stageEvidence->measured_tonal_spectrum->correlation_grid100.empty()&&
+                stageEvidence->measured_tonal_spectrum->width_selected_union.empty());
+        const auto stageBand=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-0000000007c1"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-2.0,1.4});
+        QVERIFY(stageBand);
+        const auto stageEq=dsp::MultiBandEqParameters::create({*stageBand.value()});QVERIFY(stageEq);
+        canonical::HostReceiptStore<canonical::NativeDraftQualification> stageReceipts(2U),plainReceipts(1U);
+        QVERIFY(stageReceipts.retain(*stageEvidence)&&plainReceipts.retain(*plainEvidence));
+        QVERIFY(!v3::predict_terminal_mbeq_from_receipt(*base,*center,owners,*fixed,*stageContext,
+            plainReceipts,plainEvidence->ticket,*stageEq.value()));
+        QVERIFY(!v3::predict_terminal_mbeq_from_receipt(*base,*center,owners,*fixed,*stageContext,
+            stageReceipts,"wrong-ticket",*stageEq.value()));
+        const auto stageProjection=v3::predict_terminal_mbeq_from_receipt(*base,*center,owners,*fixed,*stageContext,
+            stageReceipts,stageEvidence->ticket,*stageEq.value());
+        QVERIFY(stageProjection&&!stageProjection->authorizes_apply());
+        const canonical::OrdinaryAddition stageAdd{center->chain.instances().size(),
+            id("be000000-0000-4000-8000-0000000007c2"),std::string(canonical::multiband_eq_type),*stageEq.value()};
+        // Independent local renderer witness. This graph is NOT offered to
+        // the search host: mixed edit+addition permission is not inferred.
+        const auto stageGraph=canonical::stage_ordinary_additions(base->registry,center->chain,center->bindings,
+            std::span<const canonical::OrdinaryAddition>{&stageAdd,1});
+        QVERIFY(stageGraph);
+        const auto stageRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            stageGraph->chain,stageGraph->bindings,*block.value());
+        QVERIFY(stageRequest);
+        const auto stagePcm=render::render_preview(*stageRequest.value(),*base->registry);QVERIFY(stagePcm);
+        const auto stageObserved=a::measure_real_full_owned_pcm_native_once(stagePcm.value()->buffer(),spec);
+        QVERIFY(stageObserved);
+        const auto& stageDefs=*fixed->original_definition_authority;
+        const auto& stageGrid=stageDefs.t01.authoritative_primary_grid;
+        const auto stageCommon=stageDefs.t02_t06.exact_common;
+        const auto stageFloor=stageDefs.t02_t06.exact_accepted_density_floor;
+        const auto stageActual=canonical::predict_m20_tonal(stageObserved.value()->tonal,stageCommon,stageFloor,stageGrid);
+        QVERIFY(fixed->measured_fixed_tonal_spectrum);
+        const auto stageWrong=v3::predict_fixed_mbeq_tonal(*fixed->measured_fixed_tonal_spectrum,
+            stageCommon,stageFloor,stageGrid,*stageEq.value());
+        QVERIFY(stageActual&&stageWrong);
+        std::size_t stageCells=0U;double stageError=0.0,wrongError=0.0,stageMax=0.0;
+        for(std::size_t k=0;k<stageGrid.size();++k){
+            const auto x=stageProjection->projected.t01_db[k],y=stageActual->t01_db[k],z=stageWrong->t01_db[k];
+            if(!x||!y||!z)continue;
+            ++stageCells;
+            stageError+=std::abs(*x-*y);wrongError+=std::abs(*z-*y);
+            stageMax=(std::max)(stageMax,std::abs(*x-*y));
+        }
+        QVERIFY(stageCells>0U&&std::isfinite(stageError)&&std::isfinite(wrongError));
+        qInfo("V3_STAGE_LOCAL_TONAL cells=%zu actual_anchor_mae_db=%.12g fixed_anchor_mae_db=%.12g max_db=%.12g",
+            stageCells,stageError/static_cast<double>(stageCells),wrongError/static_cast<double>(stageCells),stageMax);
+        // Same immutable native anchor, translated Gain/Threshold arm:
+        // compare true observed transformed coordinates in each domain,
+        // never infer that gate membership remains equal under scaling.
+        const auto stageTranslated=v3::matched_gain_threshold_drafts(*base,*center,*inv,0U,1U,0.75,allow);
+        QVERIFY(stageTranslated);
+        const auto shiftedEvidence=canonical::evaluate_host_native_trial(*base,stageTranslated->translated,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,*stageContext);
+        QVERIFY(shiftedEvidence&&shiftedEvidence->admissible_diagnostic());
+        const auto stageLedger=v3::build_native_binding_ledger(*fixed,stageEvidence->native_population,amount,requested,assessment.corrective);
+        const auto shiftedLedger=v3::build_native_binding_ledger(*fixed,shiftedEvidence->native_population,amount,requested,assessment.corrective);
+        QVERIFY(stageLedger&&shiftedLedger&&stageLedger->rows.size()==shiftedLedger->rows.size());
+        std::array<double,4> domainMax{};std::array<std::size_t,4> domainCells{};
+        for(std::size_t k=0;k<stageLedger->rows.size();++k){
+            const auto& x=stageLedger->rows[k];const auto& y=shiftedLedger->rows[k];
+            QVERIFY(x.binding_id==y.binding_id&&x.component==y.component);
+            if(!x.candidate_z||!y.candidate_z)continue;
+            // Deliberately narrow hypotheses. Invariance of normalized
+            // tonal descriptors and global crest; additive integrated
+            // loudness and scoped TP. Gate changes can violate hypotheses.
+            const bool tonalCell=x.domain==a::m07_frozen::Domain::tonal;
+            const bool crest=x.binding_id=="rgsml.reference-match.binding.dynamics.d06";
+            const bool level=x.binding_id=="rgsml.reference-match.binding.loudness.l01"||
+                             x.binding_id=="rgsml.reference-match.binding.loudness.l03";
+            if(!tonalCell&&!crest&&!level)continue;
+            const auto d=static_cast<std::size_t>(x.domain);
+            const double error=std::abs(*y.candidate_z-*x.candidate_z-(level?0.75:0.0));
+            QVERIFY(std::isfinite(error));
+            domainMax[d]=(std::max)(domainMax[d],error);++domainCells[d];
+        }
+        for(const auto d:{0U,1U,3U}){
+            QVERIFY(domainCells[d]>0U);
+            qInfo("V3_STAGE_TRANSLATED_DOMAIN domain=%u cells=%zu max_coordinate_error=%.12g",d,domainCells[d],domainMax[d]);
+        }
+        // Three independent native observations, same original inventory
+        // and objective. At most one extra measured secant proposal.
+        const auto gainOnlyEvidence=canonical::evaluate_host_native_trial(*base,stageTranslated->gain_only,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,*stageContext);
+        QVERIFY(gainOnlyEvidence&&gainOnlyEvidence->admissible_diagnostic());
+        canonical::HostReceiptStore<canonical::NativeDraftQualification> secantReceipts(4U);
+        QVERIFY(secantReceipts.retain(*stageEvidence)&&secantReceipts.retain(*gainOnlyEvidence)&&
+            secantReceipts.retain(*shiftedEvidence));
+        const std::array<std::string,3> secantTickets{stageEvidence->ticket,gainOnlyEvidence->ticket,shiftedEvidence->ticket};
+        auto swappedTickets=secantTickets;std::swap(swappedTickets[1],swappedTickets[2]);
+        QVERIFY(!v3::nominate_joint_secant(*base,*center,*inv,0U,1U,0.75,allow,owners,*fixed,
+            *stageContext,secantReceipts,swappedTickets));
+        const std::atomic<bool> stopSecant{true};
+        QVERIFY(!v3::nominate_joint_secant(*base,*center,*inv,0U,1U,0.75,allow,owners,*fixed,
+            *stageContext,secantReceipts,secantTickets,&stopSecant));
+        const auto secant=v3::nominate_joint_secant(*base,*center,*inv,0U,1U,0.75,allow,owners,*fixed,
+            *stageContext,secantReceipts,secantTickets);
+        if(secant){
+            QVERIFY(!secant->authorizes_apply()&&secant->projections<=78U&&secant->predicted<secant->best_observed);
+            QVERIFY(std::abs(secant->gain_delta)<=0.75&&std::abs(secant->threshold_delta)<=0.75);
+            QVERIFY(secant->cells[0]>0U&&secant->cells[1]>0U&&secant->cells[3]>0U);
+            qInfo("V3_JOINT_SECANT projections=%zu refused=%zu gain=%.12g threshold=%.12g best_observed=%.12g predicted=%.12g cells=%zu/%zu/%zu/%zu",
+                secant->projections,secant->guard_refused,secant->gain_delta,secant->threshold_delta,
+                secant->best_observed,secant->predicted,secant->cells[0],secant->cells[1],secant->cells[2],secant->cells[3]);
+            const auto measuredSecant=canonical::evaluate_host_native_trial(*base,secant->draft,owners,*pair.value(),
+                *fixed,spec,generation,amount,requested,0.0,true,*stageContext);
+            const auto secantJ=measuredSecant?m10::balanced_native_target_loss(cost,measuredSecant->target):std::nullopt;
+            bool promoted=false,verifiedSecant=false;
+            if(measuredSecant&&measuredSecant->admissible_diagnostic()&&secantJ){
+                QVERIFY(secantReceipts.retain(*measuredSecant));
+                const auto permitted=canonical::direct_endpoint_permissions(allow,assessment.corrective);
+                const canonical::EngineFinalProposal candidateOffer{{*center,stageEvidence->ticket},
+                    {secant->draft,measuredSecant->ticket},*inv};
+                const auto assessedSecant=canonical::assess_host_final_proposal(candidateOffer,*base,owners,*fixed,
+                    *stageContext,permitted,secantReceipts);
+                QVERIFY(assessedSecant);
+                promoted=*secantJ<secant->best_observed;
+                for(const auto* control:{&stageTranslated->gain_only,&stageTranslated->translated}){
+                    const auto& ticket=control==&stageTranslated->gain_only?gainOnlyEvidence->ticket:shiftedEvidence->ticket;
+                    const canonical::EngineFinalProposal controlOffer{{*center,stageEvidence->ticket},{*control,ticket},*inv};
+                    const auto assessedControl=canonical::assess_host_final_proposal(controlOffer,*base,owners,*fixed,
+                        *stageContext,permitted,secantReceipts);
+                    QVERIFY(assessedControl);
+                    const auto choice=canonical::choose_final_diagnostic(assessedControl->candidate_total,assessedSecant->candidate_total);
+                    promoted=promoted&&choice&&*choice==canonical::SearchFinalChoice::refined;
+                }
+                const auto anchorChoice=canonical::choose_final_diagnostic(assessedSecant->anchor_total,assessedSecant->candidate_total);
+                promoted=promoted&&anchorChoice&&*anchorChoice==canonical::SearchFinalChoice::refined;
+                if(promoted){
+                    const auto replay=canonical::FreshNativeReplay::execute(*base,secant->draft,*measuredSecant,owners,
+                        *pair.value(),*fixed,spec,generation,amount,requested,0.0,true,nullptr);
+                    verifiedSecant=replay&&replay->conformance().native_numerical_evidence_passed();
+                }
+            }
+            qInfo("V3_JOINT_SECANT_NATIVE claims=4 measured=%d admitted=%d promoted=%d fresh=%d verified=%d Jbalanced=%.12g",
+                secantJ?1:0,measuredSecant&&measuredSecant->admissible_diagnostic()?1:0,promoted?1:0,
+                promoted?1:0,verifiedSecant?1:0,secantJ.value_or(std::numeric_limits<double>::quiet_NaN()));
+        }else qInfo("V3_JOINT_SECANT unavailable=1");
+        QVERIFY(stageReceipts.retain(*stageEvidence));
+        QVERIFY(!v3::predict_terminal_mbeq_from_receipt(*base,*center,owners,*fixed,*stageContext,
+            stageReceipts,stageEvidence->ticket,*stageEq.value()));
+        // Separate adaptive qualification arm: same Fixed and initial
+        // anchor, no oracle supplied, three exploratory claims plus one
+        // reserved fresh. This is not a full equal-budget V2 comparison.
+        const auto adaptive=v3::run_adaptive_native_gain_round(*base,*center,*inv,0U,1U,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,3U);
+        QVERIFY(adaptive);
+        QVERIFY(!adaptive->authorizes_apply());
+        QVERIFY(!adaptive->cancelled&&adaptive->claims<=3U&&adaptive->fresh_attempts<=1U);
+        QCOMPARE(adaptive->claims,adaptive->trials.size());
+        QVERIFY(adaptive->step);
+        QCOMPARE(adaptive->claims,std::size_t{3});
+        qInfo("V3_ADAPTIVE_STEP residual=%.17g headroom=%.17g delta=%.17g",
+            adaptive->step->signed_residual_db,adaptive->step->peak_headroom_db,adaptive->step->delta_db);
+        for(std::size_t k=0;k<adaptive->trials.size();++k){
+            const auto& trial=adaptive->trials[k];
+            qInfo("V3_ADAPTIVE_NATIVE index=%zu measured=%d admitted=%d Jbalanced=%.12g Jdiagnostic=%.12g",
+                k,trial.measured?1:0,trial.admitted?1:0,
+                trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                trial.diagnostic_total.value_or(std::numeric_limits<double>::quiet_NaN()));
+        }
+        qInfo("V3_ADAPTIVE_SUMMARY claims=%zu receipts=%zu fresh=%zu verified=%d selected=%d",
+            adaptive->claims,adaptive->receipts,adaptive->fresh_attempts,adaptive->verified()?1:0,
+            adaptive->selected?static_cast<int>(*adaptive->selected):-1);
+        // Iterative arm: preserve original scoring anchor while re-nominating
+        // from the latest accepted native receipt. No oracle input.
+        const auto v3Started=std::chrono::steady_clock::now();
+        const auto iterative=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,5U);
+        const auto v3Elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-v3Started).count();
+        QVERIFY(iterative&&!iterative->authorizes_apply());
+        const auto& it=iterative->result;
+        QVERIFY(!it.cancelled&&it.claims<=5U&&it.fresh_attempts<=1U);
+        QCOMPARE(it.claims,it.trials.size());
+        QCOMPARE(iterative->steps.size(),iterative->round_centers.size());
+        QCOMPARE(iterative->steps.size(),std::size_t{2});
+        QCOMPARE(it.claims,std::size_t{5});
+        QCOMPARE(iterative->round_centers[0],std::size_t{0});
+        QVERIFY(iterative->round_centers[1]>0U&&iterative->round_centers[1]<3U);
+        QVERIFY(it.selected&&it.verified());
+        for(std::size_t k=0;k<iterative->steps.size();++k){
+            const auto& step=iterative->steps[k];
+            qInfo("V3_ITERATIVE_STEP round=%zu center=%zu residual=%.17g headroom=%.17g delta=%.17g",
+                k,iterative->round_centers[k],step.signed_residual_db,step.peak_headroom_db,step.delta_db);
+        }
+        for(std::size_t k=0;k<it.trials.size();++k){
+            const auto& trial=it.trials[k];
+            qInfo("V3_ITERATIVE_NATIVE index=%zu measured=%d admitted=%d Jbalanced=%.12g Jdiagnostic=%.12g",
+                k,trial.measured?1:0,trial.admitted?1:0,
+                trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                trial.diagnostic_total.value_or(std::numeric_limits<double>::quiet_NaN()));
+        }
+        qInfo("V3_ITERATIVE_SUMMARY claims=%zu receipts=%zu fresh=%zu verified=%d selected=%zu stop=%u",
+            it.claims,it.receipts,it.fresh_attempts,it.verified()?1:0,*it.selected,
+            static_cast<unsigned>(iterative->stop));
+        const std::atomic<bool> v3Cancelled{true};
+        QVERIFY(!v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,5U,&v3Cancelled));
+        QVERIFY(!v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,4U));
+        // Admitted measured anchor, but invalid nomination roles. No
+        // new claim or final replay may be manufactured from this case.
+        const auto unavailable=v3::run_iterative_native_gain_round(*base,*center,*inv,1U,0U,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,5U);
+        QVERIFY(unavailable&&!unavailable->authorizes_apply());
+        QVERIFY(unavailable->stop==v3::IterativeGainStop::unavailable);
+        const auto& unavailableResult=unavailable->result;
+        QCOMPARE(unavailableResult.claims,std::size_t{1});
+        QCOMPARE(unavailableResult.receipts,std::size_t{1});
+        QCOMPARE(unavailableResult.trials.size(),std::size_t{1});
+        QVERIFY(unavailable->steps.empty()&&unavailable->round_centers.empty());
+        QVERIFY(!unavailableResult.selected&&!unavailableResult.fresh&&!unavailableResult.verified());
+        QCOMPARE(unavailableResult.fresh_attempts,std::size_t{0});
+        qInfo("V3_ITERATIVE_UNAVAILABLE claims=1 fresh=0 preserved=1");
+        // Same immutable input and objective, independently invoked cap sweep.
+        // Do not require the larger allowance to be spent or to improve.
+        for(std::size_t cap=0U;cap<=11U;++cap)
+            QCOMPARE(v3::valid_iterative_gain_cap(cap),cap>=3U&&cap<=9U&&cap%2U==1U);
+        for(const std::size_t cap:{3U,7U,9U}){
+            const auto sweep=v3::run_iterative_native_gain_round(*base,*center,*inv,0U,1U,
+                owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,allow,0.75,cap);
+            QVERIFY(sweep&&!sweep->authorizes_apply());
+            const auto& sr=sweep->result;
+            QVERIFY(!sr.cancelled&&sr.claims<=cap&&sr.fresh_attempts<=1U);
+            QCOMPARE(sr.claims,sr.trials.size());
+            QCOMPARE(sr.claims,1U+2U*sweep->steps.size());
+            QCOMPARE(sweep->steps.size(),sweep->round_centers.size());
+            QVERIFY(sr.verified()&&sr.selected&&*sr.selected<sr.trials.size());
+            const auto shared=(std::min)(sr.trials.size(),it.trials.size());
+            for(std::size_t k=0;k<shared;++k){
+                QCOMPARE(sr.trials[k].admitted,it.trials[k].admitted);
+                QCOMPARE(sr.trials[k].balanced_target.has_value(),it.trials[k].balanced_target.has_value());
+                if(sr.trials[k].balanced_target)
+                    QVERIFY(std::abs(*sr.trials[k].balanced_target-*it.trials[k].balanced_target)<1e-9);
+            }
+            const auto& winner=sr.trials[*sr.selected];
+            QVERIFY(winner.balanced_target&&winner.diagnostic_total);
+            const auto& comparator=cap==3U?it.trials[1]:it.trials[*it.selected];
+            QVERIFY(comparator.balanced_target&&comparator.diagnostic_total);
+            QVERIFY(*winner.balanced_target<=*comparator.balanced_target+1e-9);
+            QVERIFY(*winner.diagnostic_total<=*comparator.diagnostic_total+1e-9);
+            qInfo("V3_BUDGET_SWEEP cap=%zu claims=%zu receipts=%zu rounds=%zu fresh=%zu verified=%d Jbalanced=%.12g Jdiagnostic=%.12g stop=%u",
+                cap,sr.claims,sr.receipts,sweep->steps.size(),sr.fresh_attempts,sr.verified()?1:0,
+                *winner.balanced_target,*winner.diagnostic_total,static_cast<unsigned>(sweep->stop));
+        }
+        // Matched refinement pilot: actual registered V2 dispatch, same
+        // initial measured candidate, same two coordinates, serial workers,
+        // cap five exploratory claims plus one fresh. Not full seed generation.
+        const auto endpointPermissions=canonical::direct_endpoint_permissions(allow,assessment.corrective);
+        const std::vector<canonical::SeedStreamEntry> matchedStream{
+            {{},canonical::SeedDisposition::ready,*center}};
+        canonical::SearchBudget matchedBudget;
+        matchedBudget.total_attempts=6U;matchedBudget.seed_attempts=1U;
+        matchedBudget.refinement.max_attempts=4U;
+        matchedBudget.refinement.balanced_residual_priority=true;
+        matchedBudget.refinement.coordinate_pair_blocks=true;
+        matchedBudget.refinement.finer_second_pass=true;
+        QVERIFY(canonical::valid_search_budget(matchedBudget));
+        const auto coordinates=[&](const canonical::CandidateDraft& d){
+            return canonical::search_coordinates(*base,d,reqs,48000,endpointPermissions);
+        };
+        std::string v2Failure;
+        const auto v2Started=std::chrono::steady_clock::now();
+        const auto matchedV2=canonical::run_native_search_experiment(*base,matchedStream,
+            owners,*pair.value(),*fixed,spec,generation,amount,requested,0.0,true,
+            matchedBudget,endpointPermissions,coordinates,nullptr,nullptr,nullptr,
+            canonical::engine_v2.selection,&v2Failure);
+        const auto v2Elapsed=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-v2Started).count();
+        QVERIFY2(matchedV2,v2Failure.c_str());
+        QVERIFY(!matchedV2->authorizes_apply()&&!matchedV2->search.cancelled);
+        QVERIFY(matchedV2->engine.id==canonical::EngineId::v2);
+        QVERIFY(matchedV2->host_trial_calls<=5U&&matchedV2->fresh_attempts<=1U);
+        QCOMPARE(matchedV2->host_trial_calls,matchedV2->search.qualification_attempts);
+        QVERIFY(!matchedV2->search.parallel_seeds_requested);
+        QVERIFY(matchedV2->search.screen.trials.size()==1U);
+        const auto& matchedAnchor=matchedV2->search.screen.trials.front();
+        QVERIFY(matchedAnchor.measured&&matchedAnchor.admissible&&matchedAnchor.balanced_target);
+        QVERIFY(it.trials[0].balanced_target);
+        QVERIFY(std::abs(*matchedAnchor.balanced_target-*it.trials[0].balanced_target)<1e-9);
+        const auto nan=std::numeric_limits<double>::quiet_NaN();
+        const auto& v3Winner=it.trials[*it.selected];
+        qInfo("V3_MATCHED_REFINEMENT engine=V2 cap=5 claims=%zu receipts=%zu fresh=%zu verified=%d Jbalanced=%.12g Jdiagnostic=%.12g elapsed_us=%lld",
+            matchedV2->host_trial_calls,matchedV2->host_receipts_retained,matchedV2->fresh_attempts,
+            matchedV2->host_verified_proposal_ready()?1:0,
+            matchedV2->total?matchedV2->total->balanced_target:nan,
+            matchedV2->total?matchedV2->total->total:nan,static_cast<long long>(v2Elapsed));
+        qInfo("V3_MATCHED_REFINEMENT engine=V3 cap=5 claims=%zu receipts=%zu fresh=%zu verified=%d Jbalanced=%.12g Jdiagnostic=%.12g elapsed_us=%lld",
+            it.claims,it.receipts,it.fresh_attempts,it.verified()?1:0,
+            v3Winner.balanced_target.value_or(nan),v3Winner.diagnostic_total.value_or(nan),
+            static_cast<long long>(v3Elapsed));
+        // No assertion of superiority: either engine may win, tie or refuse.
+        // Separate oracle control after the blind scheduling arm. One
+        // independent exploratory claim, never fed back into scheduling.
+        const auto context=canonical::qualification_context(owners,*fixed,generation,amount,requested,0.0);
+        QVERIFY(context);
+        const auto control=canonical::evaluate_host_native_trial(*base,*oracle,owners,*pair.value(),*fixed,spec,
+            generation,amount,requested,0.0,true,*context);
+        QVERIFY(control&&control->target.valid_measured());
+        qInfo("V3_JOINT_ORACLE measured=1 admitted=%d Jtarget=%.12g",control->admissible_diagnostic()?1:0,
+            control->target.j_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+    }
+    void v3TonalFullCapacityBenchmark_data(){
+        QTest::addColumn<bool>("multi");
+        QTest::newRow("single-bell")<<false;
+        QTest::newRow("three-bell")<<true;
+    }
+    void v3TonalFullCapacityBenchmark(){
+        QFETCH(bool,multi);
+        namespace v3=a::engine_v3;
+        namespace m10=a::m10_frozen;
+        namespace mb=canonical::mbeq_v2;
+        const auto base=canonical_fixture(false,true);QVERIFY(base);
+        const auto fs=core::SampleRate::create(48000);
+        const auto frames=core::FrameCount::create(48000*12);
+        const auto block=core::FrameCount::create(4096);
+        QVERIFY(fs&&frames&&block);
+        const auto format=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO_C);
+        QVERIFY(format);
+        auto source=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*frames.value());
+        QVERIFY(source);
+        const auto samples=source.value()->mutable_view().channel(0);
+        QVERIFY(samples);
+        // Broadband deterministic signal and varying envelope. Oracle is
+        // the actual PEQ renderer, not the MBEQ predictor or its target grid.
+        std::uint32_t rng=0x5d0c29a1U;
+        for(std::size_t i=0;i<samples.value()->size();++i){
+            rng=1664525U*rng+1013904223U;
+            const double noise=2.0*static_cast<double>(rng)/4294967295.0-1.0;
+            const double t=static_cast<double>(i)/48000.0;
+            const double env=0.72+0.25*std::sin(2.0*std::numbers::pi*0.8*t);
+            (*samples.value())[i]=env*(0.17*noise+
+                0.07*std::sin(2.0*std::numbers::pi*55.0*t)+
+                0.04*std::sin(2.0*std::numbers::pi*440.0*t));
+        }
+        const auto empty=dsp::ProcessingChain::restore(*base->registry,base->chain.context(),1U,{});
+        QVERIFY(empty);
+        const auto clean=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            *empty.value(),{},*block.value());QVERIFY(clean);
+        auto pcm=render::render_preview(*clean.value(),*base->registry);QVERIFY(pcm);
+        const auto prepared=std::make_shared<const render::RenderResult>(std::move(*pcm.value()));
+        const auto oracleBand=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000790"),
+            true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{3000.0,-3.0,1.4});
+        QVERIFY(oracleBand);
+        std::vector<dsp::EqBandParameters> oracleBands{*oracleBand.value()};
+        if(multi){
+            const auto low=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000792"),
+                true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{710.0,2.25,0.9});
+            const auto high=dsp::EqBandParameters::create(uuid("be000000-0000-4000-8000-000000000793"),
+                true,dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,dsp::BellPayload{8100.0,1.75,2.1});
+            QVERIFY(low&&high);oracleBands.push_back(*low.value());oracleBands.push_back(*high.value());
+        }
+        const auto oracleEq=dsp::ParametricEqParameters::create(oracleBands);QVERIFY(oracleEq);
+        const canonical::SlotEdit edit{canonical::Slot::peq,base->bindings[1].instance_id,*oracleEq.value(),false};
+        const auto oracle=canonical::draft(*base,std::span<const canonical::SlotEdit>{&edit,1});QVERIFY(oracle);
+        const auto goldRequest=render::RenderRequest::create(source.value()->view(),source.value()->view().absolute_range(),
+            oracle->chain,oracle->bindings,*block.value());QVERIFY(goldRequest);
+        const auto gold=render::render_preview(*goldRequest.value(),*base->registry);QVERIFY(gold);
+        const a::OfflineProductOwnerStamp stamp{81U,82U,83U,"v3-tonal-full-cap","source","v3-tonal-full-cap","reference"};
+        const auto common=a::build_current_native_common_analysis_spec(48000,48000,true);
+        QVERIFY(common);
+        const auto pair=a::measure_original_prepared_reference_native_once(prepared->buffer(),
+            a::native_product_original_identity(stamp,a::OriginalProductRole::prepared),common->prepared,
+            gold.value()->buffer(),a::native_product_original_identity(stamp,a::OriginalProductRole::reference),
+            common->reference,common->common,1e-12,true,true,true);
+        QVERIFY(pair);
+        auto spec=common->prepared;
+        QVERIFY(a::bind_product_native_fft_metadata(spec,48000U));
+        QVERIFY(a::bind_original_pair_profile_common(spec,*pair.value()));
+        m10::NativeDefinitionPolicy definitions;
+        definitions.exact_density_floor=1e-12;
+        definitions.exact_current_registry_and_phase6_policy_attested=true;
+        for(std::size_t i=0;i<definitions.records.size();++i){
+            const auto& binding=a::m07_frozen::kBindings[i];
+            definitions.records[i]={std::string(binding.binding_id),std::string(binding.source_feature_id),
+                "v3-tonal-full-cap-"+std::to_string(i)};
+        }
+        definitions.records[9].exact_dependency=definitions.records[8].exact_dependency;
+        const m10::P2NativeProductWorkerScope owners{stamp,prepared,base->registry,
+            base->chain,base->bindings,*block.value(),true};
+        const std::string generation="v3-tonal-full-cap-generation",fixedTicket="v3-tonal-full-cap-fixed";
+        const auto fixed=m10::measure_current_product_fixed(owners,*pair.value(),spec,generation,
+            fixedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
+                return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,fixedTicket,spec);
+            });
+        QVERIFY(fixed);
+        QVERIFY(fixed->measured_fixed_tonal_spectrum&&fixed->measured_fixed_spectral_energy);
+        const a::m08_frozen::AmountConfig amount{1.0,{1.0,1.0,1.0,1.0},1U};
+        std::vector<core::Uuid> ids;
+        for(std::size_t i=0;i<32U;++i){
+            core::Uuid::Bytes bytes{};bytes[0]=0xfa;bytes[6]=0x40;bytes[8]=0x80;
+            bytes[15]=static_cast<std::uint8_t>(i+1U);ids.emplace_back(bytes);
+        }
+        const std::array<bool,4> requested{true,false,false,false};
+        const auto gate=a::m11_frozen::assess_native_fixed_targets(*fixed,amount,requested);
+        QVERIFY(gate.valid_current&&!gate.all_requested_targets_met&&gate.corrective[0]);
+        canonical::SearchBudget budget;budget.total_attempts=3U;budget.seed_attempts=1U;
+        budget.refinement.max_attempts=2U;
+        canonical::SeedPermissions allow;allow.allow_ordinary_additions=true;
+        allow.allow_payload_change[1]=allow.allow_activation[1]=true;
+        const canonical::EngineSeedRequest seedRequest{*base,48000,gate.corrective,0.0,budget,allow,{},{}};
+        const auto fixedCost=m10::diagnostic_native_target_loss(*fixed,fixed->measured_fixed,amount,gate.corrective);
+        QVERIFY(fixedCost.valid_measured());
+        const auto instance=id("be000000-0000-4000-8000-0000000007b0");
+        std::optional<v3::MeasuredTonalFeedback> feedback;
+        const auto measureSeed=[&](const char* arm,const canonical::AnchoredOrdinarySeed& seed,
+            std::size_t active,double proxy,long long analyticUs){
+            const std::vector<canonical::SeedStreamEntry> stream{seed.entry};
+            std::string detail;
+            const auto result=canonical::run_native_search_experiment(*base,stream,owners,*pair.value(),*fixed,
+                spec,generation,amount,requested,0.0,true,budget,allow,
+                [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                    if(selected.candidate_identity!=seed.anchor.center_identity)return {};
+                    return seed.anchor;
+                },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&detail);
+            QVERIFY2(result,detail.c_str());
+            QVERIFY(!result->authorizes_apply()&&!result->search.cancelled);
+            QCOMPARE(result->host_trial_calls,std::size_t{1});
+            QVERIFY(result->fresh_attempts<=1U&&result->search.screen.trials.size()==1U);
+            const auto& row=result->search.screen.trials.front();
+            qInfo("V3_TONAL_FULL_MATCH case=%s arm=%s cap=32 active=%zu claims=1 measured=%d admitted=%d fresh=%zu verified=%d proxy=%.12g Jfixed=%.12g Jbalanced=%.12g Jtarget=%.12g analytic_us=%lld",
+                multi?"three":"single",arm,active,row.measured?1:0,row.admissible?1:0,result->fresh_attempts,
+                result->host_verified_proposal_ready()?1:0,proxy,*fixedCost.j_target,
+                row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                result->total?result->total->raw_target:std::numeric_limits<double>::quiet_NaN(),analyticUs);
+            if(!row.admissible)QVERIFY(!result->host_verified_proposal_ready()&&result->fresh_attempts==0U);
+            if(std::string_view{arm}=="V3"){
+                const std::atomic<bool> stopped{true};
+                QVERIFY(!v3::nominate_measured_tonal_feedback(seedRequest,*fixed,amount,owners,
+                    generation,*result,instance,&stopped));
+                QVERIFY(!v3::nominate_measured_tonal_feedback(seedRequest,*fixed,amount,owners,
+                    generation+"-stale",*result,instance));
+                feedback=v3::nominate_measured_tonal_feedback(seedRequest,*fixed,amount,owners,
+                    generation,*result,instance);
+            }
+        };
+        auto started=std::chrono::steady_clock::now();
+        const auto v2=mb::adaptive_proposal(*fixed,amount,ids);
+        const auto v2Us=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-started).count();
+        std::optional<canonical::AnchoredOrdinarySeed> v2Anchor;
+        if(v2){
+            const auto seed=canonical::stage_v2_mbeq_seed(seedRequest,v2->parameters,instance);
+            v2Anchor=seed;
+            QVERIFY(seed);
+            measureSeed("V2",*seed,v2->parameters.bands().size(),v2->proxy_cost,v2Us);
+        }else qInfo("V3_TONAL_FULL_MATCH case=%s arm=V2 cap=32 unavailable=1",multi?"three":"single");
+        started=std::chrono::steady_clock::now();
+        const auto v3Fit=v3::refit_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,ids,instance);
+        const auto v3Us=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-started).count();
+        if(!v3Fit){
+            qInfo("V3_TONAL_FULL_MATCH case=%s arm=V3 cap=32 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_PRECISION case=%s unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_FEEDBACK case=%s unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_ITERATIVE_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_HYBRID case=%s cap=5 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_DIVERSITY case=%s cap=5 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_V2_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
+            for(const auto* arm:{"V3-measured","V3-model-only","V2-seed-V3-loop"})
+                qInfo("V3_TONAL_CALIBRATION case=%s arm=%s cap=5 unavailable=1",multi?"three":"single",arm);
+            return;
+        }
+        QVERIFY(v3Fit->bands<=32U&&v3Fit->guard_excess<=1e-9);
+        measureSeed("V3",v3Fit->seed,v3Fit->bands,v3Fit->selected_proxy,v3Us);
+        // One host budget for all measured incumbents and just one final
+        // fresh replay. Negative empty-store, stale and cancelled paths.
+        canonical::HostReceiptStore<canonical::NativeDraftQualification> emptyReceipts(1U);
+        QVERIFY(v3Fit->seed.entry.candidate);
+        QVERIFY(!v3::nominate_receipt_tonal_feedback(seedRequest,*fixed,amount,owners,generation,
+            *v3Fit->seed.entry.candidate,emptyReceipts,"unknown",instance));
+        const std::atomic<bool> stopIterative{true};
+        QVERIFY(!v3::run_iterative_tonal_feedback(seedRequest,v3Fit->seed,*fixed,amount,owners,
+            *pair.value(),spec,generation,instance,5U,&stopIterative));
+        QVERIFY(!v3::run_iterative_tonal_feedback(seedRequest,v3Fit->seed,*fixed,amount,owners,
+            *pair.value(),spec,generation,instance,6U));
+        QVERIFY(!v3::run_iterative_tonal_feedback(seedRequest,v3Fit->seed,*fixed,amount,owners,
+            *pair.value(),spec,generation+"-stale",instance,5U));
+        const auto iteration=v3::run_iterative_tonal_feedback(seedRequest,v3Fit->seed,*fixed,amount,owners,
+            *pair.value(),spec,generation,instance,5U);
+        QVERIFY(iteration&&!iteration->authorizes_apply());
+        QVERIFY(iteration->claims>=1U&&iteration->claims<=5U&&iteration->trials.size()==iteration->claims);
+        QVERIFY(iteration->receipts<=iteration->claims&&iteration->fresh_attempts<=1U);
+        std::optional<double> acceptedJ,acceptedTotal;
+        std::size_t acceptedCount=0U;
+        for(std::size_t i=0;i<iteration->trials.size();++i){
+            const auto& row=iteration->trials[i];
+            if(row.accepted){
+                QVERIFY(row.admitted&&row.measured&&row.balanced_target&&row.diagnostic_total);
+                if(acceptedJ)QVERIFY(*row.balanced_target<*acceptedJ&&*row.diagnostic_total<*acceptedTotal);
+                acceptedJ=row.balanced_target;acceptedTotal=row.diagnostic_total;++acceptedCount;
+            }
+            qInfo("V3_TONAL_ITERATION case=%s trial=%zu measured=%d admitted=%d accepted=%d Jbalanced=%.12g Jdiagnostic=%.12g",
+                multi?"three":"single",i,row.measured?1:0,row.admitted?1:0,row.accepted?1:0,
+                row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                row.diagnostic_total.value_or(std::numeric_limits<double>::quiet_NaN()));
+        }
+        if(iteration->selected){
+            QVERIFY(*iteration->selected<iteration->trials.size()&&iteration->trials[*iteration->selected].accepted);
+            QCOMPARE(iteration->fresh_attempts,std::size_t{1});
+        }else QCOMPARE(iteration->fresh_attempts,std::size_t{0});
+        qInfo("V3_TONAL_ITERATIVE_NATIVE case=%s cap=5 claims=%zu receipts=%zu accepted=%zu fresh=%zu verified=%d stop=%d Jbalanced=%.12g",
+            multi?"three":"single",iteration->claims,iteration->receipts,acceptedCount,
+            iteration->fresh_attempts,iteration->verified()?1:0,static_cast<int>(iteration->stop),
+            acceptedJ.value_or(std::numeric_limits<double>::quiet_NaN()));
+        // Calibration ablation: same V3 initial seed and probe steps,
+        // same real host budget and stopping policy, only the offset
+        // changes. V2 initial seed in the same V3 loop is a separate
+        // factorial control, NOT a claim about V2 production IDIR.
+        const auto reportArm=[&](const char* arm,const v3::IterativeTonalFeedback& run){
+            QVERIFY(!run.authorizes_apply()&&run.claims>=1U&&run.claims<=5U);
+            QVERIFY(run.trials.size()==run.claims&&run.receipts<=run.claims&&run.fresh_attempts<=1U);
+            std::optional<double> j,total;
+            std::size_t accepted=0U;
+            for(std::size_t i=0;i<run.trials.size();++i){
+                const auto& row=run.trials[i];
+                if(row.accepted){
+                    QVERIFY(row.admitted&&row.measured&&row.balanced_target&&row.diagnostic_total);
+                    if(j)QVERIFY(*row.balanced_target<*j&&*row.diagnostic_total<*total);
+                    j=row.balanced_target;total=row.diagnostic_total;++accepted;
+                }
+                qInfo("V3_TONAL_CALIBRATION_TRIAL case=%s arm=%s trial=%zu accepted=%d Jbalanced=%.12g",
+                    multi?"three":"single",arm,i,row.accepted?1:0,
+                    row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            if(run.selected){
+                QVERIFY(*run.selected<run.trials.size()&&run.trials[*run.selected].accepted);
+                QCOMPARE(run.fresh_attempts,std::size_t{1});
+            }else QCOMPARE(run.fresh_attempts,std::size_t{0});
+            qInfo("V3_TONAL_CALIBRATION case=%s arm=%s cap=5 claims=%zu accepted=%zu fresh=%zu verified=%d stop=%d Jbalanced=%.12g",
+                multi?"three":"single",arm,run.claims,accepted,run.fresh_attempts,run.verified()?1:0,
+                static_cast<int>(run.stop),j.value_or(std::numeric_limits<double>::quiet_NaN()));
+        };
+        reportArm("V3-measured",*iteration);
+        const auto modelOnly=v3::run_iterative_tonal_feedback(seedRequest,v3Fit->seed,*fixed,amount,owners,
+            *pair.value(),spec,generation,instance,5U,nullptr,v3::TonalFeedbackCalibration::model_only);
+        QVERIFY(modelOnly);
+        QVERIFY(modelOnly->trials.front().balanced_target==iteration->trials.front().balanced_target);
+        reportArm("V3-model-only",*modelOnly);
+        if(v2Anchor){
+            const auto v2Feedback=v3::run_iterative_tonal_feedback(seedRequest,*v2Anchor,*fixed,amount,owners,
+                *pair.value(),spec,generation,instance,5U);
+            QVERIFY(v2Feedback);
+            reportArm("V2-seed-V3-loop",*v2Feedback);
+        }else qInfo("V3_TONAL_CALIBRATION case=%s arm=V2-seed-V3-loop cap=5 unavailable=1",multi?"three":"single");
+        if(v2Anchor){
+            const std::array<canonical::AnchoredOrdinarySeed,2> bank{*v2Anchor,v3Fit->seed};
+            QVERIFY(!v3::run_tonal_feedback_seed_bank(seedRequest,bank,*fixed,amount,owners,
+                *pair.value(),spec,generation,instance,1U));
+            const auto hybrid=v3::run_tonal_feedback_seed_bank(seedRequest,bank,*fixed,amount,owners,
+                *pair.value(),spec,generation,instance,5U);
+            QVERIFY(hybrid&&hybrid->seed_claims==2U&&hybrid->claims<=5U);
+            QVERIFY(hybrid->trials.size()==hybrid->claims&&hybrid->fresh_attempts<=1U);
+            if(hybrid->selected_seed){
+                QVERIFY(*hybrid->selected_seed<2U&&hybrid->trials[*hybrid->selected_seed].accepted);
+                const auto& winning=hybrid->trials[*hybrid->selected_seed];
+                for(std::size_t k=0;k<2U;++k)
+                    if(hybrid->trials[k].admitted&&hybrid->trials[k].balanced_target)
+                        QVERIFY(*winning.balanced_target<=*hybrid->trials[k].balanced_target);
+            }
+            reportArm("hybrid-bank",*hybrid);
+            qInfo("V3_TONAL_HYBRID case=%s cap=5 seeds=%zu winner=%d claims=%zu fresh=%zu verified=%d Jbalanced=%.12g",
+                multi?"three":"single",hybrid->seed_claims,hybrid->selected_seed?static_cast<int>(*hybrid->selected_seed):-1,
+                hybrid->claims,hybrid->fresh_attempts,hybrid->verified()?1:0,
+                hybrid->selected?hybrid->trials[*hybrid->selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            const auto diverse=v3::run_tonal_feedback_seed_bank(seedRequest,bank,*fixed,amount,owners,
+                *pair.value(),spec,generation,instance,5U,nullptr,v3::TonalFeedbackCalibration::measured_offset,
+                v3::TonalSeedSchedule::diversity_first);
+            QVERIFY(diverse&&!diverse->authorizes_apply()&&diverse->seed_claims==2U&&diverse->claims<=5U);
+            QVERIFY(diverse->trials.size()==diverse->claims&&diverse->receipts<=diverse->claims&&diverse->fresh_attempts<=1U);
+            QVERIFY(diverse->initial_seed==hybrid->initial_seed);
+            std::array<std::optional<double>,2> lineageJ,lineageTotal;
+            std::array<std::size_t,2> lineageClaims{};
+            for(std::size_t k=0;k<diverse->trials.size();++k){
+                const auto& row=diverse->trials[k];
+                QVERIFY(row.seed_index<2U);++lineageClaims[row.seed_index];
+                if(row.accepted){
+                    QVERIFY(row.admitted&&row.measured&&row.balanced_target&&row.diagnostic_total);
+                    const auto i=row.seed_index;
+                    if(lineageJ[i])QVERIFY(*row.balanced_target<*lineageJ[i]&&*row.diagnostic_total<*lineageTotal[i]);
+                    lineageJ[i]=row.balanced_target;lineageTotal[i]=row.diagnostic_total;
+                }
+                qInfo("V3_TONAL_DIVERSITY_TRIAL case=%s trial=%zu family=%zu accepted=%d Jbalanced=%.12g",
+                    multi?"three":"single",k,row.seed_index,row.accepted?1:0,
+                    row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            }
+            if(diverse->selected){
+                QVERIFY(diverse->selected_seed&&*diverse->selected_seed<2U);
+                QVERIFY(*diverse->selected<diverse->trials.size());
+                const auto& row=diverse->trials[*diverse->selected];
+                QVERIFY(row.accepted&&row.seed_index==*diverse->selected_seed&&row.balanced_target);
+                for(const auto& j:lineageJ)if(j)QVERIFY(*row.balanced_target<=*j);
+                QCOMPARE(diverse->fresh_attempts,std::size_t{1});
+            }else QCOMPARE(diverse->fresh_attempts,std::size_t{0});
+            qInfo("V3_TONAL_DIVERSITY case=%s cap=5 initial=%d final=%d claims=%zu family0=%zu family1=%zu fresh=%zu verified=%d Jbalanced=%.12g",
+                multi?"three":"single",diverse->initial_seed?static_cast<int>(*diverse->initial_seed):-1,
+                diverse->selected_seed?static_cast<int>(*diverse->selected_seed):-1,diverse->claims,
+                lineageClaims[0],lineageClaims[1],diverse->fresh_attempts,diverse->verified()?1:0,
+                diverse->selected?diverse->trials[*diverse->selected].balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()):std::numeric_limits<double>::quiet_NaN());
+            // Matched cap using the existing canonical V2 search strategy,
+            // not a hybrid loop applied to the V2 seed. Same Fixed/owners,
+            // same one fresh reserve; seed family and IDIR are V2.
+            auto v2Budget=budget;
+            v2Budget.total_attempts=6U;v2Budget.seed_attempts=1U;
+            v2Budget.refinement.max_attempts=4U;
+            v2Budget.refinement.balanced_residual_priority=true;
+            v2Budget.refinement.coordinate_pair_blocks=true;
+            v2Budget.refinement.finer_second_pass=true;
+            QVERIFY(canonical::valid_search_budget(v2Budget));
+            const auto allowed=canonical::direct_endpoint_permissions(allow,gate.corrective);
+            std::vector<canonical::CoordinateRequest> requests;
+            for(const auto& item:v2Anchor->anchor.bindings)requests.push_back(item.request);
+            const std::vector<canonical::SeedStreamEntry> v2Stream{v2Anchor->entry};
+            std::string v2Detail;
+            const auto v2Native=canonical::run_native_search_experiment(*base,v2Stream,owners,*pair.value(),*fixed,
+                spec,generation,amount,requested,0.0,true,v2Budget,allowed,
+                [&](const canonical::CandidateDraft& selected){
+                    return canonical::search_coordinates(*base,selected,requests,48000,allowed);
+                },nullptr,nullptr,nullptr,canonical::engine_v2.selection,&v2Detail);
+            QVERIFY2(v2Native,v2Detail.c_str());
+            QVERIFY(!v2Native->authorizes_apply()&&v2Native->host_trial_calls<=5U&&v2Native->fresh_attempts<=1U);
+            qInfo("V3_TONAL_V2_NATIVE case=%s cap=5 claims=%zu fresh=%zu verified=%d Jbalanced=%.12g",
+                multi?"three":"single",v2Native->host_trial_calls,v2Native->fresh_attempts,
+                v2Native->host_verified_proposal_ready()?1:0,
+                v2Native->total?v2Native->total->balanced_target:std::numeric_limits<double>::quiet_NaN());
+        }else{
+            qInfo("V3_TONAL_HYBRID case=%s cap=5 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_DIVERSITY case=%s cap=5 unavailable=1",multi?"three":"single");
+            qInfo("V3_TONAL_V2_NATIVE case=%s cap=5 unavailable=1",multi?"three":"single");
+        }
+
+
+
+        if(feedback){
+            QVERIFY(!feedback->authorizes_apply()&&feedback->cells>0U);
+            QVERIFY(feedback->projections<=6U*v3Fit->bands&&feedback->accepted<=feedback->projections);
+            QVERIFY(feedback->selected_proxy<=feedback->anchor_proxy);
+            qInfo("V3_TONAL_FEEDBACK case=%s cells=%zu projections=%zu accepted=%zu max_model_error=%.12g anchor=%.12g selected=%.12g",
+                multi?"three":"single",feedback->cells,feedback->projections,feedback->accepted,
+                feedback->max_standardized_model_error,feedback->anchor_proxy,feedback->selected_proxy);
+            if(feedback->seed.anchor.center_identity!=v3Fit->seed.anchor.center_identity)
+                measureSeed("V3-feedback",feedback->seed,v3Fit->bands,feedback->selected_proxy,0);
+            else qInfo("V3_TONAL_FEEDBACK_NATIVE case=%s claims=0 unchanged=1",multi?"three":"single");
+        }else qInfo("V3_TONAL_FEEDBACK case=%s unavailable=1",multi?"three":"single");
+
+        // Controlled manual precision ablation: round only the gains to
+        // 0.1 dB, keeping band IDs, centers and Q exactly unchanged.
+        // This is a separate native control, not a change to the solver.
+        QVERIFY(v3Fit->seed.entry.candidate);
+        const auto& graph=*v3Fit->seed.entry.candidate;
+        const auto it=std::find_if(graph.bindings.begin(),graph.bindings.end(),
+            [&](const auto& binding){return binding.instance_id==instance;});
+        QVERIFY(it!=graph.bindings.end());
+        const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&it->parameters);
+        QVERIFY(eq);
+        std::vector<dsp::EqBandParameters> rounded;
+        double maxDelta=0.0;
+        for(const auto& band:eq->bands()){
+            const auto* bell=std::get_if<dsp::BellPayload>(&band.payload());QVERIFY(bell);
+            auto p=*bell;p.gain_db=std::round(p.gain_db*10.0)/10.0;
+            maxDelta=(std::max)(maxDelta,std::abs(p.gain_db-bell->gain_db));
+            qInfo("V3_TONAL_PRECISION_BAND case=%s hz=%.12g q=%.12g exact=%.12g rounded=%.12g",
+                multi?"three":"single",p.frequency_hz,p.q,bell->gain_db,p.gain_db);
+            const auto changed=dsp::EqBandParameters::create(band.band_id(),true,
+                dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,p);
+            QVERIFY(changed);rounded.push_back(*changed.value());
+        }
+        qInfo("V3_TONAL_PRECISION case=%s max_delta_db=%.12g",multi?"three":"single",maxDelta);
+        if(maxDelta>1e-12){
+            const auto roundedEq=dsp::MultiBandEqParameters::create(rounded);QVERIFY(roundedEq);
+            const auto roundedSeed=canonical::stage_v2_mbeq_seed(seedRequest,*roundedEq.value(),instance);
+            if(roundedSeed){
+                const auto& defs=*fixed->original_definition_authority;
+                const auto& spectrum=*fixed->measured_fixed_tonal_spectrum;
+                const auto& grid=defs.t01.authoritative_primary_grid;
+                const auto commonBand=defs.t02_t06.exact_common;
+                const auto floor=defs.t02_t06.exact_accepted_density_floor;
+                const auto zero=canonical::predict_m20_tonal(spectrum,commonBand,floor,grid);
+                const auto pred=v3::predict_fixed_mbeq_tonal(spectrum,commonBand,floor,grid,*roundedEq.value());
+                const auto targets=zero?canonical::tonal_prediction_targets(*fixed,amount,*zero):std::nullopt;
+                const auto proxy=targets&&pred?canonical::predictive_tonal_loss(*targets,*pred):std::nullopt;
+                QVERIFY(proxy);
+                measureSeed("rounded-0.1",*roundedSeed,rounded.size(),*proxy,0);
+            }else qInfo("V3_TONAL_PRECISION_ROUNDED case=%s unavailable=1",multi?"three":"single");
+        }
+    }
     void multibandV2NativeFitKnownPeq() {
         namespace m10=a::m10_frozen;
         namespace mb=canonical::mbeq_v2;
@@ -1902,6 +4460,236 @@ private slots:
         canonical::SeedPermissions allow;allow.allow_ordinary_additions=true;
         allow.allow_payload_change[1]=allow.allow_activation[1]=true;
         const canonical::EngineSeedRequest seedRequest{*base,48000,gate.corrective,0.0,budget,allow,{},{}};
+        // V3 pilot: one measured Fixed anchor, residual-directed bounded
+        // analytic bank, at most one actual candidate and one fresh replay.
+        namespace v3=a::engine_v3;
+        const auto v3Band=uuid("be000000-0000-4000-8000-0000000007a1");
+        const auto v3Instance=id("be000000-0000-4000-8000-0000000007a2");
+        QVERIFY(!v3::nominate_fixed_tonal_bell(seedRequest,forged,amount,owners,generation,v3Band,v3Instance));
+        QVERIFY(!v3::nominate_fixed_tonal_bell(seedRequest,*fixed,amount,owners,generation,v3Band,v3Instance,&cancelled));
+        QVERIFY(!v3::nominate_fixed_tonal_bell(seedRequest,*fixed,amount,owners,generation+"-stale",v3Band,v3Instance));
+        const auto nomination=v3::nominate_fixed_tonal_bell(seedRequest,*fixed,amount,owners,generation,v3Band,v3Instance);
+        QVERIFY2(nomination,"V3 authenticated signed residual bell nomination unavailable");
+        QVERIFY(!nomination->authorizes_apply()&&nomination->projections>0U&&nomination->projections<=24U);
+        QVERIFY(nomination->gain_db*nomination->signed_residual_db>0.0);
+        QVERIFY(nomination->selected_proxy<nomination->zero_proxy&&nomination->guard_excess<=1e-9);
+        qInfo("V3_FIXED_TONAL_NOMINATION projections=%zu cell=%zu hz=%.12g residual=%.12g gain=%.12g zero=%.12g predicted=%.12g guard=%.12g",
+            nomination->projections,nomination->component,nomination->frequency_hz,nomination->signed_residual_db,
+            nomination->gain_db,nomination->zero_proxy,nomination->selected_proxy,nomination->guard_excess);
+        const std::vector<canonical::SeedStreamEntry> v3Stream{nomination->seed.entry};
+        auto v3Budget=budget;v3Budget.total_attempts=3U;v3Budget.seed_attempts=1U;
+        std::string v3Refusal;
+        const auto v3Run=canonical::run_native_search_experiment(*base,v3Stream,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,v3Budget,allow,
+            [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                if(selected.candidate_identity!=nomination->seed.anchor.center_identity)return {};
+                return nomination->seed.anchor;
+            },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&v3Refusal);
+        QVERIFY2(v3Run,v3Refusal.c_str());
+        QVERIFY(!v3Run->authorizes_apply()&&!v3Run->search.cancelled);
+        QCOMPARE(v3Run->host_trial_calls,std::size_t{1});
+        QVERIFY(v3Run->fresh_attempts<=1U&&v3Run->search.screen.trials.size()==1U);
+        const auto& v3Trial=v3Run->search.screen.trials.front();
+        qInfo("V3_FIXED_TONAL_NATIVE claims=%zu measured=%d admitted=%d fresh=%zu verified=%d Jbalanced=%.12g",
+            v3Run->host_trial_calls,v3Trial.measured?1:0,v3Trial.admissible?1:0,v3Run->fresh_attempts,
+            v3Run->host_verified_proposal_ready()?1:0,v3Trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+        if(!v3Trial.admissible)QVERIFY(!v3Run->host_verified_proposal_ready()&&v3Run->fresh_attempts==0U);
+        const std::array<core::Uuid,4> cascadeIds{v3Band,
+            uuid("be000000-0000-4000-8000-0000000007a3"),
+            uuid("be000000-0000-4000-8000-0000000007a4"),
+            uuid("be000000-0000-4000-8000-0000000007a5")};
+        auto duplicateCascade=cascadeIds;duplicateCascade[3]=duplicateCascade[0];
+        QVERIFY(!v3::nominate_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,duplicateCascade,v3Instance));
+        QVERIFY(!v3::nominate_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,cascadeIds,v3Instance,&cancelled));
+        const auto cascade=v3::nominate_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,cascadeIds,v3Instance);
+        QVERIFY(cascade&&!cascade->authorizes_apply());
+        QVERIFY(!cascade->steps.empty()&&cascade->steps.size()<=cascadeIds.size()&&cascade->projections<=96U);
+        QVERIFY(cascade->steps.front().seed.anchor.center_identity==nomination->seed.anchor.center_identity);
+        QCOMPARE(cascade->steps.front().selected_proxy,nomination->selected_proxy);
+        for(std::size_t k=0;k<cascade->steps.size();++k){
+            const auto& step=cascade->steps[k];
+            QVERIFY(step.selected_proxy<step.zero_proxy&&step.guard_excess<=1e-9);
+            QVERIFY(step.gain_db*step.signed_residual_db>0.0);
+            if(k)QCOMPARE(step.zero_proxy,cascade->steps[k-1U].selected_proxy);
+            qInfo("V3_TONAL_CASCADE_STEP round=%zu cell=%zu hz=%.12g residual=%.12g gain=%.12g proxy=%.12g",
+                k+1U,step.component,step.frequency_hz,step.signed_residual_db,step.gain_db,step.selected_proxy);
+        }
+        QVERIFY(cascade->seed.entry.candidate);
+        QCOMPARE(cascade->seed.anchor.bindings.size(),cascade->steps.size());
+        const std::vector<canonical::SeedStreamEntry> cascadeStream{cascade->seed.entry};
+        std::string cascadeRefusal;
+        const auto cascadeRun=canonical::run_native_search_experiment(*base,cascadeStream,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,v3Budget,allow,
+            [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                if(selected.candidate_identity!=cascade->seed.anchor.center_identity)return {};
+                return cascade->seed.anchor;
+            },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&cascadeRefusal);
+        QVERIFY2(cascadeRun,cascadeRefusal.c_str());
+        QVERIFY(!cascadeRun->authorizes_apply()&&!cascadeRun->search.cancelled);
+        QCOMPARE(cascadeRun->host_trial_calls,std::size_t{1});
+        QVERIFY(cascadeRun->fresh_attempts<=1U&&cascadeRun->search.screen.trials.size()==1U);
+        const auto& cascadeTrial=cascadeRun->search.screen.trials.front();
+        qInfo("V3_TONAL_CASCADE_NATIVE bands=%zu projections=%zu claims=%zu measured=%d admitted=%d fresh=%zu verified=%d proxy=%.12g Jbalanced=%.12g",
+            cascade->steps.size(),cascade->projections,cascadeRun->host_trial_calls,cascadeTrial.measured?1:0,cascadeTrial.admissible?1:0,
+            cascadeRun->fresh_attempts,cascadeRun->host_verified_proposal_ready()?1:0,cascade->steps.back().selected_proxy,
+            cascadeTrial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+        if(!cascadeTrial.admissible)QVERIFY(!cascadeRun->host_verified_proposal_ready()&&cascadeRun->fresh_attempts==0U);
+        // Coupled first-band perturbation plus new band, with final
+        // full-curve guard only. No intermediate graph can reach the host.
+        const std::array<core::Uuid,2> pairIds{cascadeIds[0],cascadeIds[1]};
+        const auto escape=v3::nominate_fixed_tonal_pair_escape(seedRequest,*fixed,amount,owners,generation,pairIds,v3Instance);
+        QVERIFY(escape&&!escape->authorizes_apply());
+        QVERIFY(escape->projections<=192U&&escape->guard_rejections+escape->loss_rejections<=escape->projections);
+        QVERIFY(escape->selected_proxy<=escape->anchor_proxy&&escape->guard_excess<=1e-9);
+        QVERIFY(!v3::nominate_fixed_tonal_pair_escape(seedRequest,*fixed,amount,owners,generation,pairIds,v3Instance,&cancelled));
+        qInfo("V3_TONAL_PAIR_ESCAPE projections=%zu guard_refused=%zu loss_refused=%zu changed=%d anchor=%.12g selected=%.12g first_gain=%.12g second_hz=%.12g second_gain=%.12g",
+            escape->projections,escape->guard_rejections,escape->loss_rejections,escape->changed?1:0,
+            escape->anchor_proxy,escape->selected_proxy,escape->first_gain_db,escape->second_hz,escape->second_gain_db);
+        if(escape->changed){
+            QVERIFY(escape->selected_proxy<escape->anchor_proxy);
+            QVERIFY(escape->second_gain_db*escape->second_residual_db>0.0);
+            QCOMPARE(escape->seed.anchor.bindings.size(),std::size_t{2});
+            const std::vector<canonical::SeedStreamEntry> escapeStream{escape->seed.entry};
+            std::string escapeRefusal;
+            const auto escapeRun=canonical::run_native_search_experiment(*base,escapeStream,owners,*pair.value(),*fixed,
+                spec,generation,amount,requested,0.0,true,v3Budget,allow,
+                [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                    if(selected.candidate_identity!=escape->seed.anchor.center_identity)return {};
+                    return escape->seed.anchor;
+                },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&escapeRefusal);
+            QVERIFY2(escapeRun,escapeRefusal.c_str());
+            QVERIFY(!escapeRun->authorizes_apply()&&!escapeRun->search.cancelled);
+            QCOMPARE(escapeRun->host_trial_calls,std::size_t{1});
+            QVERIFY(escapeRun->fresh_attempts<=1U&&escapeRun->search.screen.trials.size()==1U);
+            const auto& trial=escapeRun->search.screen.trials.front();
+            qInfo("V3_TONAL_PAIR_NATIVE claims=%zu measured=%d admitted=%d fresh=%zu verified=%d Jbalanced=%.12g",
+                escapeRun->host_trial_calls,trial.measured?1:0,trial.admissible?1:0,escapeRun->fresh_attempts,
+                escapeRun->host_verified_proposal_ready()?1:0,trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            if(!trial.admissible)QVERIFY(!escapeRun->host_verified_proposal_ready()&&escapeRun->fresh_attempts==0U);
+        }else{
+            QCOMPARE(escape->selected_proxy,escape->anchor_proxy);
+            qInfo("V3_TONAL_PAIR_NATIVE claims=0 unchanged=1");
+        }
+        // Isolate step resolution from coupled-search effects. Same
+        // first band, same directions, same Fixed, same final host cap.
+        const auto fineStarted=std::chrono::steady_clock::now();
+        const auto fine=v3::nominate_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,
+            cascadeIds,v3Instance,nullptr,v3::TonalCascadeResolution::fine);
+        const auto fineUs=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-fineStarted).count();
+        QVERIFY(fine&&!fine->authorizes_apply());
+        QVERIFY(!fine->steps.empty()&&fine->steps.size()<=4U&&fine->projections<=192U);
+        QVERIFY(fine->steps.front().seed.anchor.center_identity==nomination->seed.anchor.center_identity);
+        for(std::size_t k=0;k<fine->steps.size();++k){
+            const auto& step=fine->steps[k];
+            QVERIFY(step.selected_proxy<step.zero_proxy&&step.guard_excess<=1e-9);
+            if(k)QCOMPARE(step.zero_proxy,fine->steps[k-1U].selected_proxy);
+            qInfo("V3_TONAL_FINE_STEP round=%zu hz=%.12g gain=%.12g proxy=%.12g",
+                k+1U,step.frequency_hz,step.gain_db,step.selected_proxy);
+        }
+        // Matched CAP, not necessarily equal realized active bands.
+        // V2 fit and strength selection are unmodified; no measured IDIR
+        // in either arm. Both receive the same host seed/fresh budget.
+        const auto v2FitStarted=std::chrono::steady_clock::now();
+        const auto v2Matched=mb::adaptive_proposal(*fixed,amount,ids,nullptr,4U);
+        const auto v2FitUs=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-v2FitStarted).count();
+        QVERIFY(v2Matched&&v2Matched->parameters.bands().size()<=4U);
+        const auto matchedSeed=canonical::stage_v2_mbeq_seed(seedRequest,v2Matched->parameters,
+            id("be000000-0000-4000-8000-0000000007a6"));
+        QVERIFY(matchedSeed);
+        const auto compareSeed=[&](const char* engineName,const canonical::AnchoredOrdinarySeed& seed,
+            std::size_t bandCount,long long analyticUs,double proxy){
+            const std::vector<canonical::SeedStreamEntry> singleStream{seed.entry};
+            std::string detail;
+            const auto run=canonical::run_native_search_experiment(*base,singleStream,owners,*pair.value(),*fixed,
+                spec,generation,amount,requested,0.0,true,v3Budget,allow,
+                [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                    if(selected.candidate_identity!=seed.anchor.center_identity)return {};
+                    return seed.anchor;
+                },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&detail);
+            QVERIFY2(run,detail.c_str());
+            QVERIFY(!run->authorizes_apply()&&!run->search.cancelled);
+            QCOMPARE(run->host_trial_calls,std::size_t{1});
+            QVERIFY(run->fresh_attempts<=1U&&run->search.screen.trials.size()==1U);
+            const auto& trial=run->search.screen.trials.front();
+            qInfo("V3_TONAL_MATCHED_CAP engine=%s cap=4 bands=%zu claims=%zu measured=%d admitted=%d fresh=%zu verified=%d proxy=%.12g Jbalanced=%.12g Jtarget=%.12g analytic_us=%lld",
+                engineName,bandCount,run->host_trial_calls,trial.measured?1:0,trial.admissible?1:0,run->fresh_attempts,
+                run->host_verified_proposal_ready()?1:0,proxy,
+                trial.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()),
+                run->total?run->total->raw_target:std::numeric_limits<double>::quiet_NaN(),analyticUs);
+            if(!trial.admissible)QVERIFY(!run->host_verified_proposal_ready()&&run->fresh_attempts==0U);
+        };
+        compareSeed("V3",fine->seed,fine->steps.size(),fineUs,fine->steps.back().selected_proxy);
+        compareSeed("V2",*matchedSeed,v2Matched->parameters.bands().size(),v2FitUs,v2Matched->proxy_cost);
+        // Full MBEQ capacity: preserve the first four owner IDs, compare
+        // typed response to the PEQ control, and exercise a true 32-band
+        // payload even if the native search stops with fewer bands.
+        std::vector<core::Uuid> fullIds(cascadeIds.begin(),cascadeIds.end());
+        for(std::size_t k=4U;k<32U;++k)fullIds.push_back(ids[k]);
+        const auto fullCascade=v3::nominate_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,
+            fullIds,v3Instance,nullptr,v3::TonalCascadeResolution::fine);
+        QVERIFY(fullCascade&&fullCascade->steps.size()>=fine->steps.size()&&fullCascade->steps.size()<=32U);
+        QVERIFY(fullCascade->projections<=24U+31U*56U);
+        for(std::size_t k=0;k<fine->steps.size();++k)
+            QVERIFY(fullCascade->steps[k].seed.anchor.center_identity==fine->steps[k].seed.anchor.center_identity);
+        const auto& fixedSpectrum=*fixed->measured_fixed_tonal_spectrum;
+        const auto& defs=*fixed->original_definition_authority;
+        const auto& tonalGrid=defs.t01.authoritative_primary_grid;
+        const auto tonalCommon=defs.t02_t06.exact_common;
+        const auto tonalFloor=defs.t02_t06.exact_accepted_density_floor;
+        const auto& fineGraph=*fine->seed.entry.candidate;
+        const auto fineBinding=std::find_if(fineGraph.bindings.begin(),fineGraph.bindings.end(),
+            [&](const auto& binding){return binding.instance_id==v3Instance;});
+        QVERIFY(fineBinding!=fineGraph.bindings.end());
+        const auto* fineEq=std::get_if<dsp::MultiBandEqParameters>(&fineBinding->parameters);
+        QVERIFY(fineEq);
+        const auto asPeq=dsp::ParametricEqParameters::create(fineEq->bands());QVERIFY(asPeq);
+        const auto peqPrediction=canonical::predict_m20_tonal(fixedSpectrum,tonalCommon,tonalFloor,tonalGrid,&*asPeq.value());
+        const auto mbPrediction=v3::predict_fixed_mbeq_tonal(fixedSpectrum,tonalCommon,tonalFloor,tonalGrid,*fineEq);
+        QVERIFY(peqPrediction&&mbPrediction);
+        auto padded=fineEq->bands();
+        for(std::size_t k=padded.size();k<32U;++k){
+            const auto band=mb::payload({fullIds[k],400.0+100.0*static_cast<double>(k),0.0,1.4});
+            QVERIFY(band);padded.push_back(*band.value());
+        }
+        const auto paddedEq=dsp::MultiBandEqParameters::create(padded);QVERIFY(paddedEq);
+        const auto paddedPrediction=v3::predict_fixed_mbeq_tonal(fixedSpectrum,tonalCommon,tonalFloor,tonalGrid,*paddedEq.value());
+        QVERIFY(paddedPrediction);
+        double maxDelta=0.0;
+        for(std::size_t k=0;k<tonalGrid.size();++k){
+            const auto x=peqPrediction->t01_db[k],y=mbPrediction->t01_db[k],z=paddedPrediction->t01_db[k];
+            QVERIFY(x.has_value()==y.has_value()&&x.has_value()==z.has_value());
+            if(x)maxDelta=(std::max)({maxDelta,std::abs(*x-*y),std::abs(*x-*z)});
+        }
+        QVERIFY(maxDelta<1e-8);
+        qInfo("V3_TONAL_FULL_CAP cap=32 active=%zu projections=%zu parity_db=%.12g",
+            fullCascade->steps.size(),fullCascade->projections,maxDelta);
+        const auto refit=v3::refit_fixed_tonal_cascade(seedRequest,*fixed,amount,owners,generation,fullIds,v3Instance);
+        QVERIFY(refit&&!refit->authorizes_apply());
+        QVERIFY(refit->bands==fullCascade->steps.size()&&refit->projections<=18U*refit->bands);
+        QVERIFY(refit->selected_proxy<=refit->anchor_proxy&&refit->guard_excess<=1e-9);
+        qInfo("V3_TONAL_SHAPE_REFIT bands=%zu projections=%zu accepted=%zu anchor=%.12g selected=%.12g",
+            refit->bands,refit->projections,refit->accepted,refit->anchor_proxy,refit->selected_proxy);
+        if(refit->seed.anchor.center_identity!=fine->seed.anchor.center_identity){
+            const std::vector<canonical::SeedStreamEntry> refitStream{refit->seed.entry};
+            std::string refitDetail;
+            const auto refitRun=canonical::run_native_search_experiment(*base,refitStream,owners,*pair.value(),*fixed,
+                spec,generation,amount,requested,0.0,true,v3Budget,allow,
+                [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                    if(selected.candidate_identity!=refit->seed.anchor.center_identity)return {};
+                    return refit->seed.anchor;
+                },nullptr,nullptr,nullptr,canonical::engine_seed.selection,&refitDetail);
+            QVERIFY2(refitRun,refitDetail.c_str());
+            QVERIFY(!refitRun->authorizes_apply()&&refitRun->host_trial_calls==1U&&refitRun->fresh_attempts<=1U);
+            QVERIFY(refitRun->search.screen.trials.size()==1U);
+            const auto& row=refitRun->search.screen.trials.front();
+            qInfo("V3_TONAL_SHAPE_NATIVE claims=1 measured=%d admitted=%d verified=%d Jbalanced=%.12g",
+                row.measured?1:0,row.admissible?1:0,refitRun->host_verified_proposal_ready()?1:0,
+                row.balanced_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+            if(!row.admissible)QVERIFY(!refitRun->host_verified_proposal_ready()&&refitRun->fresh_attempts==0U);
+        }else qInfo("V3_TONAL_SHAPE_NATIVE claims=0 unchanged=1");
+
         canonical::MixedOrdinarySeedStream stream;
         unsigned serial=0U;
         const auto allocator=[&]{
@@ -4777,6 +7565,141 @@ private slots:
             const auto& original=*integrated->search.screen.evidence;
             canonical::HostReceiptStore<canonical::NativeDraftQualification> store(1U);
             QVERIFY(store.retain(original));
+            // V3 diagnostic-only projection from an actual native receipt.
+            // No additional render: reuse the existing qualified gain seed.
+            namespace v3diag=rgsml::app::l3_automatch::engine_v3;
+            const auto view=v3diag::project_host_binding_ledger(store,*original.context,*fixed,
+                original.candidate_identity,original.ticket);
+            QVERIFY(view);QVERIFY(!view->authorizes_apply());
+            QVERIFY(view->ledger.authoritative_cost.j_target==original.target.j_target);
+            QCOMPARE(view->active_components.size(),original.components.size());
+            QVERIFY(!v3diag::project_host_binding_ledger(store,*original.context,*fixed,
+                original.candidate_identity,original.ticket+"forged"));
+            auto staleContext=*original.context;++staleContext.amount.independent_amount_revision;
+            QVERIFY(!v3diag::project_host_binding_ledger(store,staleContext,*fixed,
+                original.candidate_identity,original.ticket));
+            canonical::HostReceiptStore<canonical::NativeDraftQualification> ambiguous(2U);
+            QVERIFY(ambiguous.retain(original));QVERIFY(ambiguous.retain(original));
+            QVERIFY(!v3diag::project_host_binding_ledger(ambiguous,*original.context,*fixed,
+                original.candidate_identity,original.ticket));
+            // PMDC matched pilot: same independently measured Fixed,
+            // same gain displacement, same native evaluator and cap.
+            // These are exploratory observations, not a selected master.
+            const auto pilotGain=dsp::GainParameters::create(1.0);
+            const auto pilotComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+                dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,1.0,50.0,10.0,0.0,100.0,0.0);
+            QVERIFY(pilotGain&&pilotComp);
+            const std::array<canonical::SlotEdit,2> pilotEdits{{
+                {canonical::Slot::input_gain,base->bindings[0].instance_id,*pilotGain.value(),false},
+                {canonical::Slot::compressor,base->bindings[4].instance_id,*pilotComp.value(),false}}};
+            const auto pilotCenter=canonical::draft(*base,pilotEdits);QVERIFY(pilotCenter);
+            using PilotField=a::m09_frozen::NativeField;
+            const std::array<canonical::CoordinateRequest,2> pilotReq{{
+                {canonical::Slot::input_gain,pilotEdits[0].instance,PilotField::gain_db,{},{},{}},
+                {canonical::Slot::compressor,pilotEdits[1].instance,PilotField::threshold_dbfs,{},{},{}}}};
+            canonical::SeedPermissions pilotPermissions;
+            pilotPermissions.allow_payload_change.fill(true);pilotPermissions.allow_activation.fill(true);
+            const auto pilotInventory=canonical::search_coordinates(*base,*pilotCenter,pilotReq,48000,pilotPermissions);
+            QVERIFY(pilotInventory);
+            // Actual Fixed is Loudness-only; the qualification adapter
+            // must not acquire Dynamics edit authority even though the
+            // caller supplied broad research permissions.
+            auto jointPermission=pilotPermissions;jointPermission.allow_existing_activation=true;
+            const std::array<double,2> blockedDirections{-1.0,1.0};
+            const auto blockedNative=v3diag::run_native_coordinated_gain_round(*base,*pilotCenter,
+                *pilotInventory,0U,1U,blockedDirections,{},owners,*pair.value(),*fixed,spec,
+                generation,amount,requested,0.0,true,canonical::SearchBudget{},jointPermission);
+            QVERIFY(blockedNative&&!blockedNative->measured&&blockedNative->plan.pairs.empty()&&
+                blockedNative->plan.unavailable==blockedDirections.size());
+            const auto matched=v3diag::matched_gain_threshold_drafts(*base,*pilotCenter,*pilotInventory,0U,1U,1.0,pilotPermissions);
+            QVERIFY(matched);
+            canonical::HostTrialBudget pilotBudget(3U);
+            const auto pilotMeasure=[&](const canonical::CandidateDraft& d,const char* tag){
+                if(!pilotBudget.try_claim()||!canonical::delta_permitted(*base,d,pilotPermissions))
+                    return std::optional<canonical::NativeDraftQualification>{};
+                auto measured=canonical::evaluate_host_native_trial(*base,d,owners,*pair.value(),*fixed,spec,
+                    generation,amount,requested,0.0,true,*original.context);
+                if(measured){
+                    const auto obs=canonical::summarize_attempt(*measured);
+                    qInfo("V3_MATCHED_NATIVE case=%s measured=1 admitted=%d peak_pass=%d protected_pass=%d stereo_pass=%d L01=%.12g M16=%.12g Jtarget=%.12g",
+                        tag,measured->admissible_diagnostic()?1:0,obs.peak_pass?1:0,obs.protected_pass?1:0,
+                        obs.stereo_pass?1:0,obs.measured_l01_db.value_or(std::numeric_limits<double>::quiet_NaN()),
+                        obs.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()),
+                        obs.raw_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+                    // Preserve the actual strict policy and expose the existing
+                    // authenticated shadow rows. Requested-domain changes do
+                    // not themselves waive protected components.
+                    if(obs.protection_shadow){
+                        const auto& shadow=*obs.protection_shadow;
+                        for(std::size_t binding=0;binding<shadow.strict_vetoes.size();++binding){
+                            if(shadow.strict_vetoes[binding]==0U)continue;
+                            const auto& id=a::m07_frozen::kBindings[binding].binding_id;
+                            qInfo("V3_MATCHED_VETO case=%s binding=%s count=%zu",
+                                tag,std::string(id).c_str(),shadow.strict_vetoes[binding]);
+                        }
+                        for(std::size_t domain=0;domain<4U;++domain)
+                            qInfo("V3_MATCHED_DOMAIN case=%s domain=%zu target=%.12g max_protection_ratio=%.12g",
+                                tag,domain,obs.domain_target[domain].value_or(std::numeric_limits<double>::quiet_NaN()),
+                                shadow.max_ratio[domain]);
+                    }else qInfo("V3_MATCHED_VETO case=%s shadow=unavailable reason=%u",
+                        tag,static_cast<unsigned>(obs.protected_reason.reason));
+                }else qInfo("V3_MATCHED_NATIVE case=%s measured=0",tag);
+                return measured;
+            };
+            const auto pilotBase=pilotMeasure(*pilotCenter,"anchor");
+            const auto pilotUnpaired=pilotMeasure(matched->gain_only,"gain-only");
+            const auto pilotPaired=pilotMeasure(matched->translated,"translated");
+            QCOMPARE(pilotBudget.issued(),std::size_t{3});QVERIFY(!pilotBudget.denied());
+            QVERIFY(pilotBase&&pilotUnpaired&&pilotPaired);
+            QVERIFY(pilotBase->target.valid_measured()&&pilotUnpaired->target.valid_measured()&&pilotPaired->target.valid_measured());
+            QVERIFY(pilotBase->candidate_identity==pilotCenter->candidate_identity);
+            QVERIFY(pilotUnpaired->candidate_identity==matched->gain_only.candidate_identity);
+            QVERIFY(pilotPaired->candidate_identity==matched->translated.candidate_identity);
+            QVERIFY(pilotUnpaired->ticket!=pilotPaired->ticket);
+            // Separate preregistered rescue/control arm, not retroactively
+            // counted in the three-claim matched comparison. Known fixture
+            // reference is pure +2 dB. Retain the compressor instance and
+            // legal automatic coordinate authority; ratio=1 neutralizes GR.
+            const std::array<canonical::CoordinateRequest,1> rescueReq{{
+                {canonical::Slot::compressor,pilotEdits[1].instance,PilotField::ratio,{},{},{}}}};
+            const auto rescueInventory=canonical::search_coordinates(*base,matched->translated,
+                rescueReq,48000,pilotPermissions);QVERIFY(rescueInventory);
+            const auto neutralRatio=rescueInventory->bindings[0].transform.to_normalized(1.0);QVERIFY(neutralRatio);
+            const std::array<double,1> rescueU{*neutralRatio};
+            const auto neutral=canonical::decode_coordinates(*base,matched->translated,*rescueInventory,rescueU);
+            QVERIFY(neutral&&canonical::delta_permitted(*base,*neutral,pilotPermissions));
+            const auto gainOracle=canonical_gain_fixture_draft(*base,2.0);QVERIFY(gainOracle);
+            QVERIFY(neutral->candidate_identity!=gainOracle->candidate_identity);
+            const auto& neutralComp=std::get<dsp::CompressorParameters>(neutral->bindings[4].parameters);
+            QCOMPARE(neutralComp.ratio(),1.0);
+            QVERIFY(neutral->chain.instances()[4].active());
+            canonical::HostTrialBudget rescueBudget(2U);
+            const auto measureRescue=[&](const canonical::CandidateDraft& d,const char* tag){
+                if(!rescueBudget.try_claim()||!canonical::delta_permitted(*base,d,pilotPermissions))
+                    return std::optional<canonical::NativeDraftQualification>{};
+                auto receipt=canonical::evaluate_host_native_trial(*base,d,owners,*pair.value(),*fixed,spec,
+                    generation,amount,requested,0.0,true,*original.context);
+                if(receipt){
+                    const auto obs=canonical::summarize_attempt(*receipt);
+                    qInfo("V3_RESCUE_NATIVE case=%s measured=1 admitted=%d peak_pass=%d protected_pass=%d L01=%.12g M16=%.12g Jtarget=%.12g",
+                        tag,receipt->admissible_diagnostic()?1:0,obs.peak_pass?1:0,obs.protected_pass?1:0,
+                        obs.measured_l01_db.value_or(std::numeric_limits<double>::quiet_NaN()),
+                        obs.full_m16_peak.value_or(std::numeric_limits<double>::quiet_NaN()),
+                        obs.raw_target.value_or(std::numeric_limits<double>::quiet_NaN()));
+                }else qInfo("V3_RESCUE_NATIVE case=%s measured=0",tag);
+                return receipt;
+            };
+            const auto rescued=measureRescue(*neutral,"neutral-compressor");
+            const auto oracle=measureRescue(*gainOracle,"gain-oracle");
+            QCOMPARE(rescueBudget.issued(),std::size_t{2});QVERIFY(!rescueBudget.denied());
+            QVERIFY(rescued&&oracle);
+            QVERIFY(rescued->target.valid_measured()&&oracle->target.valid_measured());
+            // Known solution is a diagnostic control, not tuning to a
+            // particular outcome. Retain actual admission independently.
+            QVERIFY(rescued->candidate_identity==neutral->candidate_identity);
+            QVERIFY(oracle->candidate_identity==gainOracle->candidate_identity);
+            QVERIFY(rescued->ticket!=oracle->ticket);
+            // No requirement that either proposal wins or passes all vetoes.
             canonical::SearchExperiment claimed;
             claimed.screen=integrated->search.screen;
             claimed.screen.evidence->target.j_target=12345.0;
@@ -5753,6 +8676,82 @@ private slots:
         QVERIFY(!canonical::decode_coordinates(*base,*center,stale,u));
         stale=*inv;stale.bindings[0].initial_physical+=1.0;
         QVERIFY(!canonical::decode_coordinates(*base,*center,stale,u));
+    }
+    void v3TranslatedGainThresholdProposalPreservesPermissions() {
+        namespace v3=a::engine_v3;
+        const auto base=canonical_fixture();QVERIFY(base);
+        const auto gain=dsp::GainParameters::create(3.0);
+        const auto comp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::RMS,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        QVERIFY(gain&&comp);
+        const std::array<canonical::SlotEdit,2> edits{{
+            {canonical::Slot::input_gain,base->bindings[0].instance_id,*gain.value(),false},
+            {canonical::Slot::compressor,base->bindings[4].instance_id,*comp.value(),false}}};
+        const auto center=canonical::draft(*base,edits);QVERIFY(center);
+        using F=a::m09_frozen::NativeField;
+        const std::array<canonical::CoordinateRequest,2> reqs{{
+            {canonical::Slot::input_gain,edits[0].instance,F::gain_db,{},{},{}},
+            {canonical::Slot::compressor,edits[1].instance,F::threshold_dbfs,{},{},{}}}};
+        canonical::SeedPermissions allow;allow.allow_payload_change.fill(true);allow.allow_activation.fill(true);
+        const auto inv=canonical::search_coordinates(*base,*center,reqs,48000,allow);QVERIFY(inv);
+        for(double delta:{-1.0,1.0}){
+            const auto draft=v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,delta,allow);
+            QVERIFY(draft);
+            QVERIFY(std::abs(std::get<dsp::GainParameters>(draft->bindings[0].parameters).gain_db()-(3.0+delta))<1e-12);
+            const auto& next=std::get<dsp::CompressorParameters>(draft->bindings[4].parameters);
+            QVERIFY(std::abs(next.threshold_dbfs()-(-20.0+delta))<1e-12);
+            QCOMPARE(next.ratio(),comp.value()->ratio());
+            for(std::size_t i=0;i<draft->bindings.size();++i){
+                QVERIFY(draft->chain.instances()[i]==center->chain.instances()[i]);
+                if(i!=0U&&i!=4U)QVERIFY(draft->bindings[i]==center->bindings[i]);
+            }
+        }
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,0.0,allow));
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,100.0,allow));
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,1U,0U,-1.0,allow));
+        // Explicit joint authority only; P2 remains unchanged.
+        auto jointAllow=allow;jointAllow.allow_existing_activation=true;
+        const std::array<bool,4> jointMask{false,true,false,true},loudnessOnly{false,false,false,true};
+        const std::array<double,2> directions{-1.0,1.0};
+        // Fixed-topology qualification requires P2 permissions off,
+        // even when that existing instance is bypassed and unchanged.
+        QVERIFY(base->inventory.has_p2());
+        QVERIFY(!canonical::product_permissions_admitted(base->inventory,jointAllow));
+        const auto overbroad=v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,directions,
+            jointAllow,jointMask,{},3U);
+        QVERIFY(overbroad&&overbroad->pairs.empty()&&overbroad->unavailable==2U);
+        jointAllow.allow_payload_change[6]=false;
+        jointAllow.allow_activation[6]=false;
+        QVERIFY(canonical::product_permissions_admitted(base->inventory,jointAllow));
+        QVERIFY(canonical::direct_endpoint_candidate_permitted(*base,*center,jointAllow,jointMask));
+        const auto round=v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,directions,
+            jointAllow,jointMask,{},3U);
+        QVERIFY(round&&round->pairs.size()==1U&&round->planned_claims()==2U&&round->deferred==1U);
+        QCOMPARE(round->unavailable,std::size_t{0});QVERIFY(!round->authorizes_apply());
+        const auto blocked=v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,directions,
+            jointAllow,loudnessOnly,{},4U);
+        QVERIFY(blocked&&blocked->pairs.empty()&&blocked->unavailable==2U);
+        const std::array<a::m10_frozen::ExactCacheBytes,1> seen{round->pairs[0].drafts.translated.candidate_identity};
+        const auto unique=v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,directions,
+            jointAllow,jointMask,seen,4U);
+        QVERIFY(unique&&unique->pairs.size()==1U&&unique->unavailable==1U);
+        QCOMPARE(unique->pairs[0].delta_db,1.0);
+        const std::array<double,2> repeated{1.0,1.0};
+        QVERIFY(!v3::plan_coordinated_gain_round(*base,*center,*inv,0U,1U,repeated,
+            jointAllow,jointMask,{},4U));
+        // Native automatic-use decoder deliberately refuses PEAK.
+        const auto peakComp=dsp::CompressorParameters::create(dsp::CompressorDetectorMode::PEAK,
+            dsp::CompressorChannelLink::LINKED_MAX,-20.0,1.5,6.0,30.0,200.0,50.0,5.0,100.0,0.0);
+        QVERIFY(peakComp);
+        auto peakEdits=edits;peakEdits[1].payload=*peakComp.value();
+        const auto peakCenter=canonical::draft(*base,peakEdits);QVERIFY(peakCenter);
+        const auto peakInv=canonical::search_coordinates(*base,*peakCenter,reqs,48000,allow);QVERIFY(peakInv);
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*peakCenter,*peakInv,0U,1U,-1.0,allow));
+        auto tampered=*inv;tampered.bindings[0].initial_u=0.1;
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,tampered,0U,1U,-1.0,allow));
+        allow.allow_payload_change[4]=false;
+        QVERIFY(!v3::translated_gain_threshold_proposal(*base,*center,*inv,0U,1U,-1.0,allow));
+        QVERIFY(base->matches(base->chain,base->bindings));
     }
     void canonicalGainCoupledProbesPreserveCenterAndOrdinaryIds() {
         const auto base=canonical_fixture(false);QVERIFY(base);

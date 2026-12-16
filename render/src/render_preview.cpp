@@ -787,8 +787,7 @@ rgsml::core::Result<RenderResult> render_preview(
                     } else if (is_compressor) {
                         const auto* comp_params = std::get_if<rgsml::dsp::CompressorParameters>(&binding->parameters);
                         const bool is_mono = (source.format().channel_layout() == rgsml::audio::ChannelLayout::MONO_C);
-                        std::optional<rgsml::dsp::CompressorChannelLink> effective_link =
-                            is_mono ? std::nullopt : std::optional<rgsml::dsp::CompressorChannelLink>{comp_params->channel_link()};
+                        // Keep the variant construction fully initialized; mono has no effective link.
                         signatures.push_back(ModuleExecutionSignature{
                             instance.instance_id(),
                             std::string{kCompressorTypeId},
@@ -797,7 +796,7 @@ rgsml::core::Result<RenderResult> render_preview(
                             ModuleExecutionDisposition::BYPASS_IDENTITY,
                             CompressorExecutionSignaturePayload{
                                 comp_params->detector_mode(),
-                                effective_link,
+                                std::optional<rgsml::dsp::CompressorChannelLink>{comp_params->channel_link()},
                                 comp_params->threshold_dbfs(),
                                 comp_params->ratio(),
                                 comp_params->knee_db(),
@@ -807,6 +806,9 @@ rgsml::core::Result<RenderResult> render_preview(
                                 comp_params->look_ahead_ms(),
                                 comp_params->mix_percent(),
                                 comp_params->makeup_gain_db()}});
+                        if (is_mono) {
+                            std::get<CompressorExecutionSignaturePayload>(signatures.back().payload).channel_link.reset();
+                        }
                     }
                 }
                 continue;
@@ -1018,8 +1020,7 @@ rgsml::core::Result<RenderResult> render_preview(
             } else if (is_compressor) {
                 const auto* comp_params = std::get_if<rgsml::dsp::CompressorParameters>(&binding->parameters);
                 const bool is_mono = (source.format().channel_layout() == rgsml::audio::ChannelLayout::MONO_C);
-                std::optional<rgsml::dsp::CompressorChannelLink> effective_link =
-                    is_mono ? std::nullopt : std::optional<rgsml::dsp::CompressorChannelLink>{comp_params->channel_link()};
+                // Keep the variant construction fully initialized; mono has no effective link.
                 signatures.push_back(ModuleExecutionSignature{
                     instance.instance_id(),
                     std::string{kCompressorTypeId},
@@ -1028,7 +1029,7 @@ rgsml::core::Result<RenderResult> render_preview(
                     ModuleExecutionDisposition::PROCESSED,
                     CompressorExecutionSignaturePayload{
                         comp_params->detector_mode(),
-                        effective_link,
+                        std::optional<rgsml::dsp::CompressorChannelLink>{comp_params->channel_link()},
                         comp_params->threshold_dbfs(),
                         comp_params->ratio(),
                         comp_params->knee_db(),
@@ -1038,6 +1039,9 @@ rgsml::core::Result<RenderResult> render_preview(
                         comp_params->look_ahead_ms(),
                         comp_params->mix_percent(),
                         comp_params->makeup_gain_db()}});
+                if (is_mono) {
+                    std::get<CompressorExecutionSignaturePayload>(signatures.back().payload).channel_link.reset();
+                }
             }
         }
 
