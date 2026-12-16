@@ -155,7 +155,10 @@ private:
         const Review::Probe::NativeEndpointReceipt& observed,const std::atomic<bool>* cancel){
         return (mode==Review::Mode::finite||mode==Review::Mode::protected_loop)&&
             (!cancel||!cancel->load(std::memory_order_acquire))&&
-            observed.current_for(chain,input)&&observed.endpoint.well_formed()&&
+            observed.current_for(chain,input)&&
+            Review::Probe::exact_receipt(observed.parked,
+                Review::Probe::Receipt{input->binding(),mode,observed.parked.worker})&&
+            observed.endpoint.well_formed()&&
             !observed.endpoint.qualification_only&&observed.parked.mode==mode&&
             observed.endpoint.parked==observed.parked.worker;
     }

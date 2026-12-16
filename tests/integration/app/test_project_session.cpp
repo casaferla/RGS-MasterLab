@@ -14836,10 +14836,13 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     auto wrongMode=observed;
                     wrongMode.parked.mode=nativeMode==WindowsProbe::Mode::finite?
                         WindowsProbe::Mode::protected_loop:WindowsProbe::Mode::finite;
-                    if(attempt(observed,false)||attempt(labObservation,true)||attempt(wrongInput,true)||
+                    unsigned receiptNotifications=0;
+                    const auto receiptSignal=QObject::connect(&port,&RpPrivateReviewProductPort::changed,&host,[&]{++receiptNotifications;});
+                    if(attempt(staleObservation,true)||attempt(observed,false)||attempt(labObservation,true)||attempt(wrongInput,true)||
                        attempt(wrongOwner,true)||attempt(wrongControlBlock,true)||attempt(missingIdentity,true)||
-                       attempt(wrongMode,true)||attempt(observed,true,&cancelledDry)||!quiet())
-                        return fail("Windows native Product port receipt refusal");
+                       attempt(wrongMode,true)||attempt(observed,true,&cancelledDry)||!quiet()||receiptNotifications)
+                        return fail("Windows native Product port receipt refusal before retention");
+                    QObject::disconnect(receiptSignal);
                     qInfo("AH_WINDOWS_NATIVE_PORT_RECEIPT_PASS family=%d loop=%d kind=%s",
                         static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                     // The initial changed signal is synchronous. A newly
