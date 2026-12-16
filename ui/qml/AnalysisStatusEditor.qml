@@ -28,6 +28,16 @@ Item {
         ? String(frame.sourceRole) : "PREPARED"
     readonly property string lifecycle: frame && frame.privateEvidenceStatus
         ? String(frame.privateEvidenceStatus) : "MISSING"
+    readonly property var roleStatuses: statusViewModel && statusViewModel.analysisRoleStatuses
+        ? statusViewModel.analysisRoleStatuses : ({})
+    readonly property string runningRole: statusViewModel && statusViewModel.runningAnalysisRole
+        ? String(statusViewModel.runningAnalysisRole) : ""
+    readonly property bool refreshingScope: runningRole.length > 0
+        && (panelIndex === 2 || runningRole === selectedRole)
+    readonly property bool completeComparison: roleStatuses.PREPARED === "CURRENT"
+        && roleStatuses.REFERENCE === "CURRENT" && roleStatuses.PROCESSED === "CURRENT"
+    readonly property bool comparisonStale: roleStatuses.PREPARED === "STALE"
+        || roleStatuses.REFERENCE === "STALE" || roleStatuses.PROCESSED === "STALE"
     implicitWidth: 0
     implicitHeight: 0
 
@@ -70,9 +80,12 @@ Item {
                 objectName: "analysisVerificationStatus"
                 Layout.minimumWidth: 0
                 Layout.maximumWidth: 240
-                text: approvedContent.panelHasData
-                    ? "MEASUREMENTS AVAILABLE"
-                    : root.lifecycle === "STALE"
+                text: root.refreshingScope
+                    ? (approvedContent.panelHasData ? "MEASUREMENTS · UPDATING" : "MEASUREMENTS PENDING")
+                    : approvedContent.panelHasData
+                    ? (root.panelIndex === 2 && !root.completeComparison
+                       ? "PARTIAL MEASUREMENTS" : "MEASUREMENTS AVAILABLE")
+                    : (root.panelIndex === 2 ? root.comparisonStale : root.lifecycle === "STALE")
                     ? "STALE · REANALYZE"
                     : "NO MEASUREMENTS"
                 font.family: "Segoe UI"
@@ -81,8 +94,12 @@ Item {
                 color: approvedContent.panelHasData ? "#B6D6CA" : "#F0C87D"
                 horizontalAlignment: Text.AlignRight
                 elide: Text.ElideRight
-                ToolTip.text: approvedContent.panelHasData
-                    ? "Measured values for the selected audio scope."
+                ToolTip.text: root.refreshingScope
+                    ? "Analysis is running. Only current values are shown; unavailable cells remain empty."
+                    : approvedContent.panelHasData
+                    ? (root.panelIndex === 2 && !root.completeComparison
+                       ? "Only current role measurements and valid deltas are shown."
+                       : "Measured values for the selected audio scope.")
                     : "No current measurements for this scope."
                 ToolTip.visible: analysisStateDwell.ready
                 ToolTip.delay: 0
@@ -95,10 +112,8 @@ Item {
                 objectName: "analysisProductAuthorityLabel"
                 // The exact owner-thread worker informs this status.
                 // Playback is unrelated; NEVER invent progress percentages.
-                text: root.statusViewModel
-                    && root.statusViewModel.runningAnalysisRole
-                    && root.statusViewModel.runningAnalysisRole.length > 0
-                    ? "ANALYZING " + root.statusViewModel.runningAnalysisRole
+                text: root.runningRole.length > 0
+                    ? "ANALYZING " + (root.runningRole === "PREPARED" ? "SOURCE" : root.runningRole)
                     : "ANALYSIS"
                 font.family: "Segoe UI"
                 font.pixelSize: 10
