@@ -206,7 +206,8 @@ public:
         if(!owner())return;
         using namespace std::chrono_literals;
         if(phase_==Phase::searching&&session_&&!current(*session_)){
-            stale_cancel_=true;cancel_->store(true,std::memory_order_release);phase_=Phase::cancelling;
+            stale_cancel_=true;error_="L3_CANONICAL_INPUT_CHANGED";
+            cancel_->store(true,std::memory_order_release);phase_=Phase::cancelling;
         }
         if(search_.valid()&&search_.wait_for(0ms)==std::future_status::ready){
             try {
@@ -259,14 +260,16 @@ public:
         // Retire stale evidence immediately, rather than finish an expensive
         // analysis of a realization which is no longer authoritative.
         if(phase_==Phase::verifying&&!evidence_current()){
-            stale_cancel_=true;
+            stale_cancel_=true;error_=actual_invalidation_reason();
             cancel_->store(true,std::memory_order_release);phase_=Phase::cancelling;
         }
         if(verification_.valid()&&verification_.wait_for(0ms)==std::future_status::ready){
             try {
                 auto done=verification_.get();
                 if(stale_cancel_){
-                    (void)fail(Phase::verification_incomplete,"L3_CANONICAL_ACTUAL_READBACK_STALE");return;
+                    // Preserve the exact observed invalidation reason.
+                    (void)fail(Phase::verification_incomplete,error_.empty()
+                        ?"L3_CANONICAL_ACTUAL_READBACK_STALE":error_);return;
                 }
                 if(cancel_->load(std::memory_order_acquire)){
                     (void)fail(Phase::verification_incomplete,"L3_CANONICAL_VERIFICATION_CANCELLED_AFTER_APPLY");return;
