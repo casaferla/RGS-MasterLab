@@ -14097,7 +14097,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                dry.value()->binding.ordinal!=tap.ordinal()||
                dry.value()->binding.family!=evidence->pin().family())
                 return fail("Windows dry exact receipt");
-        }else if(dry)return fail("foreign playback service admitted");
+        }else if(dry||WindowsProbe::inspect_native_endpoint(serial,tap,input,WindowsProbe::Mode::finite,true))
+            return fail("foreign playback service admitted");
         using WindowsStopped=RpPrivateWindowsStoppedReview;
         WindowsStopped windowsStopped{serial};
         int admissions=0,protections=0;
@@ -14143,6 +14144,56 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                protectedLoop.value()->binding.ordinal!=tap.ordinal()||
                protectedLoop.value()->binding.family!=evidence->pin().family())
                 return fail("Windows dry protected-loop exact receipt");
+            // A native endpoint observation never allocates a pair or grants
+            // playback. Even a healthy controlled endpoint must not qualify.
+            if(WindowsProbe::inspect_native_endpoint(serial,tap,input,WindowsProbe::Mode::finite,false)||
+               WindowsProbe::inspect_native_endpoint(serial,tap,input,static_cast<WindowsProbe::Mode>(99),true)||
+               WindowsProbe::inspect_native_endpoint(serial,tap,obsolete,WindowsProbe::Mode::finite,true)||
+               WindowsProbe::inspect_native_endpoint(serial,tap,input,WindowsProbe::Mode::finite,true,&cancelledDry))
+                return fail("Windows native project implicit or stale admission");
+            const auto foreignNative=std::async(std::launch::async,[&]{
+                return !WindowsProbe::inspect_native_endpoint(serial,tap,input,WindowsProbe::Mode::finite,true);
+            }).get();
+            if(!foreignNative)return fail("Windows native project foreign thread");
+            const auto nativeCandidates=controlled?controlled->candidates.load():0U;
+            const auto nativeCharges=resources.outstanding();
+            for(const auto nativeMode:{WindowsProbe::Mode::finite,WindowsProbe::Mode::protected_loop}){
+                const auto native=WindowsProbe::inspect_native_endpoint(serial,tap,input,nativeMode,true);
+                const char* kind=nullptr;
+                if(controlledOwner){
+                    if(native||native.error()->code()!=core::ErrorCode::InvalidState||
+                       native.error()->message()!="AH_WINDOWS_NATIVE_PROJECT_LABORATORY_ONLY")
+                        return fail("Windows native project laboratory isolation");
+                    kind="LAB_REFUSED";
+                }else if(native){
+                    const auto& endpoint=native.value()->endpoint;
+                    const auto& receipt=native.value()->parked;
+                    const auto currentViews=input->views();
+                    if(!currentViews||endpoint.qualification_only||!endpoint.well_formed()||
+                       endpoint.parked!=dry.value()->worker||receipt.worker!=dry.value()->worker||
+                       endpoint.native_rate_hz!=static_cast<int>(fs)||endpoint.channels!=static_cast<int>(channels)||
+                       endpoint.common_gain!=currentViews->common_gain||receipt.mode!=nativeMode||
+                       receipt.binding.receipt!=evidence->receipt()||receipt.binding.predecessor!=tap.digest()||
+                       receipt.binding.candidate!=evidence->pin().candidate_digest()||
+                       receipt.binding.ordinal!=tap.ordinal()||receipt.binding.family!=evidence->pin().family())
+                        return fail("Windows native project exact observed binding");
+                    kind="OBSERVED";
+                }else{
+                    if(native.error()->code()!=core::ErrorCode::UnsupportedOperation||
+                       native.error()->message()!="AH_STOPPED_NATIVE_ENDPOINT_UNAVAILABLE")
+                        return fail("Windows native project unexpected observation failure");
+                    kind="UNAVAILABLE";
+                }
+                const auto nativeParked=session.transport.playback_snapshot();
+                if(!nativeParked||*nativeParked.value()!=*parkedBefore.value()||
+                   !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges||
+                   !serial.review_transport_current(tap,input)||
+                   (controlled&&controlled->candidates.load()!=nativeCandidates))
+                    return fail("Windows native project read-only observation");
+                qInfo("AH_WINDOWS_NATIVE_PROJECT_ENDPOINT rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+            }
             // Exercise the new actual-owner admission up to the device
             // boundary, with an explicit negative policy in both modes.
             for(const auto mode:{WindowsProbe::Mode::finite,WindowsProbe::Mode::protected_loop}){
