@@ -130,11 +130,62 @@ Rectangle {
         objectName: "dspChainRemovalError"
         property string reason: ""
         modal: true
-        title: "DSP removal unavailable"
-        width: 360
-        standardButtons: Dialog.Ok
+        title: qsTr("DSP removal unavailable")
+        width: 380
+        padding: 14
         anchors.centerIn: Overlay.overlay
-        contentItem: Label { text: removalError.reason; wrapMode: Text.WordWrap }
+        background: Rectangle {
+            objectName: "dspChainRemovalErrorBackground"
+            color: root.dialogSurfaceColor
+            border.color: Qt.alpha(root.dialogAccentColor, 0.72)
+            border.width: 1
+            radius: 7
+        }
+        header: Rectangle {
+            objectName: "dspChainRemovalErrorHeader"
+            implicitHeight: 36
+            color: root.dialogRaisedColor
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                spacing: 8
+                Rectangle {
+                    Layout.preferredWidth: 3
+                    Layout.preferredHeight: 18
+                    radius: 1
+                    color: root.dialogAccentColor
+                }
+                Label {
+                    text: qsTr("DSP REMOVAL UNAVAILABLE")
+                    color: root.dialogAccentColor
+                    font.family: "Segoe UI"
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                }
+            }
+        }
+        contentItem: Label {
+            objectName: "dspChainRemovalErrorMessage"
+            text: removalError.reason
+            color: root.dialogTextColor
+            font.family: "Segoe UI"
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+        }
+        footer: RowLayout {
+            objectName: "dspChainRemovalErrorActions"
+            Item { Layout.fillWidth: true }
+            StudioButton {
+                objectName: "dspRemovalErrorOkButton"
+                text: qsTr("OK")
+                tone: "primary"
+                accentColor: root.dialogAccentColor
+                minimumControlWidth: 88
+                contentPadding: 12
+                onClicked: removalError.accept()
+            }
+        }
     }
     Connections {
         target: root.adapterModel
