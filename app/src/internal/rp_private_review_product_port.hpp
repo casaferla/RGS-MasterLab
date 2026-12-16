@@ -52,6 +52,32 @@ public:
         }else if(review_->active()&&!review_->retire())return false;
         return clear_retired();
     }
+    // External endpoint observation and independent grants are mandatory.
+    // The port does not issue them, infer consent, or expose this to QML.
+    [[nodiscard]] bool open_native(Review::Chain& chain,const Review::Chain::DownstreamTap& tap,
+        std::shared_ptr<const Review::Input> input,Review::Mode mode,bool explicitChoice,
+        const Review::Probe::NativeEndpointReceipt& observed,Review::Admission admission,
+        Review::Protection protection,Review::EndpointAdmission endpoint,
+        Review::NativeAdmission grants,Review::CommandAdmission commands,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||!ready()||!input||!admission||!protection||!endpoint||!grants||!commands||
+           !observed.current_for(chain,input)||observed.endpoint.qualification_only)return false;
+        Busy hold{*this};
+        retain(std::make_shared<Review>(chain),std::make_shared<Binding>());
+        if(!review_->begin_native_active_review(tap,std::move(input),mode,true,observed,
+            std::move(admission),std::move(protection),std::move(endpoint),std::move(grants),
+            std::move(commands),cancel)){
+            if(!review_->active())(void)clear_retired();
+            return false;
+        }
+        if(binding_->attach_observed(*review_,true)&&root_&&Host::present(*root_,*binding_,true))return true;
+        // Never start an unpresentable installation. Failed retirement
+        // remains retained for explicit retry, with ordinary UI excluded.
+        if(binding_->attached())(void)binding_->closeReview(binding_->binding_id(),true);
+        else if(review_->active())(void)review_->retire();
+        if(!review_->active()&&!binding_->attached())(void)clear_retired();
+        return false;
+    }
 signals:
     void changed();
 private:
