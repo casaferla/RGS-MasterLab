@@ -200,7 +200,10 @@ public:
             return QStringLiteral("NO ADMISSIBLE CANDIDATE");
         }
         case Phase::cancelled:return QStringLiteral("CANCELLED");
-        case Phase::stale:return QStringLiteral("INPUT CHANGED");
+        case Phase::stale:{
+            const auto label=stale_status_label(action_.error());
+            return QString::fromLatin1(label.data(),static_cast<qsizetype>(label.size()));
+        }
         case Phase::failed:
             return action_.error()=="L3_CANONICAL_OBJECTIVE_UNAVAILABLE"
                 ?QStringLiteral("OBJECTIVE UNAVAILABLE"):QStringLiteral("SEARCH FAILED");
