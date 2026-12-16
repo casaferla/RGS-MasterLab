@@ -3387,6 +3387,20 @@ QtObject {
                 privatePanel->property("available").toBool()&&
                 win->property("privateAutoHealReviewAttached").toBool()&&
                 unified->property("privateReviewModel").value<QObject*>()==privateFixture.get());
+            const auto privateBinding=privateFixture?privateFixture->property("bindingKey").toString():QString{};
+            const bool privateDetached=privateOpen&&QMetaObject::invokeMethod(win,"detachAutoHealEditor");
+            settleWorkspace();
+            QPointer<QQuickWindow> privateWindow=unified?unified->window():nullptr;
+            const bool privateFloating=privateDetached&&privateWindow&&privateWindow.data()!=win&&
+                privateWindow->isVisible()&&privatePanel&&privatePanel->isVisible()&&
+                privatePanel->window()==privateWindow.data();
+            if(privateFloating)privateWindow->close();
+            settleWorkspace();
+            logPrivate("autoheal-private-main-dock",privateFloating&&privatePanel&&privatePanel->isVisible()&&
+                unified&&unified->window()==win&&privatePanel->window()==win&&
+                unified->property("privateReviewModel").value<QObject*>()==privateFixture.get()&&
+                privateFixture->property("bindingKey").toString()==privateBinding&&
+                privateFixture->property("commands").toInt()==0&&privateFixture->property("closes").toInt()==0);
             panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
             settleWorkspace();
             const auto findFloating=[&](const QString& id)->QQuickWindow*{
