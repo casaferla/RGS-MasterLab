@@ -67,6 +67,19 @@ public:
             panel_->window()==window_.data()&&floating&&!floating->isVisible()&&matches(owner);})&&
             owner.binding_key()==key&&owner.revision_key()==revision;
     }
+    bool excludes(Binding& owner){
+        if(!matches(owner)||!owner.attached())return false;
+        const auto disabled=[&](const char* name){
+            const auto* item=root_->findChild<QQuickItem*>(QString::fromLatin1(name));
+            return item&&!item->isEnabled();
+        };
+        QVariant result;
+        const bool refused=QMetaObject::invokeMethod(root_.get(),"requestAuditionTarget",
+            Q_RETURN_ARG(QVariant,result),Q_ARG(QVariant,QVariant{QStringLiteral("PREPARED")}))&&!result.toBool();
+        return refused&&!workspace(QStringLiteral("GOLD_AUTOMATCH"))&&!Host::release(*root_,owner,true)&&
+            disabled("sourceOpenButton")&&disabled("playPauseButton")&&disabled("stopButton")&&
+            !window_->close()&&window_->isVisible()&&matches(owner);
+    }
     template<class Session> bool initialize(Session& session){
         engine_.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
         auto* ctx=engine_.rootContext();
