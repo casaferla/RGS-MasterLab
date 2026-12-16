@@ -14816,9 +14816,16 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     using RecoveryGui=RpPrivateReviewGuiBinding;
                     if(!recoveryGui.attach(windowsStopped,true))
                         return fail("Windows active ProjectSession recovery GUI attach");
+                    std::unique_ptr<PrivateQmlWorkerWitness> recoveryQml;
+                    if(qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST")){
+                        recoveryQml=std::make_unique<PrivateQmlWorkerWitness>();
+                        if(!recoveryQml->initialize()||!recoveryQml->inject(recoveryGui)||!recoveryQml->matches(recoveryGui))
+                            return fail("Windows actual QML recovery scene");
+                    }
                     const auto recoveryId=recoveryGui.binding_id(),recoveryRevision=recoveryGui.revision();
                     WindowsStopped::Command play;play.action=Action::PLAY;
-                    if(!recoveryGui.submit(RecoveryGui::Play,recoveryRevision,0,false,true)||
+                    if(!(recoveryQml?recoveryQml->send(QStringLiteral("play")):
+                        recoveryGui.submit(RecoveryGui::Play,recoveryRevision,0,false,true))||
                        !windowsStopped.advance_active_qualification(1U)||!recoveryGui.refresh())
                         return fail("Windows active ProjectSession recovery play");
                     const auto recoveryView=windowsStopped.presentation();
@@ -14834,16 +14841,23 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         !windowsStopped.command_presented(*recoveryView,
                             RpPrivateReviewPresentationCommand{RpPrivateReviewPresentationCommand::Action::play},true)&&
                         !fanout.can_install_full_product_guards()&&resources.outstanding()==charges;
+                    if(recoveryQml&&(!recoveryQml->matches(recoveryGui)||recoveryQml->send(QStringLiteral("play"))))
+                        return fail("Windows actual QML revoked projection");
                     controlled->endpoint_current=true;activeAllowed=true;
                     const bool sticky=!windowsStopped.command_active_qualification(play,true)&&
-                        !windowsStopped.advance_active_qualification(1U)&&!recoveryGui.closeReview(recoveryId,true)&&
+                        !windowsStopped.advance_active_qualification(1U)&&
+                        !(recoveryQml?recoveryQml->close():recoveryGui.closeReview(recoveryId,true))&&
                         recoveryGui.attached()&&!recoveryGui.available()&&windowsStopped.active()&&
                         !fanout.can_install_full_product_guards();
                     controlled->refuse_stop=false;
-                    if(!retained||!sticky||!recoveryGui.closeReview(recoveryId,true)||recoveryGui.attached()||windowsStopped.active()||
+                    if(!retained||!sticky||(recoveryQml&&!recoveryQml->matches(recoveryGui))||
+                       !(recoveryQml?recoveryQml->close():recoveryGui.closeReview(recoveryId,true))||
+                       (recoveryQml&&!recoveryQml->matches(recoveryGui))||recoveryGui.attached()||windowsStopped.active()||
                        input->structurally_live()||!fanout.can_install_full_product_guards()||
                        resources.outstanding()!=charges)
                         return fail("Windows active ProjectSession revocation and retained exclusion");
+                    if(recoveryQml)qInfo("AH_WINDOWS_QML_WORKER_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
+                        nativeRate,nativeChannels,endpointLoss?1:0);
                     ++previousSerial;
                     input=serial.prepare_review_transport(tap,evidence,true,admit);
                     if(!input||!serial.review_transport_current(tap,input))
