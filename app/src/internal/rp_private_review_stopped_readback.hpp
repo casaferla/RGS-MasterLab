@@ -30,4 +30,29 @@ namespace rgsml::app::internal {
             (!s.protected_loop_device&&!s.transport.loop&&
              s.selected_finite_arm==Arm::without_intervention));
 }
+// Active laboratory readback is not a finite physical comparison receipt.
+// Exact endpoint and immutable crop/duration are checked on every command.
+[[nodiscard]] inline bool rp_private_review_active_qualification_readback(
+    const RpPrivateReviewTransportInput::Binding& binding,std::uint64_t token,
+    const platform::windows::InterventionTransportSnapshot& s,bool loopMode)noexcept
+{
+    const auto& g=binding.receipt.geometry;
+    const auto length=g.local.end().value();
+    const auto& d=loopMode?s.protected_loop_device:s.finite_device;
+    using State=core::PlaybackState;
+    using Arm=core::AlternatingLoopClock::Arm;
+    const auto validArm=[](Arm a){return a==Arm::with_intervention||a==Arm::without_intervention;};
+    return d&&d->well_formed()&&d->qualification_only&&d->installation==token&&
+        d->device_rate_hz==g.format.sample_rate().value()&&
+        d->channels==static_cast<int>(g.format.channel_count())&&d->common_gain==g.common_gain&&
+        (s.transport.state==State::STOPPED||s.transport.state==State::PLAYING||s.transport.state==State::PAUSED)&&
+        s.transport.duration&&s.transport.duration->value()==length&&
+        s.transport.position.value()>=0&&s.transport.position.value()<=length&&
+        s.transport.audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE&&
+        !s.transport.audibleRealization.realizationId&&(!s.consumed_arm||validArm(*s.consumed_arm))&&
+        (loopMode?(!s.finite_device&&!s.selected_finite_arm&&s.transport.loop&&*s.transport.loop==g.local):
+            (!s.protected_loop_device&&!s.transport.loop&&!s.automatic&&
+             s.selected_finite_arm&&validArm(*s.selected_finite_arm)));
+}
+
 }
