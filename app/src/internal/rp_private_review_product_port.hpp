@@ -2,6 +2,7 @@
 #include "rp_private_review_main_host.hpp"
 #include "rp_private_windows_stopped_review.hpp"
 #include <QPointer>
+#include <limits>
 
 namespace rgsml::app::internal {
 // Private Product-side retention and presentation. QML receives only the
@@ -9,18 +10,29 @@ namespace rgsml::app::internal {
 class RpPrivateReviewProductPort final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool retained READ retained NOTIFY changed)
+    Q_PROPERTY(QString recoveryKey READ recovery_key NOTIFY changed)
 public:
     using Review=RpPrivateWindowsStoppedReview;
     using Binding=RpPrivateReviewGuiBinding;
     using Host=RpPrivateReviewMainHost;
     explicit RpPrivateReviewProductPort(QObject* parent=nullptr):QObject(parent){}
     [[nodiscard]] bool retained()const noexcept{return owner()&&(busy_||bool(review_));}
+    // An unpresentable retained owner has no ordinary review Close button.
+    // Expose an opaque, exact retention identity for close-only recovery.
+    [[nodiscard]] QString recovery_key()const{
+        return owner()&&review_&&!presented_&&retentionSequence_?
+            QString::number(retentionSequence_):QString{};
+    }
+    Q_INVOKABLE bool closeRetainedKey(const QString& key,bool explicitChoice){
+        if(!owner()||busy_||!explicitChoice||key.isEmpty()||key!=recovery_key())return false;
+        return close(true);
+    }
     [[nodiscard]] bool set_root(QObject& root){
         if(!owner()||retained()||root.thread()!=thread()||root_)return false;
         root_=&root;return true;
     }
     [[nodiscard]] bool ready()const{
-        return owner()&&!retained()&&root_ready();
+        return owner()&&!retained()&&retentionSequence_!=(std::numeric_limits<qulonglong>::max)()&&root_ready();
     }
 private:
     // Recheck after the synchronous changed() notification at transaction
@@ -48,7 +60,7 @@ public:
            !binding->observation_active()||binding->state_text()!=QStringLiteral("Stopped")||
            binding->cursor_frame()!=binding->crop_begin()||binding->a_consumed()||binding->b_consumed())return false;
         retain(std::move(review),std::move(binding));
-        if(root_&&Host::present(*root_,*binding_,true))return true;
+        if(root_&&Host::present(*root_,*binding_,true)){presented_=true;return true;}
         // Transfer failed after retention. Retire the exact owner, not a
         // detached view; a failed retirement keeps the exclusion in place.
         (void)retire_retained();
@@ -87,7 +99,9 @@ public:
             if(!review_->active())(void)clear_retired();
             return false;
         }
-        if(binding_->attach_observed(*review_,true)&&root_&&Host::present(*root_,*binding_,true))return true;
+        if(binding_->attach_observed(*review_,true)&&root_&&Host::present(*root_,*binding_,true)){
+            presented_=true;return true;
+        }
         // Never start an unpresentable installation. Failed retirement
         // remains retained for explicit retry, with ordinary UI excluded.
         (void)retire_retained();
@@ -101,7 +115,8 @@ private:
     std::shared_ptr<Binding> binding_;
     QMetaObject::Connection bindingChanged_;
     std::shared_ptr<const int> retentionIdentity_;
-    bool busy_{};
+    bool busy_{},presented_{};
+    qulonglong retentionSequence_{};
     [[nodiscard]] bool owner()const noexcept{return QThread::currentThread()==thread();}
     bool retire_retained(){
         if(!review_||!binding_)return false;
@@ -119,11 +134,14 @@ private:
         }
         disconnect(bindingChanged_);
         retentionIdentity_.reset();
+        presented_=false;
         binding_.reset();review_.reset();
         return true;
     }
     void retain(std::shared_ptr<Review> review,std::shared_ptr<Binding> binding){
         retentionIdentity_=std::make_shared<const int>(0);
+        ++retentionSequence_;
+        presented_=false;
         review_=std::move(review);binding_=std::move(binding);
         bindingChanged_=connect(binding_.get(),&Binding::changed,this,[this]{
             // The GUI close action already retired the worker. Clear
