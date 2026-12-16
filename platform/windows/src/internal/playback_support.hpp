@@ -30,6 +30,15 @@ enum class DeviceSampleFormat {
     PCM_S16,
 };
 
+// A non-unity loop must be explicitly protected; ordinary legacy loops
+// retain their unity-only contract. Comparisons reject NaN and infinities.
+[[nodiscard]] inline bool intervention_common_gain_admitted(
+    double gain,bool hasLoop,bool protectedLoop) noexcept
+{
+    return gain>0.0&&gain<=1.0&&(!protectedLoop||hasLoop)&&
+        (!hasLoop||protectedLoop||gain==1.0);
+}
+
 struct DeviceFormat final {
     int sampleRateHz;
     std::size_t channelCount;
