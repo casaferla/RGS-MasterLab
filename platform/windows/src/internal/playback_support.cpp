@@ -2247,10 +2247,11 @@ core::Status PlaybackEngine::pump_once()
             core::ErrorCode::TruncatedAudioData,
             "Playback decoder returned an unexpected short block.");
     }
-    // Common monitor gain acts only on temporary DEVICE blocks, never
-    // either immutable native arm. Finite O2 playback refuses overshoot
-    // rather than clipping or silently changing the gain.
-    if(interventionWithout_&&!loop_){
+    // Common monitor gain acts only on temporary DEVICE blocks, after
+    // native read or authenticated SRC and before either device encoding.
+    // Finite and projected protected-loop routes reject overshoot rather
+    // than clipping, rewriting an arm or silently changing the gain.
+    if(intervention_requires_monitor_projection()){
         auto mutableBlock=block.value()->mutable_view();
         for(std::size_t channel=0;channel<blockFormat.channel_count();++channel){
             auto samples=mutableBlock.channel(channel);

@@ -495,6 +495,12 @@ private:
     core::AlternatingLoopClock::Arm interventionInitial_{core::AlternatingLoopClock::Arm::with_intervention};
     bool interventionAutomatic_{true};
     double interventionCommonGain_{1.0};
+    // Existing unity loops (including Dehum AP2) remain bit-for-bit on
+    // their historic route. Finite and newly projected loops use the
+    // same DEVICE-block guard and exactly-once multiplication.
+    [[nodiscard]] bool intervention_requires_monitor_projection() const noexcept{
+        return interventionWithout_&&(!loop_||interventionCommonGain_!=1.0);
+    }
     bool interventionWithConsumed_{false},interventionWithoutConsumed_{false};
     void retain_finite_pair_consumption() noexcept;
     std::unique_ptr<IPlaybackOutput> output_;
