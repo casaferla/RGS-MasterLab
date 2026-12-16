@@ -21,6 +21,8 @@ public:
     }
     [[nodiscard]] bool ready()const{
         return owner()&&!retained()&&root_&&root_->thread()==thread()&&
+            root_->property("masteringWorkspace").isValid()&&
+            root_->property("monitorExclusive").isValid()&&root_->property("pairedAuditionActive").isValid()&&
             !root_->property("masteringWorkspace").toBool()&&
             !root_->property("monitorExclusive").toBool()&&
             !root_->property("pairedAuditionActive").toBool()&&Host::current(*root_)==nullptr;
@@ -30,7 +32,9 @@ public:
     [[nodiscard]] bool present_admitted(std::shared_ptr<Review> review,
         std::shared_ptr<Binding> binding,bool explicitChoice){
         if(!explicitChoice||!ready()||!review||!binding||binding->thread()!=thread()||
-           !binding->bound_to(*review)||!binding->available()||!binding->observation_active())return false;
+           !binding->bound_to(*review)||!binding->available()||!binding->observation_active()||
+           binding->state_text()!=QStringLiteral("Stopped")||
+           binding->cursor_frame()!=binding->crop_begin()||binding->a_consumed()||binding->b_consumed())return false;
         Busy hold{*this};
         retain(std::move(review),std::move(binding));
         return root_&&Host::present(*root_,*binding_,true);
@@ -104,8 +108,13 @@ private:
             emit changed();
             // The GUI close action already retired the worker. Clear
             // the Product lease after the binding's own stack unwinds.
-            if(!busy_&&review_&&!review_->active()&&!binding_->attached())
-                QMetaObject::invokeMethod(this,[this]{(void)release_retired(true);},Qt::QueuedConnection);
+            if(!busy_&&review_&&!review_->active()&&!binding_->attached()){
+                const std::weak_ptr<Binding> exact=binding_;
+                QMetaObject::invokeMethod(this,[this,exact]{
+                    const auto old=exact.lock();
+                    if(old&&old==binding_)(void)release_retired(true);
+                },Qt::QueuedConnection);
+            }
         });
     }
     struct Busy final{
