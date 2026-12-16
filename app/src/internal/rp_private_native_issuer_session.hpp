@@ -39,7 +39,7 @@ public:
     [[nodiscard]] Review::NativeIssuer source()const{
         if(!owner(*state_))return {};
         const std::weak_ptr<State> weak=state_;
-        return {state_->issuer,[weak](const Observation& exact)->std::optional<Review::NativeGrant>{
+        return {state_->issuer,[weak](Observation exact)->std::optional<Review::NativeGrant>{
             const auto s=weak.lock();
             if(!s||!owner(*s)||s->checking||s->phase!=Phase::approved)return {};
             Guard guard{s->checking};
@@ -79,7 +79,10 @@ private:
         s.phase=Phase::terminal;s.grant.reset();s.observation.reset();
     }
     [[nodiscard]] static bool eligible(const State& s,const Observation& exact){
-        return s.decision&&!s.issuer.expired()&&
+        const auto input=exact.input_identity.lock();
+        return input&&Review::Probe::exact_receipt(exact.parked,
+                Review::Probe::Receipt{input->binding(),exact.parked.mode,exact.parked.worker})&&
+            s.decision&&!s.issuer.expired()&&
             (s.purpose==Purpose::physical_protection||s.purpose==Purpose::audition_permission)&&
             (exact.parked.mode==Review::Mode::finite||exact.parked.mode==Review::Mode::protected_loop)&&
             exact.endpoint.well_formed()&&!exact.endpoint.qualification_only&&

@@ -15085,6 +15085,31 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_SESSION_COMPOSE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                unsigned staleDecisionCalls=0;
+                IssuerSession staleSession(GrantPurpose::physical_protection,protectionIssuer,
+                    [&](const auto&){++staleDecisionCalls;return true;});
+                if(staleSession.approve(staleObservation,true)||staleDecisionCalls||
+                   staleSession.phase()!=IssuerSession::Phase::terminal)
+                    return fail("Windows native session stale input reached decision");
+                IssuerSession snapshotSession(GrantPurpose::physical_protection,protectionIssuer,
+                    [&](const auto& exact){return WindowsProbe::exact_native_observation(exact,observed);});
+                if(!snapshotSession.approve(observed,true))return fail("Windows native session snapshot setup");
+                auto mutableQuery=observed;
+                bool mutateQuery=false;
+                IssuerSession querySession(GrantPurpose::physical_protection,protectionIssuer,
+                    [&](const auto& exact){
+                        if(mutateQuery)++mutableQuery.parked.binding.source.request_revision;
+                        return WindowsProbe::exact_native_observation(exact,observed);
+                    });
+                if(!querySession.approve(observed,true))return fail("Windows native session query snapshot setup");
+                mutateQuery=true;
+                auto querySnapshot=querySession.source().query(mutableQuery);
+                if(!querySnapshot||!WindowsProbe::exact_native_observation(querySnapshot->observation,observed)||
+                   querySession.source().query(mutableQuery))
+                    return fail("Windows native session mutable query escaped scope");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_SESSION_SNAPSHOT_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
