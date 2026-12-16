@@ -825,6 +825,8 @@ jobs:
               foreach ($loop in @(0,1)) {
                 $activeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_ACTIVE_PROJECT_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
                 if ($activeRows.Count -ne 15) { throw "AH_WINDOWS_ACTIVE_PROJECT_COUNT=$rate/$channels/$loop/$($activeRows.Count)" }
+                $presentationRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_PRESENTATION_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
+                if ($presentationRows.Count -ne 15) { throw "AH_WINDOWS_PRESENTATION_COUNT=$rate/$channels/$loop/$($presentationRows.Count)" }
                 foreach ($nativeKind in @('ENDPOINT','AUTHORITY_PASS','IDENTITY_PASS')) {
                   $nativeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PROJECT_$nativeKind rate=$rate channels=$channels family=\d+ loop=$loop kind=(OBSERVED|UNAVAILABLE)\s*$")
                   if ($nativeRows.Count -ne 15) { throw "AH_WINDOWS_NATIVE_PROJECT_${nativeKind}_COUNT=$rate/$channels/$loop/$($nativeRows.Count)" }
