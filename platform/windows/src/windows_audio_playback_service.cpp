@@ -1171,6 +1171,18 @@ public:
         return status_failure(core::ErrorCode::InvalidArgument,"AH_PAIR_UNKNOWN_COMMAND");
     }
 
+    // Upstream accepted-stage liveness, not endpoint/command authority.
+    // The exact laboratory owner may remain retained after revocation.
+    [[nodiscard]] core::Status verify_active_qualification_owner(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+    {
+        if(!permit||permit!=qualification_||!permit->active_capable||!token||
+           token!=interventionOwner_||!activeQualificationOutput_||!interventionStoppedOnly_||
+           !interventionDevice_||!interventionDevice_->qualification_only)
+            return status_failure(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_EXACT_OWNER_REQUIRED");
+        return core::Status::success();
+    }
+
     [[nodiscard]] core::Status active_qualification_current(
         const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
     {
@@ -1857,6 +1869,13 @@ public:
         return std::move(*result);
     }
 
+    [[nodiscard]] core::Status verify_active_qualification_owner(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.verify_active_qualification_owner(permit,token);
+        });
+    }
     [[nodiscard]] core::Status control_active_qualification(
         const std::shared_ptr<internal::StoppedPairQualification>& permit,
         std::uint64_t token,InterventionTransportRequest request)
@@ -2611,6 +2630,12 @@ core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_active_qualific
     return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
         std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,
         loop.has_value(),expected.parked,expected,permit);
+}
+
+core::Status WindowsAudioPlaybackService::verify_active_qualification_owner(
+    const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+{
+    return impl_->verify_active_qualification_owner(permit,token);
 }
 
 core::Status WindowsAudioPlaybackService::control_active_qualification(

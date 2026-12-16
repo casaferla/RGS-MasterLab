@@ -22,6 +22,8 @@ namespace rgsml::audio {
 struct MonitoringPcmCandidate;
 }
 
+namespace rgsml::app::internal { class RpPrivateWindowsStoppedReview; }
+
 namespace rgsml::platform::windows {
 namespace internal { struct StoppedPairQualification; class StoppedPairQualificationAccess; }
 
@@ -298,6 +300,9 @@ public:
 
 private:
     friend class internal::StoppedPairQualificationAccess;
+    friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;
+    [[nodiscard]] core::Status verify_active_qualification_owner(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token);
     [[nodiscard]] core::Result<std::uint64_t> prepare_active_qualification(
         const std::shared_ptr<internal::StoppedPairQualification>& permit,
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
