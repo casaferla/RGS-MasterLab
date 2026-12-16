@@ -829,6 +829,10 @@ jobs:
           }
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 180 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "RP_PROJECT_OWNER_FAILED=$code" }
+          foreach ($round in @(0,1,2)) {
+            $rows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_PRODUCT_PORT_RECOVERY_PASS rate=48000 channels=2 round=$round\s*$")
+            if ($rows.Count -ne 1) { throw "AH_WINDOWS_PRODUCT_PORT_RECOVERY_COUNT=$round/$($rows.Count)" }
+          }
           foreach ($kind in @('WIDTH','PEQ_COMPRESSOR')) {
             if (!(Select-String -LiteralPath $report -Pattern "AM_QA_NATIVE_${kind}_BUFFER_PASS\s*$" -Quiet)) { throw "AM_QA_NATIVE_NUMERIC_BUFFER_MISSING=$kind" }
           }
