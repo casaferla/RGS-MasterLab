@@ -14902,6 +14902,56 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_REFUSED_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                // Four weak identities must be live and pairwise distinct.
+                const auto external=scopeOnly.identities();
+                if(!external.independent()||!external.matches(external))
+                    return fail("Windows native issuer exact identity");
+                const auto externalLeases=external.leases();
+                for(std::size_t i=0;i<externalLeases.size();++i){
+                    for(std::size_t j=0;j<i;++j){
+                        auto alias=externalLeases;
+                        alias[i]=alias[j];
+                        const WindowsStopped::ExternalIdentities bad{alias[0],alias[1],alias[2],alias[3]};
+                        if(bad.independent()||external.matches(bad))
+                            return fail("Windows native issuer shared control block");
+                    }
+                    auto missing=externalLeases;
+                    missing[i].reset();
+                    if(WindowsStopped::ExternalIdentities{missing[0],missing[1],missing[2],missing[3]}.independent())
+                        return fail("Windows native issuer empty identity");
+                }
+                auto replacementIssuer=external;
+                const std::shared_ptr<const void> freshIssuer=std::make_shared<const int>(76);
+                replacementIssuer.audition_issuer=freshIssuer;
+                if(!replacementIssuer.independent()||external.matches(replacementIssuer))
+                    return fail("Windows native issuer substitution");
+                auto expiredIssuer=scopeOnly;
+                {
+                    const std::shared_ptr<const void> ephemeral=std::make_shared<const int>(77);
+                    expiredIssuer.physical_protection.issuer=ephemeral;
+                    if(!expiredIssuer.scoped_for(observed))
+                        return fail("Windows native issuer ephemeral setup");
+                }
+                if(expiredIssuer.scoped_for(observed))
+                    return fail("Windows native issuer expired while grant live");
+                auto upstreamIssuer=scopeOnly;
+                upstreamIssuer.physical_protection.issuer=grant;
+                auto sharedIssuer=scopeOnly;
+                sharedIssuer.audition_permission.issuer=protectionIssuer;
+                if(sharedIssuer.scoped_for(observed))
+                    return fail("Windows native issuer shared source");
+                for(const auto& refused:{expiredIssuer,upstreamIssuer,sharedIssuer}){
+                    unsigned issuerCalls=0;
+                    if(tryNative(observed,true,[&](const WindowsProbe::NativeEndpointReceipt&)
+                        ->std::optional<WindowsStopped::NativeGrants>{++issuerCalls;return refused;},
+                        nativeCommandPolicy)||issuerCalls!=(native?1U:0U)||windowsStopped.active()||
+                        nativeProtectionCalls||nativeCommandCalls||!fanout.can_install_full_product_guards()||
+                        resources.outstanding()!=nativeCharges)
+                        return fail("Windows native issuer reached installation");
+                }
+                qInfo("AH_WINDOWS_NATIVE_GRANT_ISSUER_IDENTITY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
