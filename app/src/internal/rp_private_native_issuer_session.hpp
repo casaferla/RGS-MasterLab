@@ -47,8 +47,14 @@ public:
             if(s->checking){terminate(*s);return {};}
             if(s->phase!=Phase::approved)return {};
             Guard guard{s->checking};
-            if(!s->observation||!Review::Probe::exact_native_observation(*s->observation,exact))return {};
             try{
+                // A stale original observation or issuer must revoke even when
+                // the incoming query is out of scope. An unrelated query alone
+                // does not invalidate a still-live original observation.
+                if(!s->observation||!eligible(*s,*s->observation)||!s->grant){
+                    terminate(*s);return {};
+                }
+                if(!Review::Probe::exact_native_observation(*s->observation,exact))return {};
                 if(!eligible(*s,exact)||!s->grant||!s->decision(exact)||
                    s->phase!=Phase::approved||!eligible(*s,exact)||!s->grant){
                     terminate(*s);return {};
