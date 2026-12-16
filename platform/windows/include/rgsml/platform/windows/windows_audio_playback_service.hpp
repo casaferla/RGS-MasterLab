@@ -143,6 +143,10 @@ public:
         std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
         std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
         bool automatic,double commonGain,bool protectLoopDevice) const;
+    // Read-only native endpoint negotiation, bound to the exact parked
+    // worker. The isolated test backend returns a separately tagged plan.
+    [[nodiscard]] core::Result<InterventionStoppedEndpointPlan> probe_stopped_intervention_endpoint(
+        const InterventionParkedReadback& expected,const audio::AudioFormat& format,double gain) const;
     // Requires an already retired ordinary transport and two owned views.
     // Product owner must authenticate recipe and leases beforehand.
     // The optional parked readback selects a stricter, stopped-only route:

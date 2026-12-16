@@ -557,7 +557,7 @@ struct OutputCandidate final {
             return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::UnsupportedOperation,
                 "AH_STOPPED_NATIVE_ENDPOINT_UNAVAILABLE");
         const auto rate=static_cast<int>(format.sample_rate().value());
-        return internal::stopped_endpoint_plan(parked,opaque_device_id(device.id()),
+        return internal::stopped_endpoint_plan(parked,std::string(opaque_device_id(device.id())),
             device.preferredFormat().sampleRate(),rate,static_cast<int>(format.channel_count()),
             device.isFormatSupported(make_format(format,rate,QAudioFormat::Float)),
             device.isFormatSupported(make_format(format,rate,QAudioFormat::Int16)),gain);
@@ -940,6 +940,27 @@ public:
                 "AH_PAIR_COMMON_GAIN_REFUSED");
         return core::Result<InterventionParkedReadback>::success(
             InterventionParkedReadback{*snap.value(),interventionSerial_});
+    }
+
+    [[nodiscard]] core::Result<InterventionStoppedEndpointPlan> probe_stopped_intervention_endpoint(
+        const InterventionParkedReadback& expected,const audio::AudioFormat& format,double gain)const
+    {
+        const auto snapshot=engine_.snapshot();
+        if(interventionOwner_||!snapshot||
+           InterventionParkedReadback{*snapshot.value(),interventionSerial_}!=expected)
+            return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::InvalidState,
+                "AH_PAIR_PARKED_READBACK_CHANGED");
+        if(qualification_){
+            if(!qualification_->endpoint_current.load(std::memory_order_acquire))
+                return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::InvalidState,
+                    "AH_QUALIFICATION_ENDPOINT_UNAVAILABLE");
+            const auto rate=static_cast<int>(format.sample_rate().value());
+            return internal::stopped_endpoint_plan(expected,"qualification-only/stopped",rate,rate,
+                static_cast<int>(format.channel_count()),
+                qualification_->encoding==InterventionDeviceEncoding::ieee_f32,
+                qualification_->encoding==InterventionDeviceEncoding::pcm_s16,gain,true);
+        }
+        return observe_stopped_endpoint(format,expected,gain);
     }
 
     [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
@@ -1626,6 +1647,22 @@ public:
             });
     }
 
+
+    [[nodiscard]] core::Result<InterventionStoppedEndpointPlan> probe_stopped_intervention_endpoint(
+        const InterventionParkedReadback& expected,const audio::AudioFormat& format,double gain)const
+    {
+        if(!ready_||!worker_)
+            return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
+        if(QThread::currentThread()==worker_->thread())
+            return worker_->probe_stopped_intervention_endpoint(expected,format,gain);
+        std::optional<core::Result<InterventionStoppedEndpointPlan>> result;
+        const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
+            result.emplace(worker_->probe_stopped_intervention_endpoint(expected,format,gain));
+        },Qt::BlockingQueuedConnection);
+        if(!invoked||!result)return failure<InterventionStoppedEndpointPlan>(
+            core::ErrorCode::IoFailure,"AH_STOPPED_ENDPOINT_PROBE_INVOKE_FAILED");
+        return std::move(*result);
+    }
 
     [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
         audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
@@ -2342,6 +2379,13 @@ core::Status WindowsAudioPlaybackService::set_research_p2_src_handoff_recovery(
     bool enabled)
 {
     return impl_->set_research_p2_src_handoff_recovery(enabled);
+}
+
+core::Result<InterventionStoppedEndpointPlan>
+WindowsAudioPlaybackService::probe_stopped_intervention_endpoint(
+    const InterventionParkedReadback& expected,const audio::AudioFormat& format,double gain)const
+{
+    return impl_->probe_stopped_intervention_endpoint(expected,format,gain);
 }
 
 core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_intervention_pair(
