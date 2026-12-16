@@ -14913,6 +14913,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return fail("Windows actual QML detached observer callback");
                     qInfo("AH_WINDOWS_QML_OBSERVER_PASS rate=%d channels=%d loop=%d",
                         nativeRate,nativeChannels,mode==WindowsProbe::Mode::protected_loop?1:0);
+                    qInfo("AH_WINDOWS_QML_MAIN_HOST_PASS rate=%d channels=%d loop=%d",
+                        nativeRate,nativeChannels,mode==WindowsProbe::Mode::protected_loop?1:0);
                     qInfo("AH_WINDOWS_QML_COMPOSE_PASS rate=%d channels=%d loop=%d",
                         nativeRate,nativeChannels,mode==WindowsProbe::Mode::protected_loop?1:0);
                 }
@@ -15005,6 +15007,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                             return fail("Windows actual QML recovery observer retired");
                         qInfo("AH_WINDOWS_QML_OBSERVER_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
                             nativeRate,nativeChannels,endpointLoss?1:0);
+                        qInfo("AH_WINDOWS_QML_MAIN_HOST_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
+                            nativeRate,nativeChannels,endpointLoss?1:0);
                         qInfo("AH_WINDOWS_QML_COMPOSE_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
                             nativeRate,nativeChannels,endpointLoss?1:0);
                         qInfo("AH_WINDOWS_QML_WORKER_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
@@ -15040,6 +15044,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     input=serial.prepare_review_transport(tap,evidence,true,admit);
                     if(!input||!serial.review_transport_current(tap,input))
                         return fail("Windows actual QML external retirement fresh grant");
+                    qInfo("AH_WINDOWS_QML_MAIN_HOST_EXTERNAL_PASS rate=%d channels=%d",nativeRate,nativeChannels);
                     qInfo("AH_WINDOWS_QML_COMPOSE_EXTERNAL_PASS rate=%d channels=%d",nativeRate,nativeChannels);
                 }
             }

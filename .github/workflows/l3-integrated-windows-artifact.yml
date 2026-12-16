@@ -852,6 +852,14 @@ jobs:
                     if ($rows.Count -ne 15 -or ($families -join ',') -ne ($nativeFamilies -join ',')) { throw "AH_WINDOWS_QML_WORKER_${kind}_MATRIX=$rate/$channels/$($rows.Count)" }
                   }
                 }
+                $hostRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_MAIN_HOST_PASS rate=$rate channels=$channels loop=$loop\s*$")
+                if ($hostRows.Count -ne 1) { throw "AH_WINDOWS_QML_MAIN_HOST_COUNT=$rate/$channels/$loop/$($hostRows.Count)" }
+                $hostRecovery=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_MAIN_HOST_RECOVERY_PASS rate=$rate channels=$channels endpointLoss=$loop\s*$")
+                if ($hostRecovery.Count -ne 1) { throw "AH_WINDOWS_QML_MAIN_HOST_RECOVERY_COUNT=$rate/$channels/$loop/$($hostRecovery.Count)" }
+                if ($loop -eq 0) {
+                  $hostExternal=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_MAIN_HOST_EXTERNAL_PASS rate=$rate channels=$channels\s*$")
+                  if ($hostExternal.Count -ne 1) { throw "AH_WINDOWS_QML_MAIN_HOST_EXTERNAL_COUNT=$rate/$channels/$($hostExternal.Count)" }
+                }
                 $composeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_COMPOSE_PASS rate=$rate channels=$channels loop=$loop\s*$")
                 if ($composeRows.Count -ne 1) { throw "AH_WINDOWS_QML_COMPOSE_COUNT=$rate/$channels/$loop/$($composeRows.Count)" }
                 $composeRecoveryRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_COMPOSE_RECOVERY_PASS rate=$rate channels=$channels endpointLoss=$loop\s*$")
@@ -1103,7 +1111,7 @@ jobs:
           if ($geometry -notcontains 'workspace-presentation-roundtrip=PASS') { throw 'L3_WORKSPACE_ROUNDTRIP_MISSING' }
           if ($geometry -notcontains 'workspace-floating-roundtrip=PASS') { throw 'L3_WORKSPACE_FLOATING_ROUNDTRIP_MISSING' }
           if ($geometry -notcontains 'autoheal-dock-roundtrip=PASS') { throw 'RP_AUTOHEAL_DOCK_ROUNDTRIP_MISSING' }
-          foreach ($kind in @('attach','dock','exclusion','retained','release')) {
+          foreach ($kind in @('attach','dock','exclusion','retained','release','native-denied')) {
             if ($geometry -notcontains "autoheal-private-main-$kind=PASS") { throw "RP_AUTOHEAL_PRIVATE_MAIN_$kind" }
           }
           foreach ($file in @('minimum-autoheal-undocked.png','minimum-autoheal-redocked.png')) {
