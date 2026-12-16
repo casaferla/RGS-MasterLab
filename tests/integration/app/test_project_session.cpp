@@ -3064,6 +3064,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(column->resource_identity,measuredProcessed.value()->resource_identity);
         }
         app::M21ProductStatusViewModel analysisUi{controllers,fanout,session.selector,session.gold,*analysisInbox};
+        const auto initialRoleStatuses=analysisUi.analysis_role_statuses();
+        QCOMPARE(initialRoleStatuses.value("PROCESSED").toString(),QStringLiteral("CURRENT"));
+        QCOMPARE(initialRoleStatuses.value("PREPARED").toString(),QStringLiteral("MISSING"));
+        QCOMPARE(initialRoleStatuses.value("REFERENCE").toString(),QStringLiteral("MISSING"));
         QVERIFY(analysisUi.selectPanelSource(0,QStringLiteral("PROCESSED")));
         QVERIFY(analysisUi.selectPanelSource(1,QStringLiteral("PROCESSED")));
         {
@@ -3101,6 +3105,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(!CanonicalAnalysis::publish_on_owner(controllers,fanout,session.selector,
                 session.gold,*analysisInbox,*analysisJob.value(),*measuredProcessed.value()));
             analysisUi.refresh();
+            QCOMPARE(analysisUi.analysis_role_statuses().value("PROCESSED").toString(),QStringLiteral("STALE"));
+            QVERIFY(analysisUi.selectPanelSource(0,QStringLiteral("PREPARED")));
+            QCOMPARE(analysisUi.analysis_role_statuses().value("PROCESSED").toString(),QStringLiteral("STALE"));
+            QVERIFY(analysisUi.selectPanelSource(0,QStringLiteral("PROCESSED")));
             const auto staleReadouts=analysisUi.analysis_readouts();
             QVERIFY(!staleReadouts.value(QStringLiteral("m19")).toMap().value(QStringLiteral("lufs")).isValid());
             QVERIFY(!staleReadouts.value(QStringLiteral("m20")).toMap().value(QStringLiteral("width")).isValid());
@@ -5370,6 +5378,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     action.poll();
                     QVERIFY(action.phase()==Phase::stale&&!action.numerical_evidence()&&
                         !action.measured_amount()&&!action.measured_reporting());
+                    QCOMPARE(QString::fromStdString(action.error()),QStringLiteral("L3_CANONICAL_RESULT_DSP_CHANGED"));
                     QVERIFY(ui.achieved_match().isEmpty()&&ui.verification_note().isEmpty()&&!ui.can_adopt());
                     QCOMPARE(session.masteringChainState->chain().revision(),appliedRevision+historyStep+1U);
                     QVERIFY(session.masteringChainState->execution_bindings()==(redo?candidate.bindings:ordinary->bindings));
