@@ -38,7 +38,10 @@ Item {
     Component.onCompleted: syncCanonicalText()
     function stageText() {
         if (!viewModel || !textDirty) return false
-        const value = input.text
+        // Both common decimal conventions are accepted; grouping is not.
+        const token = input.text.trim()
+        const value = /^[+-]?(?:\d+,\d*|,\d+)$/.test(token)
+            ? token.replace(",", ".") : token
         let accepted = false
         if (typeof viewModel.setDraftFieldText === "function") {
             accepted = viewModel.setDraftFieldText(fieldName, value)
@@ -177,7 +180,15 @@ Item {
                         event.accepted = true
                     }
                     Keys.onEscapePressed: {
-                        if (control.viewModel) control.viewModel.cancelDraft()
+                        if (control.viewModel) {
+                            control.committingText = true
+                            try {
+                                control.viewModel.cancelDraft()
+                                control.syncCanonicalText()
+                            } finally {
+                                control.committingText = false
+                            }
+                        }
                     }
 
                     // Select once on acquisition, not on every click or edit.
