@@ -16,7 +16,9 @@ public:
     using Mode=Probe::Mode;
     using Snapshot=platform::windows::InterventionTransportSnapshot;
     using Device=platform::windows::InterventionDeviceBinding;
+    using EndpointPlan=platform::windows::InterventionStoppedEndpointPlan;
     using Admission=std::function<bool(const Probe::Receipt&)>;
+    using EndpointAdmission=std::function<bool(const Input::Binding&,const EndpointPlan&)>;
     using Protection=std::function<bool(const Input::Binding&,const Device&)>;
     explicit RpPrivateWindowsStoppedReview(Chain& chain)
         :chain_(&chain),chainLifetime_(chain.review_transport_owner_lifetime()){}
@@ -27,7 +29,8 @@ public:
     [[nodiscard]] bool revoked()const noexcept{return revoked_;}
     [[nodiscard]] core::Status begin(const Chain::DownstreamTap& tap,
         std::shared_ptr<const Input> input,Mode mode,bool explicitChoice,
-        Admission admission,Protection protection,const std::atomic<bool>* cancel=nullptr)
+        Admission admission,Protection protection,const std::atomic<bool>* cancel=nullptr,
+        EndpointAdmission endpointAdmission={})
     {
         if(!owner()||checking_||active()||chainLifetime_.expired()||!explicitChoice||
            !input||!admission||!protection||cancelled(cancel)||
@@ -55,19 +58,32 @@ public:
             const auto final=Probe::probe(*route_,*views,input_,mode_);
             if(!final||*final.value()!=*before.value()||!structural_current()||cancelled(cancel))
                 return reject("AH_WINDOWS_STOPPED_PARKED_READBACK_CHANGED");
+            // A native endpoint observation is distinct from the numerical
+            // and parked-owner receipt. Require a separate explicit decision.
+            if(!endpointAdmission)return reject("AH_WINDOWS_STOPPED_ENDPOINT_AUTHORITY_MISSING");
+            const auto planned=route_->service->probe_stopped_intervention_endpoint(
+                *final.value(),views->with_intervention.format(),views->common_gain);
+            if(!planned||!endpointAdmission(input_->binding(),*planned.value())||!parked_current(cancel))
+                return reject("AH_WINDOWS_STOPPED_ENDPOINT_POLICY_REFUSED");
+            const auto exact=Probe::probe(*route_,*views,input_,mode_);
+            if(!exact||*exact.value()!=*final.value()||!structural_current()||cancelled(cancel))
+                return reject("AH_WINDOWS_STOPPED_ENDPOINT_OWNER_CHANGED");
             // No callbacks between this final exact readback and worker
             // compare/install. The worker itself refuses any audible command.
+            endpoint_=*planned.value();
             held_=std::make_shared<const Held>(Held{input_,exclusion_});
             const bool loop=mode_==Mode::protected_loop;
             const auto crop=loop?std::optional<core::FrameRange>{input_->binding().receipt.geometry.local}:std::nullopt;
             const auto installed=route_->service->prepare_intervention_pair(
                 views->with_intervention,views->without_intervention,held_,held_,crop,
-                core::AlternatingLoopClock::Arm::without_intervention,loop,views->common_gain,loop,*final.value());
+                core::AlternatingLoopClock::Arm::without_intervention,loop,views->common_gain,loop,*exact.value(),endpoint_);
             if(!installed||!*installed.value())return reject("AH_WINDOWS_STOPPED_WORKER_INSTALL_REFUSED");
             token_=*installed.value();
             const auto first=readback();
             if(!first)return reject("AH_WINDOWS_STOPPED_READBACK_REFUSED");
             device_=loop?first->protected_loop_device:first->finite_device;
+            if(!device_||!endpoint_->matches(*device_))
+                return reject("AH_WINDOWS_STOPPED_ENDPOINT_READBACK_CHANGED");
             if(!Probe::bind_stopped_readback(*route_,exclusion_,token_))
                 return reject("AH_WINDOWS_STOPPED_UPSTREAM_READBACK_REFUSED");
             if(!revalidate(cancel))return reject("AH_WINDOWS_STOPPED_DEVICE_POLICY_REFUSED");
@@ -97,6 +113,7 @@ private:
     std::shared_ptr<const void> exclusion_;
     std::shared_ptr<const Held> held_;
     std::optional<Device> device_;
+    std::optional<EndpointPlan> endpoint_;
     Protection protection_;
     Mode mode_{Mode::finite};
     std::uint64_t token_{0};
@@ -129,7 +146,7 @@ private:
         const bool loop=mode_==Mode::protected_loop;
         if(!result||!rp_private_review_stopped_readback(input_->binding(),token_,*result.value(),loop))return {};
         const auto& d=loop?result.value()->protected_loop_device:result.value()->finite_device;
-        if(device_&&d!=device_)return {};
+        if(!d||!endpoint_||!endpoint_->matches(*d)||(device_&&d!=device_))return {};
         return *result.value();
     }
     [[nodiscard]] std::optional<Snapshot> revalidate(const std::atomic<bool>* cancel)const{
@@ -153,7 +170,7 @@ private:
                 Probe::unbind_stopped_readback(*route_,token_);
                 if(!chainLifetime_.expired()&&input_)chain_->retire_review_transport_if_current(input_);
             }
-            token_=0;device_.reset();held_.reset();exclusion_.reset();input_.reset();tap_.reset();
+            token_=0;device_.reset();endpoint_.reset();held_.reset();exclusion_.reset();input_.reset();tap_.reset();
             route_.reset();protection_={};mode_=Mode::finite;
             return core::Status::success();
         }catch(...){return fail("AH_WINDOWS_STOPPED_RETIRE_EXCEPTION");}
