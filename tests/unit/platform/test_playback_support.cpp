@@ -317,6 +317,7 @@ private slots:
     void interventionLoopEditPreservesQueuedAudio();
     void interventionProtectedLoopProjection();
     void interventionProtectedLoopGainRefusal();
+    void interventionProtectedLoopSrcMatchesScaledOracle();
     void interventionFiniteFullTapCommonGainAndEof();
     void interventionFiniteSwitchAndMonitorRefusal();
     void playbackRestartFailureNeverReportsPhantomPlaying();
@@ -519,6 +520,105 @@ void PlaybackSupportTest::interventionProtectedLoopGainRefusal()
     QVERIFY(engine.play());
     QCOMPARE(recoveredSink->startCalls,1U);
     QVERIFY(engine.clear());
+}
+
+void PlaybackSupportTest::interventionProtectedLoopSrcMatchesScaledOracle()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    // Every native source rate, plus reverse historic direction. The
+    // oracle uses ordinary independent playback of each entire arm.
+    const std::array<std::pair<int,int>,7> rates{{
+        {44100,48000},{48000,44100},{88200,48000},{96000,48000},
+        {176400,48000},{192000,48000},{48000,48000}}};
+    for(const auto& [inputHz,outputHz]:rates){
+        auto with=std::make_shared<audio::AudioBuffer>(make_buffer(inputHz,audio::ChannelLayout::STEREO_LR,512));
+        auto without=std::make_shared<audio::AudioBuffer>(make_buffer(inputHz,audio::ChannelLayout::STEREO_LR,512));
+        for(std::size_t channel=0;channel<2;++channel){
+            auto a=with->mutable_view().channel(channel);
+            auto b=without->mutable_view().channel(channel);
+            QVERIFY(a&&b);
+            for(std::size_t i=0;i<512;++i){
+                (*a.value())[i]=static_cast<double>(static_cast<int>((i*13+channel*31)%257)-128)/512.0;
+                (*b.value())[i]=static_cast<double>(static_cast<int>((i*7+channel*17)%193)-96)/384.0;
+            }
+        }
+        const auto outputRate=*core::SampleRate::create(outputHz).value();
+        const auto loop=*core::FrameRange::create(core::FrameIndex{97},core::FrameIndex{173}).value();
+        std::optional<audio::PlaybackSampleRateAdapter> adapter;
+        auto length=loop.end().value()-loop.begin().value();
+        if(inputHz!=outputHz){
+            const auto created=audio::PlaybackSampleRateAdapter::create(audio::PlaybackRateSpec{
+                with->view().format().sample_rate(),outputRate,audio::ChannelLayout::STEREO_LR,
+                with->view().frame_count()});
+            QVERIFY2(created,created ? "" : qPrintable(
+                QStringLiteral("SRC %1 -> %2: %3").arg(inputHz).arg(outputHz)
+                    .arg(QString::fromStdString(created.error()->message()))));
+            adapter=*created.value();
+            const auto mapped=adapter->map_input_range_to_output(loop);
+            QVERIFY(mapped);
+            length=mapped.value()->end().value()-mapped.value()->begin().value();
+        }
+        QVERIFY(length>1);
+        std::array<std::vector<std::byte>,2> expected;
+        for(std::size_t arm=0;arm<2;++arm){
+            PlaybackEngine independent;
+            const auto native=arm==0?with:without;
+            // Independent, test-only oracle: scale the full native arm by
+            // the binary-exact factor before its ordinary SRC playback.
+            auto source=std::make_shared<audio::AudioBuffer>(make_buffer(inputHz,audio::ChannelLayout::STEREO_LR,512));
+            for(std::size_t channel=0;channel<2;++channel){
+                const auto src=native->view().channel(channel);
+                auto dst=source->mutable_view().channel(channel);
+                QVERIFY(src&&dst);
+                for(std::size_t i=0;i<512;++i)(*dst.value())[i]=(*src.value())[i]*0.5;
+            }
+            auto output=std::make_unique<FakeOutput>(16384,4);
+            auto* sink=output.get();
+            QVERIFY(independent.install_pcm_candidate(source->view(),std::move(output),
+                DeviceSampleFormat::PCM_S16,adapter,source));
+            QVERIFY(independent.seek(loop.begin()));
+            QVERIFY(independent.play());
+            const auto bytes=static_cast<std::size_t>(length*4);
+            QVERIFY(sink->history().size()>=bytes);
+            expected[arm].assign(sink->history().begin(),sink->history().begin()+bytes);
+            QVERIFY(independent.clear());
+        }
+        QVERIFY(expected[0]!=expected[1]);
+        PlaybackEngine paired;
+        auto output=std::make_unique<FakeOutput>(static_cast<std::size_t>(length*4*4),4,37);
+        auto* sink=output.get();
+        QVERIFY(paired.install_intervention_pair(with->view(),without->view(),with,without,
+            std::move(output),DeviceSampleFormat::PCM_S16,outputRate,loop,Arm::with_intervention,true,0.5,true));
+        QVERIFY(paired.play());
+        const auto required=static_cast<std::size_t>(length*4*4);
+        for(int i=0;i<500&&sink->history().size()<required;++i)paired.tick();
+        QCOMPARE(sink->history().size(),required);
+        for(std::size_t traversal=0;traversal<4;++traversal){
+            const auto& arm=expected[traversal%2];
+            QVERIFY(std::equal(arm.begin(),arm.end(),sink->history().begin()+traversal*arm.size()));
+        }
+        sink->set_processed_frames(length);
+        QVERIFY(paired.intervention_consumed_arm()==Arm::with_intervention);
+        sink->set_processed_frames(length+1);
+        QVERIFY(paired.intervention_consumed_arm()==Arm::without_intervention);
+        const auto snap=paired.snapshot();
+        QVERIFY(snap);
+        QVERIFY(!snap.value()->audibleRealization.realizationId);
+        QVERIFY(!paired.c2_consumed_prefix().certifiedForLiveTruePeak);
+        QVERIFY(paired.set_intervention_policy(false,Arm::without_intervention));
+        QVERIFY(paired.stop());
+        QVERIFY(!paired.intervention_consumed_arm());
+        QVERIFY(paired.clear());
+    }
+    // Downsampling can collapse a legal SOURCE interval onto zero device
+    // frames. Reject before installing any owner; no empty infinite loop.
+    auto hi=std::make_shared<audio::AudioBuffer>(make_buffer(192000,audio::ChannelLayout::MONO_C,16));
+    const auto collapsed=*core::FrameRange::create(core::FrameIndex{1},core::FrameIndex{2}).value();
+    PlaybackEngine empty;
+    QVERIFY(!empty.install_intervention_pair(hi->view(),hi->view(),hi,hi,
+        std::make_unique<FakeOutput>(64,2),DeviceSampleFormat::PCM_S16,
+        *core::SampleRate::create(48000).value(),collapsed,Arm::with_intervention,true,0.5,true));
+    QVERIFY(empty.snapshot().value()->state==core::PlaybackState::NO_SOURCE);
 }
 
 void PlaybackSupportTest::interventionFiniteFullTapCommonGainAndEof()
