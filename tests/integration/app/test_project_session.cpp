@@ -14184,6 +14184,77 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return fail("Windows native project unexpected observation failure");
                     kind="UNAVAILABLE";
                 }
+                const auto& originalReceipt=nativeMode==WindowsProbe::Mode::protected_loop?
+                    *protectedLoop.value():*dry.value();
+                const auto observed=native?*native.value():WindowsProbe::NativeEndpointReceipt{
+                    originalReceipt,WindowsProbe::EndpointPlan{originalReceipt.worker,
+                    "negative-test-not-native",static_cast<int>(fs),static_cast<int>(fs),
+                    static_cast<int>(channels),platform::windows::InterventionDeviceEncoding::ieee_f32,
+                    input->views()->common_gain,false}};
+                unsigned nativeParkCalls=0,nativeEndpointCalls=0,nativeGrantCalls=0;
+                unsigned nativeProtectionCalls=0,nativeCommandCalls=0;
+                const auto nativeParkPolicy=[&](const WindowsProbe::Receipt&){
+                    ++nativeParkCalls;return true;
+                };
+                const auto nativeEndpointPolicy=[&](const Input::Binding&,const WindowsStopped::EndpointPlan&){
+                    ++nativeEndpointCalls;return true;
+                };
+                const auto nativeProtectionPolicy=[&](const Input::Binding&,const WindowsStopped::Device&){
+                    ++nativeProtectionCalls;return false;
+                };
+                const auto nativeCommandPolicy=[&](const Input::Binding&,const WindowsStopped::Device&,
+                    const WindowsStopped::Command&){++nativeCommandCalls;return false;};
+                const WindowsStopped::NativeAdmission denyNativeGrant=[&](const WindowsProbe::NativeEndpointReceipt&)
+                    ->std::optional<WindowsStopped::NativeGrants>{++nativeGrantCalls;return {};};
+                const auto tryNative=[&](const WindowsProbe::NativeEndpointReceipt& observation,bool choice,
+                    WindowsStopped::NativeAdmission ga,WindowsStopped::CommandAdmission ca){
+                    return windowsStopped.begin_native_active_review(tap,input,nativeMode,choice,observation,
+                        nativeParkPolicy,nativeProtectionPolicy,nativeEndpointPolicy,std::move(ga),std::move(ca));
+                };
+                auto labObservation=observed;labObservation.endpoint.qualification_only=true;
+                auto staleObservation=observed;++staleObservation.parked.binding.source.request_revision;
+                if(tryNative(observed,false,denyNativeGrant,nativeCommandPolicy)||
+                   tryNative(observed,true,{},nativeCommandPolicy)||
+                   tryNative(observed,true,denyNativeGrant,{})||
+                   tryNative(labObservation,true,denyNativeGrant,nativeCommandPolicy)||
+                   tryNative(staleObservation,true,denyNativeGrant,nativeCommandPolicy)||
+                   nativeGrantCalls||nativeProtectionCalls||nativeCommandCalls)
+                    return fail("Windows native project incomplete or stale authority");
+                auto wrongEndpoint=observed;wrongEndpoint.endpoint.opaque_endpoint_id+="-wrong";
+                if(tryNative(wrongEndpoint,true,denyNativeGrant,nativeCommandPolicy)||nativeGrantCalls||
+                   tryNative(observed,true,denyNativeGrant,nativeCommandPolicy)||
+                   nativeGrantCalls!=(native?1U:0U))
+                    return fail("Windows native project endpoint or external refusal");
+                const std::shared_ptr<const void> separateNativeGrant=std::make_shared<const int>(71);
+                const std::shared_ptr<const void> secondNativeGrant=std::make_shared<const int>(72);
+                if(!WindowsStopped::NativePermit::independent(separateNativeGrant,secondNativeGrant)||
+                   WindowsStopped::NativePermit::independent(separateNativeGrant,separateNativeGrant)||
+                   WindowsStopped::NativePermit::independent({},secondNativeGrant))
+                    return fail("Windows native independent weak grants");
+                if(native){
+                    for(const auto& refusedGrants:{
+                        WindowsStopped::NativeGrants{grant,separateNativeGrant},
+                        WindowsStopped::NativeGrants{renderGrant,separateNativeGrant},
+                        WindowsStopped::NativeGrants{reviewGrant,separateNativeGrant},
+                        WindowsStopped::NativeGrants{separateNativeGrant,separateNativeGrant},
+                        WindowsStopped::NativeGrants{{},separateNativeGrant}}){
+                        if(tryNative(observed,true,[&](const WindowsProbe::NativeEndpointReceipt&)
+                           ->std::optional<WindowsStopped::NativeGrants>{return refusedGrants;},
+                           nativeCommandPolicy))
+                            return fail("Windows native project aliased or expired authority");
+                    }
+                }
+                WindowsStopped::Command deniedNativePlay;
+                deniedNativePlay.action=platform::windows::InterventionTransportAction::PLAY;
+                const auto afterNative=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
+                if(windowsStopped.command_native_active_review(deniedNativePlay,true)||windowsStopped.active()||
+                   windowsStopped.poll()||nativeProtectionCalls||nativeCommandCalls||
+                   !afterNative||afterNative.value()->worker!=originalReceipt.worker||
+                   !fanout.can_install_full_product_guards())
+                    return fail("Windows native denied admission mutated owner");
+                qInfo("AH_WINDOWS_NATIVE_PROJECT_AUTHORITY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 const auto nativeParked=session.transport.playback_snapshot();
                 if(!nativeParked||*nativeParked.value()!=*parkedBefore.value()||
                    !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges||
@@ -14503,7 +14574,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 WindowsStopped::Command pause;pause.action=Action::PAUSE;
                 WindowsStopped::Command stop;stop.action=Action::STOP;
                 const auto previousCommands=commands;
-                if(windowsStopped.command_active_qualification(play,false)||commands!=previousCommands||
+                if(windowsStopped.command_native_active_review(play,true)||
+                   windowsStopped.command_active_qualification(play,false)||commands!=previousCommands||
                    windowsStopped.advance_active_qualification(1U))
                     return fail("Windows active ProjectSession implicit command");
                 commandAllowed=false;
