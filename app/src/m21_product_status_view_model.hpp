@@ -14,6 +14,7 @@ class M21ProductStatusViewModel final : public QObject {
     Q_PROPERTY(QVariantMap m19 READ m19 NOTIFY changed)
     Q_PROPERTY(QVariantMap m20 READ m20 NOTIFY changed)
     Q_PROPERTY(QVariantMap m21 READ m21 NOTIFY changed)
+    Q_PROPERTY(QVariantMap analysisRoleStatuses READ analysis_role_statuses NOTIFY changed)
     // Actual asynchronous Product worker activity (never a fabricated
     // progress percentage or claim that a SOURCE is qualified).
     Q_PROPERTY(QString runningAnalysisRole READ running_analysis_role
@@ -41,6 +42,7 @@ public:
     [[nodiscard]] QVariantMap m19() const {return frame_.panels[0];}
     [[nodiscard]] QVariantMap m20() const {return frame_.panels[1];}
     [[nodiscard]] QVariantMap m21() const {return frame_.panels[2];}
+    [[nodiscard]] QVariantMap analysis_role_statuses() const {return frame_.role_statuses;}
     [[nodiscard]] bool production_authorized() const noexcept {return false;}
     [[nodiscard]] QString running_analysis_role() const { return runningAnalysisRole_; }
     // Only the exact owner-thread coordinator may report an actual

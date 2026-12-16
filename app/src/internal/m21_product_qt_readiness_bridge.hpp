@@ -50,6 +50,11 @@ public:
             Column::prepared,Column::prepared,Column::prepared}};
         std::array<Identity,3> identities{};
         std::array<QVariantMap,3> panels{};
+        // Independent column lifecycles, not the current editor selections.
+        QVariantMap role_statuses{
+            {QStringLiteral("PREPARED"),QStringLiteral("MISSING")},
+            {QStringLiteral("REFERENCE"),QStringLiteral("MISSING")},
+            {QStringLiteral("PROCESSED"),QStringLiteral("MISSING")}};
     };
 
     // Equality includes every field observable by QML *and* the complete
@@ -66,7 +71,8 @@ public:
             &&a.product_ui_authorized==b.product_ui_authorized
             &&a.selected==b.selected
             &&a.identities==b.identities
-            &&a.panels==b.panels;
+            &&a.panels==b.panels
+            &&a.role_statuses==b.role_statuses;
     }
 
     // Must be called on the true Qt Product owner, not a numerical worker.
@@ -124,6 +130,10 @@ public:
         // a Qt label refresh. Full evidence remains private in the inbox.
         const auto current=inbox.view_current_readiness(
             product,fanout,selector,gold);
+        for(std::size_t i=0;i<role_names.size();++i){
+            if(current[i])result.role_statuses.insert(QString::fromLatin1(role_names[i]),
+                QString::fromStdString(m21_private::ui_candidate::lifecycle_label(current[i]->lifecycle)));
+        }
         for(std::size_t i=0;i<3;++i) {
             const auto index=static_cast<std::size_t>(result.selected[i]);
             if(index>=current.size())continue;
