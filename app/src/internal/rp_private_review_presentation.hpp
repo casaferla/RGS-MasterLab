@@ -49,4 +49,55 @@ struct RpPrivateReviewPresentationCommand final {
     const std::weak_ptr<const void>& b)noexcept{
     return !a.expired()&&!b.expired()&&!a.owner_before(b)&&!b.owner_before(a);
 }
+// Cursor progress is deliberately ignored. A state or arm change must
+// be observed anew before issuing a dependent intent.
+[[nodiscard]] inline bool rp_private_review_presentation_current(
+    const RpPrivateReviewPresentation& shown,const RpPrivateReviewPresentation& now)noexcept{
+    return rp_private_review_same_epoch(shown.epoch,now.epoch)&&
+        shown.family==now.family&&shown.ordinal==now.ordinal&&shown.source==now.source&&
+        shown.crop==now.crop&&shown.state==now.state&&shown.protected_loop==now.protected_loop&&
+        shown.automatic==now.automatic&&shown.policy_pending==now.policy_pending&&
+        shown.selected_finite_arm==now.selected_finite_arm&&shown.consumed_arm==now.consumed_arm&&
+        shown.with_consumed==now.with_consumed&&shown.without_consumed==now.without_consumed&&
+        shown.qualification_only==now.qualification_only;
+}
+[[nodiscard]] inline std::optional<platform::windows::InterventionTransportRequest>
+rp_private_review_presentation_request(const RpPrivateReviewPresentation& now,
+    const RpPrivateReviewPresentationCommand& intent)noexcept{
+    using Intent=RpPrivateReviewPresentationCommand::Action;
+    using Action=platform::windows::InterventionTransportAction;
+    using Arm=RpPrivateReviewPresentation::Arm;
+    using State=core::PlaybackState;
+    platform::windows::InterventionTransportRequest r;
+    const bool running=now.state==State::PLAYING||now.state==State::PAUSED;
+    switch(intent.action){
+    case Intent::play:
+        if(now.state!=State::STOPPED&&now.state!=State::PAUSED)return {};
+        r.action=Action::PLAY;break;
+    case Intent::pause:
+        if(now.state!=State::PLAYING)return {};
+        r.action=Action::PAUSE;break;
+    case Intent::stop:r.action=Action::STOP;break;
+    case Intent::seek_source:
+        if(!now.protected_loop||now.policy_pending||intent.source_frame<now.crop.begin()||
+           intent.source_frame>=now.crop.end())return {};
+        r.action=Action::SEEK;
+        r.frame=core::FrameIndex{intent.source_frame.value()-now.crop.begin().value()};break;
+    case Intent::set_automatic:
+        if(!now.protected_loop||!running||!now.consumed_arm||now.policy_pending||
+           intent.automatic==now.automatic)return {};
+        r.action=Action::SET_AUTOMATIC;r.automatic=intent.automatic;break;
+    case Intent::select_a:case Intent::select_b:
+        r.action=Action::TOGGLE_ARM;
+        r.arm=intent.action==Intent::select_a?Arm::without_intervention:Arm::with_intervention;
+        if(now.protected_loop){
+            if(!running||now.automatic||now.policy_pending||!now.consumed_arm||
+               r.arm==*now.consumed_arm)return {};
+        }else if(now.state!=State::STOPPED||!now.selected_finite_arm||
+                 r.arm==*now.selected_finite_arm)return {};
+        break;
+    default:return {};
+    }
+    return r;
+}
 }
