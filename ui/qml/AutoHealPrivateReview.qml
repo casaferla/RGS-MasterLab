@@ -72,4 +72,157 @@ Item {
         if (!exactFrames || !(reviewModel.sampleRate > 0)) return "—"
         return (frame/reviewModel.sampleRate).toFixed(3) + " s"
     }
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 2
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 20
+            spacing: 4
+            Label {
+                objectName: "privateReviewStatus"
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                font.pixelSize: 11
+                color: root.foreground
+                text: !root.attached ? "No private review"
+                    : !root.available ? "Review unavailable — close / retry"
+                    : reviewModel.familyText + " · " + reviewModel.stateText
+                        + (reviewModel.qualificationOnly ? " · LAB ONLY" : " · Review")
+            }
+            Button {
+                objectName: "privateReviewClose"
+                text: "Close"
+                Layout.preferredHeight: 20
+                Layout.preferredWidth: 52
+                padding: 2
+                font.pixelSize: 10
+                enabled: root.attached
+                property var gesture: null
+                Accessible.name: "Close or retry retirement of private review"
+                onPressed: gesture = root.captureClose()
+                onCanceled: gesture = null
+                onClicked: { root.dispatchClose(gesture); gesture = null }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 25
+            spacing: 3
+            Button {
+                objectName: "privateReviewPlay"
+                text: "Play"
+                padding: 2; font.pixelSize: 10
+                Layout.fillWidth: true; Layout.preferredHeight: 25
+                enabled: root.allowed("play")
+                property var gesture: null
+                onPressed: gesture = root.capture("play")
+                onCanceled: gesture = null
+                onClicked: { root.dispatch(gesture,0); gesture = null }
+            }
+            Button {
+                objectName: "privateReviewPause"
+                text: "Pause"
+                padding: 2; font.pixelSize: 10
+                Layout.fillWidth: true; Layout.preferredHeight: 25
+                enabled: root.allowed("pause")
+                property var gesture: null
+                onPressed: gesture = root.capture("pause")
+                onCanceled: gesture = null
+                onClicked: { root.dispatch(gesture,0); gesture = null }
+            }
+            Button {
+                objectName: "privateReviewStop"
+                text: "Stop"
+                padding: 2; font.pixelSize: 10
+                Layout.fillWidth: true; Layout.preferredHeight: 25
+                enabled: root.allowed("stop")
+                property var gesture: null
+                onPressed: gesture = root.capture("stop")
+                onCanceled: gesture = null
+                onClicked: { root.dispatch(gesture,0); gesture = null }
+            }
+            // One manual A/B control, never two independent selection buttons.
+            Button {
+                objectName: "privateReviewArm"
+                text: "A / B: " + (root.arm || "—")
+                padding: 2; font.pixelSize: 10
+                Layout.fillWidth: true; Layout.preferredHeight: 25
+                enabled: root.manualAllowed
+                property var gesture: null
+                Accessible.name: "Switch intervention arm; A module input, B candidate"
+                onPressed: gesture = root.capture(root.nextArm)
+                onCanceled: gesture = null
+                onClicked: { root.dispatch(gesture,0); gesture = null }
+            }
+            Button {
+                objectName: "privateReviewAutomatic"
+                text: root.available && reviewModel.automatic ? "Auto ON" : "Auto OFF"
+                padding: 2; font.pixelSize: 10
+                Layout.fillWidth: true; Layout.preferredHeight: 25
+                enabled: root.allowed("automatic")
+                property var gesture: null
+                Accessible.name: "Toggle automatic A/B comparison"
+                onPressed: gesture = root.capture("automatic")
+                onCanceled: gesture = null
+                onClicked: { root.dispatch(gesture,0); gesture = null }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 20
+            spacing: 4
+            Rectangle {
+                id: rail
+                objectName: "privateReviewSeekRail"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 12
+                radius: 3
+                color: "#101D2B"
+                border.color: "#516273"
+                clip: true
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 6
+                    radius: 2
+                    visible: root.exactFrames
+                    x: root.exactFrames ? parent.width*reviewModel.cropBegin/reviewModel.sourceFrames : 0
+                    width: root.exactFrames
+                        ? parent.width*(reviewModel.cropEnd-reviewModel.cropBegin)/reviewModel.sourceFrames : 0
+                    color: "#60401F"
+                }
+                Rectangle {
+                    objectName: "privateReviewCursor"
+                    visible: root.exactFrames
+                    width: 2; height: parent.height
+                    x: root.exactFrames ? Math.min(parent.width-width,
+                        parent.width*reviewModel.cursorFrame/reviewModel.sourceFrames) : 0
+                    color: root.accent
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: root.allowed("seek")
+                    property var gesture: null
+                    onPressed: gesture = root.capture("seek")
+                    onCanceled: gesture = null
+                    onReleased: function(mouse) {
+                        if (width > 0 && mouse.x >= 0 && mouse.x <= width && root.exactFrames) {
+                            const frame = Math.floor(mouse.x/width*reviewModel.sourceFrames)
+                            root.dispatch(gesture,frame)
+                        }
+                        gesture = null
+                    }
+                    Accessible.name: "Seek within review crop on source timeline"
+                }
+            }
+            Label {
+                objectName: "privateReviewTime"
+                color: root.secondary
+                font.pixelSize: 10
+                text: root.available ? root.timeText(reviewModel.cursorFrame)
+                    + (reviewModel.policyPending ? " · Pending"
+                    : " · Consumed " + (reviewModel.consumedArm || "—")) : "—"
+            }
+        }
+    }
 }
