@@ -14618,13 +14618,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 RpPrivateReviewGuiBinding duplicateGui;
                 using Gui=RpPrivateReviewGuiBinding;
                 QSignalSpy guiChanges(&gui,&Gui::changed);
+                const bool observe=qml&&priorCandidates==0U;
                 bool reentrantRefused=true;
+                bool atomicProjection=true;
+                bool opening=true;
                 QObject::connect(&gui,&Gui::changed,&duplicateGui,[&]{
+                    if(opening)atomicProjection=atomicProjection&&gui.attached()&&gui.available()&&
+                        gui.observation_active()==observe;
                     reentrantRefused=reentrantRefused&&!gui.refresh()&&!gui.closeReview(gui.binding_id(),true)&&
-                        !gui.start_observation()&&!gui.stop_observation();
+                        !gui.start_observation()&&!gui.stop_observation()&&!gui.attach_observed(windowsStopped,true);
                 });
-                if(gui.attach(windowsStopped,false)||gui.attached()||gui.available()||
-                   !gui.attach(windowsStopped,true)||duplicateGui.attach(windowsStopped,true)||
+                if(gui.attach(windowsStopped,false)||gui.attach_observed(windowsStopped,false)||
+                   gui.attached()||gui.available()||guiChanges.count()!=0||
+                   !(observe?gui.attach_observed(windowsStopped,true):gui.attach(windowsStopped,true))||
+                   duplicateGui.attach(windowsStopped,true)||duplicateGui.attach_observed(windowsStopped,true)||
+                   duplicateGui.observation_active()||!atomicProjection||
                    !gui.attached()||!gui.available()||!gui.binding_id()||!gui.revision()||
                    gui.family_text().isEmpty()||gui.sample_rate()!=nativeRate||gui.ordinal()!=shown->ordinal||
                    !gui.can_play()||gui.can_pause()||!gui.can_stop()||gui.can_select_a()||
@@ -14634,8 +14642,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    gui.cursor_frame()!=g.crop.begin().value()||gui.state_text()!=QStringLiteral("Stopped")||
                    !gui.qualification_only()||gui.protected_loop()!=shown->protected_loop||
                    gui.property("available").toBool()!=true||guiChanges.count()!=1||
-                   gui.observation_active()||gui.stop_observation())
+                   gui.observation_active()!=observe||(!observe&&gui.stop_observation()))
                     return fail("Windows active ProjectSession private Qt binding");
+                opening=false;
                 if(qml&&(!qml->inject(gui)||!qml->matches(gui)||
                    (previousGuiId!=0&&qml->closeCaptured())||!gui.attached()||
                    !qml->capture(QStringLiteral("play"))))
@@ -14704,9 +14713,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     Q_ARG(qulonglong,initialRevision),Q_ARG(qlonglong,qlonglong{0}),Q_ARG(bool,false),Q_ARG(bool,true));
                 if(!metaCalled||!invoked||gui.revision()==initialRevision)
                     return fail("Windows active ProjectSession play");
-                const bool observe=qml&&priorCandidates==0U;
-                if(observe&&(!gui.start_observation()||!gui.observation_active()||gui.start_observation()))
-                    return fail("Windows actual QML explicit observer start");
+                if(observe&&(!gui.observation_active()||gui.start_observation()))
+                    return fail("Windows actual QML composed observer start");
                 const auto beforeObserveCommands=commands;
                 if(!windowsStopped.advance_active_qualification(1U))
                     return fail("Windows active ProjectSession consume");
