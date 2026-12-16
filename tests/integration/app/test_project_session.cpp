@@ -14292,9 +14292,53 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(!input||!serial.review_transport_current(tap,input))
                     return fail("Windows stopped controlled fresh input");
             }
+            unsigned extraCandidates=0;
+            // Each controlled rate/layout row also qualifies a refusal after
+            // successful installation, then a revocation with failed clear.
+            if(priorCandidates==0U){
+                const auto admitted=[&](const WindowsProbe::Receipt& receipt){
+                    return receipt.worker.last_installation==previousSerial&&
+                        receipt.binding.receipt==evidence->receipt()&&
+                        !fanout.can_install_full_product_guards();
+                };
+                bool sawRejectedDevice=false;
+                const auto rejectedBinding=[&](const Input::Binding&,const WindowsStopped::Device& d){
+                    sawRejectedDevice=d.qualification_only&&d.installation==previousSerial+1U;
+                    return false;
+                };
+                if(windowsStopped.begin(tap,input,WindowsProbe::Mode::finite,true,admitted,rejectedBinding)||
+                   !sawRejectedDevice||windowsStopped.active()||input->structurally_live()||
+                   !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
+                    return fail("Windows stopped controlled post-install refusal");
+                ++previousSerial;++extraCandidates;
+                input=serial.prepare_review_transport(tap,evidence,true,admit);
+                if(!input)return fail("Windows stopped controlled fresh input after refusal");
+                const auto qualifiedBinding=[&](const Input::Binding& b,const WindowsStopped::Device& d){
+                    return d.qualification_only&&d.installation==previousSerial+1U&&
+                        d.common_gain==b.receipt.geometry.common_gain;
+                };
+                if(!windowsStopped.begin(tap,input,WindowsProbe::Mode::protected_loop,true,admitted,qualifiedBinding))
+                    return fail("Windows stopped controlled recovery install");
+                controlled->refuse_stop=true;
+                controlled->endpoint_current=false;
+                const bool retained=!windowsStopped.poll()&&windowsStopped.active()&&windowsStopped.revoked()&&
+                    !fanout.can_install_full_product_guards()&&resources.outstanding()==charges;
+                controlled->endpoint_current=true;
+                const bool sticky=!windowsStopped.poll()&&!windowsStopped.retire()&&windowsStopped.active()&&
+                    !fanout.can_install_full_product_guards();
+                controlled->refuse_stop=false;
+                if(!retained||!sticky||!windowsStopped.retire()||windowsStopped.active()||
+                   input->structurally_live()||!fanout.can_install_full_product_guards()||
+                   resources.outstanding()!=charges)
+                    return fail("Windows stopped controlled retained exclusion and retry");
+                ++previousSerial;++extraCandidates;
+                input=serial.prepare_review_transport(tap,evidence,true,admit);
+                if(!input)return fail("Windows stopped controlled fresh input after recovery");
+                qInfo("AH_WINDOWS_STOPPED_CONTROLLED_RECOVERY_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+            }
             const auto parked=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
             if(!parked||parked.value()->worker.last_installation!=previousSerial||
-               controlled->candidates.load()!=priorCandidates+2U||controlled->starts.load()!=0U||
+               controlled->candidates.load()!=priorCandidates+2U+extraCandidates||controlled->starts.load()!=0U||
                controlled->enqueues.load()!=0U||!fanout.can_install_full_product_guards())
                 return fail("Windows stopped controlled post-retirement evidence");
             qInfo("AH_WINDOWS_STOPPED_CONTROLLED_PASS rate=%d channels=%d family=%d",
