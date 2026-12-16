@@ -3421,6 +3421,30 @@ QtObject {
             logPrivate("autoheal-private-main-exclusion",privateRefused&&privatePanel&&privatePanel->isVisible()&&
                 !win->property("masteringWorkspace").toBool()&&
                 panel->property("activeContextMode").toString()==QStringLiteral("PREPARE_RESTORATION"));
+            bool privateRetained=false;
+            if(privateOpen){
+                privateFixture->setProperty("available",false);
+                settleWorkspace();
+                privateRetained=privatePanel&&privatePanel->isVisible()&&
+                    !privatePanel->property("available").toBool()&&
+                    !requestWorkspace(QStringLiteral("GOLD_AUTOMATCH"))&&!injectPrivate(nullptr)&&
+                    !win->close()&&win->isVisible()&&
+                    privateFixture->property("commands").toInt()==0&&privateFixture->property("closes").toInt()==0;
+            }
+            logPrivate("autoheal-private-main-retained",privateRetained);
+            if(privateFixture)privateFixture->setProperty("attached",false);
+            settleWorkspace();
+            const bool privateReleased=injectPrivate(nullptr)&&privatePanel&&!privatePanel->isVisible()&&
+                !win->property("privateAutoHealReviewAttached").toBool()&&
+                requestWorkspace(QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            if(privateFixture){
+                privateFixture->setProperty("attached",true);
+                privateFixture->setProperty("available",true);
+            }
+            logPrivate("autoheal-private-main-release",privateReleased&&win->property("masteringWorkspace").toBool()&&
+                privateFixture&&!injectPrivate(privateFixture.get())&&
+                !win->property("privateAutoHealReviewAttached").toBool());
             panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
             settleWorkspace();
             const auto findFloating=[&](const QString& id)->QQuickWindow*{
