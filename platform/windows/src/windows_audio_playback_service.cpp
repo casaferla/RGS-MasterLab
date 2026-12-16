@@ -851,6 +851,7 @@ public:
         interventionOwner_=++interventionSerial_;
         interventionDevice_=std::move(output.value()->finiteDevice);
         interventionProtectedLoop_=protectLoopDevice;
+        interventionStoppedOnly_=expectedStoppedOnly.has_value();
         interventionDeviceRevoked_=false;
         if(interventionDevice_)interventionDevice_->installation=interventionOwner_;
         if(analyzer_){analyzer_->set_stream_generation(nextStreamGeneration_++);analyzer_->invalidate_and_clear();}
@@ -885,6 +886,10 @@ public:
             }
             return cleared;
         }
+        // Stopped-only admission cannot be promoted by a raw token.
+        // Retirement above is always available to the exact owner.
+        if(interventionStoppedOnly_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_ONLY_NO_COMMAND_AUTHORITY");
         if(!check_intervention_device()){
             if(request.action==InterventionTransportAction::STOP)return engine_.stop();
             return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_DEVICE_BINDING_REVOKED");
@@ -1387,6 +1392,7 @@ private:
     std::optional<InterventionDeviceBinding> retiredInterventionDevice_;
     bool interventionDeviceRevoked_{false};
     bool interventionProtectedLoop_{false};
+    bool interventionStoppedOnly_{false};
     std::uint64_t interventionSerial_{0};
     std::uint64_t interventionOwner_{0};
     rgsml::analysis::LiveSpectrumAnalyzer* analyzer_{nullptr};
