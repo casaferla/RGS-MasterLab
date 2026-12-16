@@ -6,7 +6,8 @@
 
 namespace rgsml::app::internal {
 // Private Product-side retention and presentation. QML receives only the
-// read-only exclusion bit. No grant issuer or QML installation method.
+// read-only exclusion and a keyed retirement-only command. No grant issuer
+// or QML installation method.
 class RpPrivateReviewProductPort final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool retained READ retained NOTIFY changed)
@@ -127,6 +128,9 @@ private:
     }
     bool clear_retired(){
         if(!review_||review_->active()||!binding_||binding_->attached())return false;
+        // A retired owner may still need explicit host release. Preserve
+        // recovery affordance if the host refuses rather than orphan it.
+        presented_=false;
         if(root_){
             auto* current=Host::current(*root_);
             if(current==binding_.get()&&!Host::release(*root_,*binding_,true))return false;
@@ -134,7 +138,6 @@ private:
         }
         disconnect(bindingChanged_);
         retentionIdentity_.reset();
-        presented_=false;
         binding_.reset();review_.reset();
         return true;
     }
