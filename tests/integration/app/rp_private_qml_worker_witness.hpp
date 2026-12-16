@@ -65,6 +65,23 @@ Window {
     bool replay(){return call("sendSaved");}
     bool send(const QString& intent){return call("sendIntent",QVariant{intent});}
     bool outside(qlonglong frame){return call("seekOutside",QVariant{static_cast<double>(frame)});}
+    bool matches(const app::internal::RpPrivateReviewGuiBinding& owner)const{
+        if(!panel_||panel_->isVisible()!=owner.attached()||
+           panel_->property("available").toBool()!=owner.available())return false;
+        if(!owner.attached())return true;
+        const auto* status=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewStatus"));
+        const auto* play=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewPlay"));
+        const auto* pause=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewPause"));
+        const auto* close=panel_->findChild<QQuickItem*>(QStringLiteral("privateReviewClose"));
+        if(!status||!play||!pause||!close||!close->isEnabled())return false;
+        if(!owner.available())return !play->isEnabled()&&!pause->isEnabled()&&
+            status->property("text").toString().contains(QStringLiteral("unavailable"),Qt::CaseInsensitive);
+        const auto text=status->property("text").toString();
+        return text.contains(owner.family_text())&&text.contains(owner.state_text())&&
+            text.contains(QStringLiteral("LAB ONLY"))&&play->isEnabled()==owner.can_play()&&
+            pause->isEnabled()==owner.can_pause()&&panel_->property("arm").toString()==
+                (owner.protected_loop()?owner.consumed_arm():owner.selected_arm());
+    }
     bool inject(app::internal::RpPrivateReviewGuiBinding& owner){
         if(!root_||!root_->setProperty("nativeOwner",QVariant::fromValue(static_cast<QObject*>(&owner))))return false;
         return panel_->isVisible()==owner.attached();
