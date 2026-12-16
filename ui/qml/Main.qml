@@ -53,6 +53,9 @@ ApplicationWindow {
     }
     readonly property var privateAutoHealReviewModel: privateReviewHost.model
     readonly property bool privateAutoHealReviewAttached: privateReviewHost.attached
+    readonly property bool privateAutoHealReviewBlocked: privateAutoHealReviewAttached
+        || (typeof privateReviewProductPort !== "undefined" && !!privateReviewProductPort
+            && privateReviewProductPort.retained === true)
     function setPrivateAutoHealReview(model) {
         return privateReviewHost.setReview(model)
     }
@@ -77,7 +80,7 @@ ApplicationWindow {
     property real autoHealDockReferenceHeight: 0
     function requestWorkspaceMode(mode) {
         if (mode !== "PREPARE_RESTORATION" && mode !== "GOLD_AUTOMATCH") return false
-        if (mode === "GOLD_AUTOMATCH" && root.privateAutoHealReviewAttached) return false
+        if (mode === "GOLD_AUTOMATCH" && root.privateAutoHealReviewBlocked) return false
         adaptiveContextWorkspace.activeContextMode = mode
         return true
     }
@@ -336,7 +339,7 @@ ApplicationWindow {
     // REFERENCE/PREPARED, then restore that same PCM without a new render.
     property bool restorePreviewAfterComparison: false
     function requestAuditionTarget(target) {
-        if (root.privateAutoHealReviewAttached || root.pairedAuditionActive) return false
+        if (root.privateAutoHealReviewBlocked || root.pairedAuditionActive) return false
         // Workspace changes remain presentation-only: retain the exact
         // active signal until an explicit, available target is selected.
         if (!root.masteringWorkspace && target !== "PREPARED" && target !== "RAW") return false
@@ -496,7 +499,7 @@ ApplicationWindow {
             which==="end" ? end+direction*step : end)
     }
     function stopCurrentTransport() {
-        if (root.privateAutoHealReviewAttached) return false
+        if (root.privateAutoHealReviewBlocked) return false
         if (root.monitorExclusive) {
             if (root.appTerminalMonitorViewModel
                     && root.appTerminalMonitorViewModel.monitorControllable)
@@ -506,7 +509,7 @@ ApplicationWindow {
         }
     }
     function toggleCurrentTransport() {
-        if (root.privateAutoHealReviewAttached) return false
+        if (root.privateAutoHealReviewBlocked) return false
         if (root.monitorExclusive) {
             if (!root.appTerminalMonitorViewModel
                     || !root.appTerminalMonitorViewModel.monitorControllable)
@@ -949,7 +952,7 @@ ApplicationWindow {
         fileMode: FileDialog.OpenFile
         nameFilters: ["WAV audio (*.wav *.wave)"]
         onAccepted: {
-            if (!root.monitorExclusive && !root.privateAutoHealReviewAttached) {
+            if (!root.monitorExclusive && !root.privateAutoHealReviewBlocked) {
                 sourceSelection.selectSource(selectedFile)
             }
         }
@@ -1793,7 +1796,7 @@ ApplicationWindow {
         objectName: "sourceLoadShortcut"
         sequence: "Ctrl+O"
         context: Qt.ApplicationShortcut
-        enabled: !root.monitorExclusive && !root.privateAutoHealReviewAttached
+        enabled: !root.monitorExclusive && !root.privateAutoHealReviewBlocked
         onActivated: sourceDialog.open()
     }
     Shortcut {
@@ -1805,7 +1808,7 @@ ApplicationWindow {
     onClosing: function(close) {
         // An attached unavailable review also retains exact ownership.
         // Never quit or manufacture a close gesture on its behalf.
-        if (root.privateAutoHealReviewAttached) {
+        if (root.privateAutoHealReviewBlocked) {
             close.accepted = false
             return
         }
@@ -2003,7 +2006,7 @@ ApplicationWindow {
                     iconKind: (root.monitorExclusive
                         ? root.masterTransportPlaying : playbackTransport.isPlaying)
                         ? "pause" : "play"
-                    enabled: !root.privateAutoHealReviewAttached && (root.monitorExclusive
+                    enabled: !root.privateAutoHealReviewBlocked && (root.monitorExclusive
                         ? !!root.appTerminalMonitorViewModel
                             && root.appTerminalMonitorViewModel.monitorControllable
                         : (playbackTransport.canPlay || playbackTransport.canPause))
@@ -2020,7 +2023,7 @@ ApplicationWindow {
                     accentColor: root.accent
                     compact: false
                     iconKind: "stop"
-                    enabled: !root.privateAutoHealReviewAttached && (root.monitorExclusive
+                    enabled: !root.privateAutoHealReviewBlocked && (root.monitorExclusive
                         ? !!root.appTerminalMonitorViewModel
                             && root.appTerminalMonitorViewModel.monitorControllable
                         : playbackTransport.canStop)
@@ -2370,7 +2373,7 @@ ApplicationWindow {
                         StudioMenuItem { text: "New Project"; enabled: false }
                         StudioMenuItem { objectName: "menuOpenProject"; text: "Open Project…"; enabled: !root.monitorExclusive; onTriggered: projectOpenDialog.open() }
                         MenuSeparator { }
-                        StudioMenuItem { objectName: "menuOpenSource"; text: (sourceSelection.hasSource ? "Replace Source" : "Open Source") + "\tCtrl+O"; enabled: !root.monitorExclusive && !root.privateAutoHealReviewAttached; onTriggered: sourceDialog.open() }
+                        StudioMenuItem { objectName: "menuOpenSource"; text: (sourceSelection.hasSource ? "Replace Source" : "Open Source") + "\tCtrl+O"; enabled: !root.monitorExclusive && !root.privateAutoHealReviewBlocked; onTriggered: sourceDialog.open() }
                         StudioMenuItem { objectName: "menuOpenGold"; text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"; enabled: root.masteringWorkspace && !root.monitorExclusive; onTriggered: goldDialog.open() }
                         StudioMenuItem { objectName: "menuClearGold"; text: "Clear Reference"; enabled: root.masteringWorkspace && !root.monitorExclusive && goldSelection.hasGold; onTriggered: goldSelection.clearGold() }
                         MenuSeparator { }
@@ -2602,7 +2605,7 @@ ApplicationWindow {
                         accentBright: workspaceAccentTheme.amBright
                         accentDark: workspaceAccentTheme.amDark
                         selected: adaptiveContextWorkspace.matching
-                        enabled: !root.privateAutoHealReviewAttached
+                        enabled: !root.privateAutoHealReviewBlocked
                         accentColor: workspaceAccentTheme.amPrimary
                         KeyNavigation.backtab: restoreWorkspaceButton
                         KeyNavigation.tab: sourceOpenButton
@@ -2675,7 +2678,7 @@ ApplicationWindow {
                         iconStrokeColor: enabled ? importBright : "#65717C"
                         contentPadding: 8
                         Layout.preferredWidth: 134
-                        enabled: !root.privateAutoHealReviewAttached
+                        enabled: !root.privateAutoHealReviewBlocked
                         onClicked: sourceDialog.open()
                         Accessible.name: text
                     }
@@ -2854,7 +2857,7 @@ ApplicationWindow {
                         }
                         StudioButton {
                             id: sourceOpenButton; objectName: "sourceOpenButton"
-                            enabled: !root.monitorExclusive && !root.privateAutoHealReviewAttached
+                            enabled: !root.monitorExclusive && !root.privateAutoHealReviewBlocked
                             text: sourceSelection.hasSource ? "Replace Source" : "Open Source"
                             iconKind: "source-import"; tone: "primary"
                             illuminatedImport: true
@@ -2974,11 +2977,11 @@ ApplicationWindow {
                             radius: 5
                             property string activeContextMode: "GOLD_AUTOMATCH"
                             readonly property bool matching: activeContextMode === "GOLD_AUTOMATCH"
-                                && !root.privateAutoHealReviewAttached
+                                && !root.privateAutoHealReviewBlocked
                             // Defensive presentation boundary for direct writes
                             // by existing native diagnostics or other callers.
                             onActiveContextModeChanged: {
-                                if (root.privateAutoHealReviewAttached && activeContextMode === "GOLD_AUTOMATCH")
+                                if (root.privateAutoHealReviewBlocked && activeContextMode === "GOLD_AUTOMATCH")
                                     activeContextMode = "PREPARE_RESTORATION"
                             }
                             readonly property bool directMatching: matching && root.endpointDirectMode
@@ -4308,7 +4311,7 @@ ApplicationWindow {
                         dcModel: root.appRpDcModel
                         h1Model: root.appRpH1Readout
                         privateReviewModel: root.privateAutoHealReviewModel
-                        auditionSnapshot: !root.privateAutoHealReviewAttached && root.pairedAuditionActive
+                        auditionSnapshot: !root.privateAutoHealReviewBlocked && root.pairedAuditionActive
                             ? playbackTransport.pairedAuditionSelector : null
                         onAuditionToggleRequested: function(ownerKey,sessionKey,arm) {
                             playbackTransport.requestPairedAuditionToggle(ownerKey,sessionKey,arm)
