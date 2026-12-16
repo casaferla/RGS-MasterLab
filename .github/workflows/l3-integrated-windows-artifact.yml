@@ -343,6 +343,7 @@ jobs:
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealInsightTapeRetainsPreviousDiagram\(' -Quiet)) { throw 'AH_INSIGHT_TAPE_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealEventRibbonConfirmedRemoval\(' -Quiet)) { throw 'AH_RIBBON_EXACT_AUDITION_INTENT_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealDc02NativeReceiptScene\(' -Quiet)) { throw 'AH_DC02_NATIVE_SCENE_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealPrivateReviewQmlUsesExactOwnerGestures\(' -Quiet)) { throw 'AH_PRIVATE_REVIEW_QML_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::permanentAuditionSlotsProjectSignalRoles\(' -Quiet)) { throw 'SIGNAL_ROLE_PROJECTION_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::sharedEditorPopupGeometryAndClose\(' -Quiet)) { throw 'SHARED_EDITOR_POPUP_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::vectorMatchIdentityDoesNotImplyActivity\(' -Quiet)) { throw 'VECTOR_MATCH_IDENTITY_WITNESS_MISSING' }
@@ -829,6 +830,8 @@ jobs:
                 if ($presentationRows.Count -ne 15) { throw "AH_WINDOWS_PRESENTATION_COUNT=$rate/$channels/$loop/$($presentationRows.Count)" }
                 $privateGuiRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_PRIVATE_GUI_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
                 if ($privateGuiRows.Count -ne 15) { throw "AH_WINDOWS_PRIVATE_GUI_COUNT=$rate/$channels/$loop/$($privateGuiRows.Count)" }
+                $qmlKeyRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_QML_KEY_PASS rate=$rate channels=$channels family=\d+ loop=$loop\s*$")
+                if ($qmlKeyRows.Count -ne 15) { throw "AH_WINDOWS_QML_KEY_COUNT=$rate/$channels/$loop/$($qmlKeyRows.Count)" }
                 foreach ($nativeKind in @('ENDPOINT','AUTHORITY_PASS','IDENTITY_PASS')) {
                   $nativeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PROJECT_$nativeKind rate=$rate channels=$channels family=\d+ loop=$loop kind=(OBSERVED|UNAVAILABLE)\s*$")
                   if ($nativeRows.Count -ne 15) { throw "AH_WINDOWS_NATIVE_PROJECT_${nativeKind}_COUNT=$rate/$channels/$loop/$($nativeRows.Count)" }
