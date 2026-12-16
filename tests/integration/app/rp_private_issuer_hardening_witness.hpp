@@ -35,4 +35,18 @@ inline bool reentry(const Observation& exact,const std::weak_ptr<const void>& is
     return !source.query(exact)&&nestedDenied&&grant->lifetime.expired()&&
         querying.phase()==Session::Phase::terminal&&!source.query(exact);
 }
+
+inline bool stale_scope(const Observation& exact,const Observation& other){
+    auto issuer=std::make_shared<const int>(616);
+    unsigned calls=0;
+    Session session(Purpose::physical_protection,issuer,[&](const auto&){++calls;return true;});
+    if(!session.approve(exact,true))return false;
+    const auto source=session.source();
+    const auto grant=source.query(exact);
+    if(!grant||calls!=2||source.query(other)||grant->lifetime.expired()||
+       session.phase()!=Session::Phase::approved||calls!=2)return false;
+    issuer.reset();
+    return !source.query(other)&&grant->lifetime.expired()&&calls==2&&
+        session.phase()==Session::Phase::terminal&&!source.query(exact);
+}
 }
