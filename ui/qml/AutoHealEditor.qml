@@ -21,6 +21,9 @@ Rectangle {
     property var auditionSnapshot: null
     // Explicit private injection only; ordinary Product leaves this null.
     property var privateReviewModel: null
+    property string privateRecoveryKey: ""
+    readonly property bool privateRecoveryPending: privateRecoveryKey.length > 0
+    signal privateRecoveryCloseRequested(string key)
     signal auditionToggleRequested(string ownerKey,string sessionKey,string arm)
     signal auditionAutomaticRequested(string ownerKey,string sessionKey,bool automatic)
     property var dcModel: null
@@ -290,7 +293,8 @@ Rectangle {
             }
         }
         Label {
-            text: privateReview.visible ? "INTERVENTION A/B · PRIVATE REVIEW"
+            text: editor.privateRecoveryPending ? "PRIVATE REVIEW · RETIREMENT REQUIRED"
+                : privateReview.visible ? "INTERVENTION A/B · PRIVATE REVIEW"
                 : pairedSelector.valid ? "INTERVENTION A/B · MAIN TRANSPORT"
                 : nativeRibbon.nativeDcCurrent ? "VERIFIED APPLIED INTERVENTION · DC"
                 : "No verified intervention regions to display"
@@ -313,7 +317,7 @@ Rectangle {
                 anchors.margins: 5
                 accent: editor.accent
                 nativeSnapshot: editor.auditionSnapshot
-                visible: valid && !privateReview.visible
+                visible: valid && !privateReview.visible && !editor.privateRecoveryPending
                 onToggleRequested: function(ownerKey,sessionKey,requestedArm) {
                     editor.auditionToggleRequested(ownerKey,sessionKey,requestedArm)
                 }
@@ -330,12 +334,41 @@ Rectangle {
                 accent: editor.accent
                 foreground: editor.foreground
                 secondary: editor.secondary
-                visible: attached
+                visible: attached && !editor.privateRecoveryPending
                 enabled: visible
+            }
+            ColumnLayout {
+                objectName: "autoHealPrivateRecovery"
+                anchors.fill: parent
+                anchors.margins: 5
+                spacing: 4
+                visible: editor.privateRecoveryPending
+                Label {
+                    Layout.fillWidth: true
+                    text: "Review unavailable. Transport ownership retained."
+                    color: editor.foreground
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+                StudioButton {
+                    objectName: "autoHealPrivateRecoveryClose"
+                    text: "Retry close"
+                    accentColor: editor.accent
+                    minimumControlWidth: 100
+                    property string capturedKey: ""
+                    onPressed: capturedKey = editor.privateRecoveryKey
+                    onClicked: {
+                        const key = capturedKey
+                        capturedKey = ""
+                        if (key.length > 0 && key === editor.privateRecoveryKey)
+                            editor.privateRecoveryCloseRequested(key)
+                    }
+                    Accessible.name: "Retry exact private review retirement"
+                }
             }
             ScrollView {
                 id: observationScroll
-                visible: !pairedSelector.visible && !privateReview.visible
+                visible: !pairedSelector.visible && !privateReview.visible && !editor.privateRecoveryPending
                 anchors.fill: parent
                 anchors.margins: 5
                 contentWidth: availableWidth
