@@ -1713,9 +1713,12 @@ Window {
         auto* item=panel->findChild<QQuickItem*>(QString::fromLatin1(name));
         QVERIFY(item&&item->width()>0&&item->height()>0);
         const auto origin=item->mapToItem(panel,QPointF{0,0});
-        QVERIFY(origin.x()>=-1.0&&origin.y()>=-1.0&&
-                origin.x()+item->width()<=panel->width()+1.0&&
-                origin.y()+item->height()<=panel->height()+1.0);
+        const auto geometry=QStringLiteral("%1: x=%2 y=%3 w=%4 h=%5; panel w=%6 h=%7")
+            .arg(QString::fromLatin1(name)).arg(origin.x()).arg(origin.y())
+            .arg(item->width()).arg(item->height()).arg(panel->width()).arg(panel->height());
+        QVERIFY2(origin.x()>=-1.0&&origin.y()>=-1.0&&
+                 origin.x()+item->width()<=panel->width()+1.0&&
+                 origin.y()+item->height()<=panel->height()+1.0,qPrintable(geometry));
     }
     QVERIFY(invoke("savePlay"));
     QVERIFY(window->setProperty("revisionKey",QStringLiteral("9007199254740994")));

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 
 // Optional, explicitly injected private review owner. No service lookup,
 // timer-driven commands, installation, acceptance or physical-audio claim.
@@ -72,18 +71,20 @@ Item {
         if (!exactFrames || !(reviewModel.sampleRate > 0)) return "—"
         return (frame/reviewModel.sampleRate).toFixed(3) + " s"
     }
-    ColumnLayout {
+    // The host reserves a 72 px inner slot. Explicit bounds avoid a hidden
+    // layout retaining style-dependent implicit sizes when the owner attaches.
+    Item {
         anchors.fill: parent
-        spacing: 2
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.minimumHeight: 20
-            Layout.preferredHeight: 20
-            Layout.maximumHeight: 20
-            spacing: 4
+        Item {
+            id: statusRow
+            width: parent.width
+            height: 20
+            y: 0
             Label {
                 objectName: "privateReviewStatus"
-                Layout.fillWidth: true
+                width: Math.max(0, parent.width - closeButton.width - 4)
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 font.pixelSize: 11
                 color: root.foreground
@@ -93,12 +94,12 @@ Item {
                         + (reviewModel.qualificationOnly ? " · LAB ONLY" : " · Review")
             }
             Button {
+                id: closeButton
                 objectName: "privateReviewClose"
                 text: "Close"
-                Layout.minimumHeight: 0
-                Layout.preferredHeight: 20
-                Layout.maximumHeight: 20
-                Layout.preferredWidth: 52
+                anchors.right: parent.right
+                width: Math.min(52, parent.width)
+                height: parent.height
                 padding: 2
                 font.pixelSize: 10
                 enabled: root.attached
@@ -109,17 +110,20 @@ Item {
                 onClicked: { root.dispatchClose(gesture); gesture = null }
             }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.minimumHeight: 25
-            Layout.preferredHeight: 25
-            Layout.maximumHeight: 25
-            spacing: 3
+        Item {
+            id: transportRow
+            width: parent.width
+            height: 25
+            y: statusRow.y + statusRow.height + 2
+            readonly property real gap: 3
+            readonly property real cellWidth: Math.max(0, (width - 4 * gap) / 5)
             Button {
                 objectName: "privateReviewPlay"
                 text: "Play"
                 padding: 2; font.pixelSize: 10
-                Layout.fillWidth: true; Layout.minimumHeight: 0; Layout.preferredHeight: 25; Layout.maximumHeight: 25
+                x: 0 * (transportRow.cellWidth + transportRow.gap)
+                width: transportRow.cellWidth
+                height: parent.height
                 enabled: root.allowed("play")
                 property var gesture: null
                 onPressed: gesture = root.capture("play")
@@ -130,7 +134,9 @@ Item {
                 objectName: "privateReviewPause"
                 text: "Pause"
                 padding: 2; font.pixelSize: 10
-                Layout.fillWidth: true; Layout.minimumHeight: 0; Layout.preferredHeight: 25; Layout.maximumHeight: 25
+                x: 1 * (transportRow.cellWidth + transportRow.gap)
+                width: transportRow.cellWidth
+                height: parent.height
                 enabled: root.allowed("pause")
                 property var gesture: null
                 onPressed: gesture = root.capture("pause")
@@ -141,7 +147,9 @@ Item {
                 objectName: "privateReviewStop"
                 text: "Stop"
                 padding: 2; font.pixelSize: 10
-                Layout.fillWidth: true; Layout.minimumHeight: 0; Layout.preferredHeight: 25; Layout.maximumHeight: 25
+                x: 2 * (transportRow.cellWidth + transportRow.gap)
+                width: transportRow.cellWidth
+                height: parent.height
                 enabled: root.allowed("stop")
                 property var gesture: null
                 onPressed: gesture = root.capture("stop")
@@ -153,7 +161,9 @@ Item {
                 objectName: "privateReviewArm"
                 text: "A / B: " + (root.arm || "—")
                 padding: 2; font.pixelSize: 10
-                Layout.fillWidth: true; Layout.minimumHeight: 0; Layout.preferredHeight: 25; Layout.maximumHeight: 25
+                x: 3 * (transportRow.cellWidth + transportRow.gap)
+                width: transportRow.cellWidth
+                height: parent.height
                 enabled: root.manualAllowed
                 property var gesture: null
                 Accessible.name: "Switch intervention arm; A module input, B candidate"
@@ -165,7 +175,9 @@ Item {
                 objectName: "privateReviewAutomatic"
                 text: root.available && reviewModel.automatic ? "Auto ON" : "Auto OFF"
                 padding: 2; font.pixelSize: 10
-                Layout.fillWidth: true; Layout.minimumHeight: 0; Layout.preferredHeight: 25; Layout.maximumHeight: 25
+                x: 4 * (transportRow.cellWidth + transportRow.gap)
+                width: transportRow.cellWidth
+                height: parent.height
                 enabled: root.allowed("automatic")
                 property var gesture: null
                 Accessible.name: "Toggle automatic A/B comparison"
@@ -174,17 +186,16 @@ Item {
                 onClicked: { root.dispatch(gesture,0); gesture = null }
             }
         }
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.minimumHeight: 20
-            Layout.preferredHeight: 20
-            Layout.maximumHeight: 20
-            spacing: 4
+        Item {
+            width: parent.width
+            height: 20
+            y: transportRow.y + transportRow.height + 2
             Rectangle {
                 id: rail
                 objectName: "privateReviewSeekRail"
-                Layout.fillWidth: true
-                Layout.preferredHeight: 12
+                width: Math.max(0, parent.width - timeLabel.width - 4)
+                height: 12
+                anchors.verticalCenter: parent.verticalCenter
                 radius: 3
                 color: "#101D2B"
                 border.color: "#516273"
@@ -223,7 +234,13 @@ Item {
                 }
             }
             Label {
+                id: timeLabel
                 objectName: "privateReviewTime"
+                anchors.right: parent.right
+                width: Math.min(implicitWidth, Math.max(0, parent.width - 5))
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
                 color: root.secondary
                 font.pixelSize: 10
                 text: root.available ? root.timeText(reviewModel.cursorFrame)
