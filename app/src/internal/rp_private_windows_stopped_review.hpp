@@ -63,10 +63,16 @@ public:
         std::function<bool()> boundary={}){
         const auto ownerThread=std::this_thread::get_id();
         const auto busy=std::make_shared<bool>(false);
-        return [protection=std::move(protection),audition=std::move(audition),boundary=std::move(boundary),ownerThread,busy]
+        const auto sealed=std::make_shared<std::optional<NativeGrants>>();
+        const auto terminal=std::make_shared<bool>(false);
+        return [protection=std::move(protection),audition=std::move(audition),boundary=std::move(boundary),ownerThread,busy,sealed,terminal]
             (const Probe::NativeEndpointReceipt& exact)->std::optional<NativeGrants>{
-            if(std::this_thread::get_id()!=ownerThread||*busy)return {};
+            if(std::this_thread::get_id()!=ownerThread||*busy||*terminal)return {};
             Scope guard{*busy};
+            const auto refuse=[&]()->std::optional<NativeGrants>{
+                if(*sealed)*terminal=true;
+                return {};
+            };
             const auto current=[&]{
                 return (!boundary||boundary())&&protection.query&&audition.query&&
                     NativePermit::independent(protection.identity,audition.identity)&&
@@ -80,16 +86,19 @@ public:
                     Probe::exact_native_observation(g.observation,exact);
             };
             try{
-                if(!current())return {};
+                if(!current()||(*sealed&&!(*sealed)->scoped_for(exact)))return refuse();
                 const auto p=protection.query(exact);
                 if(!current()||!p||!matches(*p,protection,NativeGrantPurpose::physical_protection)||
-                    !NativePermit::independent(p->lifetime,audition.identity))return {};
+                    !NativePermit::independent(p->lifetime,audition.identity))return refuse();
                 const auto a=audition.query(exact);
                 if(!current()||!a||!matches(*a,audition,NativeGrantPurpose::audition_permission)||
-                    !matches(*p,protection,NativeGrantPurpose::physical_protection))return {};
+                    !matches(*p,protection,NativeGrantPurpose::physical_protection))return refuse();
                 NativeGrants combined{*p,*a};
-                return combined.scoped_for(exact)?std::optional<NativeGrants>{std::move(combined)}:std::nullopt;
-            }catch(...){return {};}
+                if(!combined.scoped_for(exact)||(*sealed&&!(*sealed)->identities().matches(combined.identities())))
+                    return refuse();
+                if(!*sealed)*sealed=combined;
+                return combined;
+            }catch(...){return refuse();}
         };
     }
     using Command=platform::windows::InterventionTransportRequest;
