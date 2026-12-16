@@ -14907,6 +14907,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return fail("Windows actual QML detached observer callback");
                     qInfo("AH_WINDOWS_QML_OBSERVER_PASS rate=%d channels=%d loop=%d",
                         nativeRate,nativeChannels,mode==WindowsProbe::Mode::protected_loop?1:0);
+                    qInfo("AH_WINDOWS_QML_COMPOSE_PASS rate=%d channels=%d loop=%d",
+                        nativeRate,nativeChannels,mode==WindowsProbe::Mode::protected_loop?1:0);
                 }
                 if(qml)qInfo("AH_WINDOWS_QML_WORKER_PASS rate=%d channels=%d family=%d loop=%d",
                     nativeRate,nativeChannels,static_cast<int>(evidence->pin().family()),
@@ -14993,6 +14995,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         if(recoveryGui.observation_active()||recoveryGui.start_observation())
                             return fail("Windows actual QML recovery observer retired");
                         qInfo("AH_WINDOWS_QML_OBSERVER_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
+                            nativeRate,nativeChannels,endpointLoss?1:0);
+                        qInfo("AH_WINDOWS_QML_COMPOSE_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
                             nativeRate,nativeChannels,endpointLoss?1:0);
                         qInfo("AH_WINDOWS_QML_WORKER_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
                             nativeRate,nativeChannels,endpointLoss?1:0);
