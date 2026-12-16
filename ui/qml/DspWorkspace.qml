@@ -16,6 +16,7 @@ Rectangle {
     property var dockToggleHandler: null
     property bool hostDetached: false
     property bool errorsInGlobalStatusBar: false
+    property color workspaceAccentColor: "#00C8FF"
     property int selectedModuleIndex: adapterModel ? adapterModel.selectedIndex : 0
     property var gainViewModel: null
     property var eqViewModel: null
@@ -115,6 +116,7 @@ Rectangle {
             breathingPhase: root.breathingPhase
             adapterModel: root.adapterModel
             moduleActivationHandler: root.moduleActivationHandler
+            dialogAccentColor: root.workspaceAccentColor
             gainViewModel: root.gainViewModel
             eqViewModel: root.eqViewModel
         }
