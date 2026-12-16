@@ -14709,10 +14709,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     if(!windowsStopped.command_active_qualification(play,true)||
                        !windowsStopped.advance_active_qualification(1U))
                         return fail("Windows active ProjectSession recovery play");
+                    const auto recoveryView=windowsStopped.presentation();
+                    if(!recoveryView)return fail("Windows active ProjectSession recovery presentation");
                     controlled->refuse_stop=true;
                     if(endpointLoss)controlled->endpoint_current=false;
                     else activeAllowed=false;
                     const bool retained=!windowsStopped.poll()&&windowsStopped.active()&&windowsStopped.revoked()&&
+                        !windowsStopped.presentation()&&recoveryView->epoch.expired()&&
+                        !windowsStopped.command_presented(*recoveryView,
+                            RpPrivateReviewPresentationCommand{RpPrivateReviewPresentationCommand::Action::play},true)&&
                         !fanout.can_install_full_product_guards()&&resources.outstanding()==charges;
                     controlled->endpoint_current=true;activeAllowed=true;
                     const bool sticky=!windowsStopped.command_active_qualification(play,true)&&
