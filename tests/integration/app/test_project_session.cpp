@@ -14980,7 +14980,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         !windowsStopped.command_presented(*recoveryView,
                             RpPrivateReviewPresentationCommand{RpPrivateReviewPresentationCommand::Action::play},true)&&
                         !fanout.can_install_full_product_guards()&&resources.outstanding()==charges;
-                    if(recoveryQml&&(!recoveryQml->matches(recoveryGui)||recoveryQml->send(QStringLiteral("play"))))
+                    if(recoveryQml&&(!recoveryQml->matches(recoveryGui)||!recoveryQml->refusesClear(recoveryGui)||
+                        recoveryQml->send(QStringLiteral("play"))))
                         return fail("Windows actual QML revoked projection");
                     controlled->endpoint_current=true;activeAllowed=true;
                     const bool sticky=!windowsStopped.command_active_qualification(play,true)&&
@@ -14996,7 +14997,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                        resources.outstanding()!=charges)
                         return fail("Windows active ProjectSession revocation and retained exclusion");
                     if(recoveryQml){
-                        if(recoveryGui.observation_active()||recoveryGui.start_observation())
+                        if(recoveryGui.observation_active()||recoveryGui.start_observation()||
+                           !recoveryQml->release(recoveryGui))
                             return fail("Windows actual QML recovery observer retired");
                         qInfo("AH_WINDOWS_QML_OBSERVER_RECOVERY_PASS rate=%d channels=%d endpointLoss=%d",
                             nativeRate,nativeChannels,endpointLoss?1:0);
@@ -15030,6 +15032,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                        input->structurally_live()||!fanout.can_install_full_product_guards()||
                        resources.outstanding()!=charges)
                         return fail("Windows actual QML external retirement projection");
+                    if(!qml->release(gui))return fail("Windows actual QML host external retirement release");
                     ++previousSerial;
                     input=serial.prepare_review_transport(tap,evidence,true,admit);
                     if(!input||!serial.review_transport_current(tap,input))
