@@ -14461,7 +14461,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 }
                 const auto read=windowsStopped.poll();
                 RpPrivateReviewGuiBinding stoppedGui;
-                if(stoppedGui.attach(windowsStopped,true)||stoppedGui.attached()||stoppedGui.available())
+                if(stoppedGui.attach(windowsStopped,true)||stoppedGui.attach_observed(windowsStopped,true)||
+                   stoppedGui.observation_active()||stoppedGui.attached()||stoppedGui.available())
                     return fail("Windows STOPPED-only GUI admission");
                 if(!read||windowsStopped.presentation()||!windowsStopped.active()||windowsStopped.revoked()||
                    session.transport.playback_snapshot()||fanout.can_install_full_product_guards()||
