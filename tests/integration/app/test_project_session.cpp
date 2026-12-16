@@ -15164,6 +15164,29 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     qInfo("AH_WINDOWS_NATIVE_PORT_ENDPOINT_PASS family=%d loop=%d kind=%s",
                         static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
 
+                    // No synthetic valid pair reaches native installation.
+                    // Invalidate the host inside the first issuer query.
+                    unsigned firstIssuerCalls=0,secondIssuerCalls=0;
+                    const WindowsStopped::NativeIssuer firstIssuer{protectionIssuer,[&](const auto&)
+                        ->std::optional<WindowsStopped::NativeGrant>{
+                        ++firstIssuerCalls;host.setProperty("monitorExclusive",true);
+                        return scopeOnly.physical_protection;
+                    }};
+                    const WindowsStopped::NativeIssuer secondIssuer{auditionIssuer,[&](const auto&)
+                        ->std::optional<WindowsStopped::NativeGrant>{
+                        ++secondIssuerCalls;return {};
+                    }};
+                    if(port.open_native_from_issuers(serial,tap,input,nativeMode,true,observed,parkPolicy,
+                        protectPolicy,endpointPolicy,firstIssuer,secondIssuer,commandPolicy))
+                        return fail("Windows native Product port issuer host change installed");
+                    host.setProperty("monitorExclusive",false);
+                    if(firstIssuerCalls!=(native?1U:0U)||secondIssuerCalls||grantCalls||protectCalls||commandCalls||
+                       parkCalls!=1U||endpointCalls!=(native?1U:0U)||port.retained()||!port.ready()||
+                       !port.recovery_key().isEmpty())
+                        return fail("Windows native Product port issuer crossed host boundary");
+                    parkCalls=endpointCalls=grantCalls=protectCalls=commandCalls=0;
+                    qInfo("AH_WINDOWS_NATIVE_PORT_ISSUER_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                     const auto afterPort=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
                     if(!afterPort||afterPort.value()->worker!=originalReceipt.worker||
                        !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
