@@ -331,7 +331,7 @@ ApplicationWindow {
     // REFERENCE/PREPARED, then restore that same PCM without a new render.
     property bool restorePreviewAfterComparison: false
     function requestAuditionTarget(target) {
-        if (root.pairedAuditionActive) return false
+        if (root.privateAutoHealReviewAttached || root.pairedAuditionActive) return false
         // Workspace changes remain presentation-only: retain the exact
         // active signal until an explicit, available target is selected.
         if (!root.masteringWorkspace && target !== "PREPARED" && target !== "RAW") return false
