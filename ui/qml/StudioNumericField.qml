@@ -33,8 +33,14 @@ Item {
         textDirty = false
     }
     onRawTextChanged: {
-        if (!committingText && !textDirty) syncCanonicalText()
+        if (!committingText && (!textDirty || viewModel)) {
+            // A model-side change outside our own commit invalidates a
+            // pending text edit instead of applying it to a new value.
+            syncCanonicalText()
+        }
     }
+    onViewModelChanged: if (!committingText) syncCanonicalText()
+    onFieldNameChanged: if (!committingText) syncCanonicalText()
     Component.onCompleted: syncCanonicalText()
     function stageText() {
         if (!viewModel || !textDirty) return false
