@@ -15066,6 +15066,25 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_SESSION_POLICY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                IssuerSession pSession(GrantPurpose::physical_protection,protectionIssuer,[](const auto&){return true;});
+                IssuerSession aSession(GrantPurpose::audition_permission,auditionIssuer,[](const auto&){return true;});
+                if(!pSession.approve(observed,true)||!aSession.approve(observed,true))
+                    return fail("Windows native session composition setup");
+                const auto sessionPair=WindowsStopped::compose_native_admission(pSession.source(),aSession.source());
+                const auto sessionPairCopy=sessionPair;
+                const auto firstPair=sessionPair(observed),samePair=sessionPairCopy(observed);
+                if(!firstPair||!samePair||!firstPair->identities().matches(samePair->identities()))
+                    return fail("Windows native session composition exact refresh");
+                if(sessionPair(wrongEndpoint)||sessionPairCopy(observed))
+                    return fail("Windows native session composition reused after changed observation");
+                const auto freshPair=WindowsStopped::compose_native_admission(pSession.source(),aSession.source());
+                const auto beforeRevoke=freshPair(observed);
+                if(!beforeRevoke||!aSession.revoke()||freshPair(observed)||
+                   !beforeRevoke->audition_permission.lifetime.expired()||freshPair(observed))
+                    return fail("Windows native session composition reused after revocation");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_SESSION_COMPOSE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
