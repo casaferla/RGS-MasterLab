@@ -14755,7 +14755,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                        !completedView->without_consumed||completedView->with_consumed||
                        rp_private_review_presentation_request(*completedView,Presented{Intent::seek_source,g.crop.begin()})||
                        !gui.refresh()||gui.cursor_frame()!=gui.crop_end()||!gui.a_consumed()||gui.b_consumed()||
-                       !(qml?qml->send(QStringLiteral("b")):gui.submit(Gui::SelectB,gui.revision(),0,false,true))||
+                       !(qml?qml->switchArm():gui.submit(Gui::SelectB,gui.revision(),0,false,true))||
                        gui.selected_arm()!=QStringLiteral("B"))
                         return fail("Windows active ProjectSession finite presented EOF and opposite arm");
                     const auto selectedView=windowsStopped.presentation();
