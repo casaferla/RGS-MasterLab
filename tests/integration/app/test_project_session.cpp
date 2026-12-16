@@ -5,6 +5,7 @@
 #include "rp_private_stopped_review_fixture.hpp"
 #include "internal/rp_private_windows_review_preflight.hpp"
 #include "internal/rp_private_windows_stopped_review.hpp"
+#include "internal/rp_private_native_issuer_session.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
 #include "rp_private_full_main_witness.hpp"
@@ -15007,6 +15008,30 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(revokedSource(observed)||aQueries!=1U)
                     return fail("Windows native issuer revocation between sources");
                 qInfo("AH_WINDOWS_NATIVE_GRANT_ISSUER_COMPOSE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                using IssuerSession=app::internal::RpPrivateNativeIssuerSession;
+                unsigned issuerDecisions=0;
+                bool issuerAllowed=true;
+                IssuerSession physicalSession(GrantPurpose::physical_protection,protectionIssuer,
+                    [&](const auto& exact){++issuerDecisions;return issuerAllowed&&WindowsProbe::exact_native_observation(exact,observed);});
+                auto physicalSource=physicalSession.source();
+                if(physicalSource.query(observed)||physicalSession.approve(observed,false)||issuerDecisions||
+                   physicalSession.phase()!=IssuerSession::Phase::fresh||
+                   !physicalSession.approve(observed,true)||issuerDecisions!=1U||
+                   physicalSession.phase()!=IssuerSession::Phase::approved)
+                    return fail("Windows native issuer explicit one-shot approval");
+                const auto issued=physicalSource.query(observed);
+                const auto refreshed=physicalSource.query(observed);
+                if(!issued||!refreshed||issuerDecisions!=3U||issued->lifetime.expired()||
+                   issued->lifetime.owner_before(refreshed->lifetime)||refreshed->lifetime.owner_before(issued->lifetime)||
+                   physicalSession.approve(observed,true)||physicalSource.query(wrongEndpoint)||issuerDecisions!=3U)
+                    return fail("Windows native issuer exact scope refresh");
+                if(!physicalSession.revoke()||!issued->lifetime.expired()||
+                   physicalSource.query(observed)||physicalSession.approve(observed,true)||
+                   physicalSession.phase()!=IssuerSession::Phase::terminal||issuerDecisions!=3U)
+                    return fail("Windows native issuer sticky revocation");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_SESSION_LIFECYCLE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
