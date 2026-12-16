@@ -419,8 +419,10 @@ private:
                 chain_->native_review_prerequisites(*input_).independent_external(grant)&&distinct(chainLifetime_)&&
                 distinct(std::weak_ptr<const void>{input_})&&distinct(std::weak_ptr<const void>{exclusion_});
         };
-        return NativePermit::independent(g.physical_protection.lifetime,g.audition_permission.lifetime)&&
-            valid(g.physical_protection.lifetime)&&valid(g.audition_permission.lifetime);
+        const auto external=g.identities();
+        if(!external.independent())return false;
+        for(const auto& lease:external.leases())if(!valid(lease))return false;
+        return true;
     }
     [[nodiscard]] bool bind_upstream_readback(){
         if(nativePermit_){
