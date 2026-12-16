@@ -15628,6 +15628,56 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     qInfo("AH_WINDOWS_QML_MAIN_HOST_EXTERNAL_PASS rate=%d channels=%d",nativeRate,nativeChannels);
                     qInfo("AH_WINDOWS_QML_COMPOSE_EXTERNAL_PASS rate=%d channels=%d",nativeRate,nativeChannels);
                 }
+                if(qml&&nativeRate==48000&&nativeChannels==2){
+                    PrivateFullMainWitness rejected;
+                    if(!rejected.initialize(session,true))
+                        return fail("Windows actual Main refusing host setup");
+                    // Immediate retirement and two retained retries on
+                    // fresh installations; the same port survives all three.
+                    QString previousRecovery;
+                    for(const int round:{0,1,2}){
+                        const auto mode=round==2?WindowsProbe::Mode::protected_loop:WindowsProbe::Mode::finite;
+                        if(!windowsStopped.begin_active_qualification(tap,input,mode,true,
+                            activeAdmission,activeProtection,admitEndpoint,controlled,activeAuthority,commandAuthority))
+                            return fail("Windows unpresentable review install");
+                        auto owner=std::make_shared<RpPrivateReviewGuiBinding>();
+                        if(!owner->attach_observed(windowsStopped,true))
+                            return fail("Windows unpresentable review binding");
+                        const auto beforeCommands=commands;
+                        const bool mustRetain=round!=0;
+                        controlled->refuse_stop=mustRetain;
+                        const bool refused=rejected.refusePresentation(windowsStoppedOwner,owner,mustRetain);
+                        if(!refused){controlled->refuse_stop=false;return fail("Windows unpresentable exact retention");}
+                        if(mustRetain){
+                            const auto key=rejected.recoveryKey();
+                            const bool denied=!key.isEmpty()&&key!=previousRecovery&&
+                                !rejected.recoveryClose(key,false)&&
+                                !rejected.recoveryClose(QStringLiteral("0")+key,true)&&
+                                !rejected.recoveryClose(previousRecovery,true)&&
+                                !rejected.recoveryClose(key,true)&&
+                                rejected.recoveryKey()==key&&windowsStopped.active()&&
+                                !fanout.can_install_full_product_guards()&&
+                                !owner->available()&&owner->attached()&&
+                                commands==beforeCommands&&resources.outstanding()==charges;
+                            controlled->refuse_stop=false;
+                            if(!denied||!rejected.recoveryClose(key,true)||
+                               rejected.recoveryClose(key,true))
+                                return fail("Windows unpresentable recovery exact key and retry");
+                            previousRecovery=key;
+                        }
+                        if(!rejected.recoveryReleased()||windowsStopped.active()||
+                           owner->attached()||input->structurally_live()||
+                           !fanout.can_install_full_product_guards()||
+                           commands!=beforeCommands||resources.outstanding()!=charges)
+                            return fail("Windows unpresentable review retired exactly");
+                        ++previousSerial;
+                        input=serial.prepare_review_transport(tap,evidence,true,admit);
+                        if(!input||!serial.review_transport_current(tap,input))
+                            return fail("Windows unpresentable recovery fresh grant");
+                        qInfo("AH_WINDOWS_PRODUCT_PORT_RECOVERY_PASS rate=%d channels=%d round=%d",
+                            nativeRate,nativeChannels,round);
+                    }
+                }
             }
             const auto finalParked=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
             if(!finalParked||finalParked.value()->worker.last_installation!=previousSerial||
