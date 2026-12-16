@@ -17,7 +17,10 @@ public:
         :state_(std::make_shared<State>(purpose,std::move(issuer),std::move(decision))){}
     RpPrivateNativeIssuerSession(const RpPrivateNativeIssuerSession&)=delete;
     RpPrivateNativeIssuerSession& operator=(const RpPrivateNativeIssuerSession&)=delete;
-    ~RpPrivateNativeIssuerSession(){if(owner(*state_))terminate(*state_);}
+    ~RpPrivateNativeIssuerSession(){
+        state_->validity->revoke();
+        if(owner(*state_))terminate(*state_);
+    }
     [[nodiscard]] Phase phase()const noexcept{
         return owner(*state_)?state_->phase:Phase::terminal;
     }
@@ -59,7 +62,7 @@ public:
                    s->phase!=Phase::approved||!eligible(*s,exact)||!s->grant){
                     terminate(*s);return {};
                 }
-                return Review::NativeGrant{s->purpose,*s->observation,s->grant,s->issuer};
+                return Review::NativeGrant{s->purpose,*s->observation,s->grant,s->issuer,s->validity};
             }catch(...){terminate(*s);return {};}
         }};
     }
@@ -81,16 +84,19 @@ private:
         bool checking=false;
         std::optional<Observation> observation;
         std::shared_ptr<const void> grant;
+        const std::shared_ptr<platform::windows::internal::NativeRevocationLatch> validity=
+            std::make_shared<platform::windows::internal::NativeRevocationLatch>();
     };
     struct Guard final{bool& flag;explicit Guard(bool& f):flag(f){flag=true;}~Guard(){flag=false;}};
     const std::shared_ptr<State> state_;
     [[nodiscard]] static bool owner(const State& s)noexcept{return s.thread==std::this_thread::get_id();}
     static void terminate(State& s)noexcept{
+        s.validity->revoke();
         s.phase=Phase::terminal;s.grant.reset();s.observation.reset();
     }
     [[nodiscard]] static bool eligible(const State& s,const Observation& exact){
         const auto input=exact.input_identity.lock();
-        return input&&Review::Probe::exact_receipt(exact.parked,
+        return s.validity->live()&&input&&Review::Probe::exact_receipt(exact.parked,
                 Review::Probe::Receipt{input->binding(),exact.parked.mode,exact.parked.worker})&&
             s.decision&&Review::NativePermit::independent(s.issuer,exact.owner_identity)&&
             Review::NativePermit::independent(s.issuer,std::weak_ptr<const void>{exact.input_identity})&&
