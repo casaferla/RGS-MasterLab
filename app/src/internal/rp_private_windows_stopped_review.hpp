@@ -73,7 +73,9 @@ public:
         EndpointAdmission endpointAdmission,NativeAdmission nativeAdmission,
         CommandAdmission commandAdmission,const std::atomic<bool>* cancel=nullptr)
     {
-        if(!explicitChoice||!nativeAdmission||!commandAdmission||!endpointAdmission||
+        if(!owner()||checking_||chainLifetime_.expired()||!explicitChoice||
+           !nativeAdmission||!commandAdmission||!endpointAdmission||
+           !observed.current_for(*chain_,input)||
            !observed.endpoint.well_formed()||observed.endpoint.qualification_only||
            observed.parked.mode!=mode||observed.endpoint.parked!=observed.parked.worker)
             return fail("AH_WINDOWS_NATIVE_ACTIVE_AUTHORITY_MISSING");
@@ -130,7 +132,8 @@ private:
                !endpointAdmission(input_->binding(),*planned.value())||!parked_current(cancel))
                 return reject("AH_WINDOWS_STOPPED_ENDPOINT_POLICY_REFUSED");
             if(nativeObserved){
-                const auto grants=nativeAdmission(Probe::NativeEndpointReceipt{receipt,*planned.value()});
+                const auto grants=nativeAdmission(Probe::NativeEndpointReceipt{
+                    receipt,*planned.value(),input_,chainLifetime_});
                 if(!grants||!independent_native_grants(*grants)||!parked_current(cancel))
                     return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REFUSED");
                 const auto prerequisites=chain_->native_review_prerequisites(*input_);

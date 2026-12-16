@@ -25,6 +25,14 @@ public:
     struct NativeEndpointReceipt final {
         Receipt parked;
         EndpointPlan endpoint;
+        std::weak_ptr<const Input> input_identity{};
+        std::weak_ptr<const void> owner_identity{};
+        [[nodiscard]] bool current_for(const Chain& chain,const std::shared_ptr<const Input>& input)const noexcept{
+            const auto owner=chain.review_transport_owner_lifetime();
+            const auto exact=input_identity.lock();
+            return exact&&input&&exact==input&&!owner_identity.expired()&&!owner.expired()&&
+                !owner_identity.owner_before(owner)&&!owner.owner_before(owner_identity);
+        }
     };
     [[nodiscard]] static bool exact_receipt(const Receipt& a,const Receipt& b){
         const auto& x=a.binding;const auto& y=b.binding;
@@ -123,7 +131,8 @@ public:
             if(after.value()->qualification_only)
                 return refuse("AH_WINDOWS_NATIVE_PROJECT_LABORATORY_ONLY");
             return R::success(NativeEndpointReceipt{
-                Receipt{input->binding(),mode,*final.value()},*after.value()});
+                Receipt{input->binding(),mode,*final.value()},*after.value(),input,
+                chain.review_transport_owner_lifetime()});
         }catch(...){return refuse("AH_WINDOWS_NATIVE_PROJECT_EXCEPTION");}
     }
 private:
