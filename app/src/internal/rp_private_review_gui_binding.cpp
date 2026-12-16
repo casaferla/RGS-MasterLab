@@ -152,6 +152,12 @@ QString RpPrivateReviewGuiBinding::state_text()const{
     default:return {};
     }
 }
+qlonglong RpPrivateReviewGuiBinding::sample_rate()const noexcept{
+    return available()?static_cast<qlonglong>(state_->shown->sample_rate_hz):0;
+}
+qulonglong RpPrivateReviewGuiBinding::ordinal()const noexcept{
+    return available()?static_cast<qulonglong>(state_->shown->ordinal):0;
+}
 qlonglong RpPrivateReviewGuiBinding::source_frames()const noexcept{
     return available()?static_cast<qlonglong>(state_->shown->source.end().value()):0;
 }

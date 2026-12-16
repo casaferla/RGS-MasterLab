@@ -15,6 +15,8 @@ class RpPrivateReviewGuiBinding final : public QObject {
     Q_PROPERTY(qulonglong revision READ revision NOTIFY changed)
     Q_PROPERTY(QString familyText READ family_text NOTIFY changed)
     Q_PROPERTY(QString stateText READ state_text NOTIFY changed)
+    Q_PROPERTY(qlonglong sampleRate READ sample_rate NOTIFY changed)
+    Q_PROPERTY(qulonglong ordinal READ ordinal NOTIFY changed)
     Q_PROPERTY(qlonglong sourceFrames READ source_frames NOTIFY changed)
     Q_PROPERTY(qlonglong cropBegin READ crop_begin NOTIFY changed)
     Q_PROPERTY(qlonglong cropEnd READ crop_end NOTIFY changed)
@@ -42,6 +44,8 @@ public:
     [[nodiscard]] qulonglong revision()const noexcept;
     [[nodiscard]] QString family_text()const;
     [[nodiscard]] QString state_text()const;
+    [[nodiscard]] qlonglong sample_rate()const noexcept;
+    [[nodiscard]] qulonglong ordinal()const noexcept;
     [[nodiscard]] qlonglong source_frames()const noexcept;
     [[nodiscard]] qlonglong crop_begin()const noexcept;
     [[nodiscard]] qlonglong crop_end()const noexcept;

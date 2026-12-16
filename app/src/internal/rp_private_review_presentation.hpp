@@ -10,6 +10,7 @@ struct RpPrivateReviewPresentation final {
     using Arm=core::AlternatingLoopClock::Arm;
     Family family;
     std::size_t ordinal;
+    std::int64_t sample_rate_hz;
     core::FrameRange source,crop;
     core::FrameIndex source_position;
     core::PlaybackState state;
@@ -32,7 +33,7 @@ struct RpPrivateReviewPresentation final {
     const auto position=snapshot.transport.position.value();
     // EOF may be exactly crop.end; it is a cursor, never a seek target.
     if(position<0||position>g.crop.end().value()-g.crop.begin().value())return {};
-    return RpPrivateReviewPresentation{binding.family,binding.ordinal,g.source,g.crop,
+    return RpPrivateReviewPresentation{binding.family,binding.ordinal,g.format.sample_rate().value(),g.source,g.crop,
         core::FrameIndex{g.crop.begin().value()+position},snapshot.transport.state,
         loopMode,snapshot.automatic,snapshot.policy_pending,snapshot.selected_finite_arm,
         snapshot.consumed_arm,snapshot.with_consumed,snapshot.without_consumed,qualificationOnly,epoch};
@@ -54,7 +55,8 @@ struct RpPrivateReviewPresentationCommand final {
 [[nodiscard]] inline bool rp_private_review_presentation_current(
     const RpPrivateReviewPresentation& shown,const RpPrivateReviewPresentation& now)noexcept{
     return rp_private_review_same_epoch(shown.epoch,now.epoch)&&
-        shown.family==now.family&&shown.ordinal==now.ordinal&&shown.source==now.source&&
+        shown.family==now.family&&shown.ordinal==now.ordinal&&
+        shown.sample_rate_hz==now.sample_rate_hz&&shown.source==now.source&&
         shown.crop==now.crop&&shown.state==now.state&&shown.protected_loop==now.protected_loop&&
         shown.automatic==now.automatic&&shown.policy_pending==now.policy_pending&&
         shown.selected_finite_arm==now.selected_finite_arm&&shown.consumed_arm==now.consumed_arm&&
