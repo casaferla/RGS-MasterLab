@@ -25,7 +25,9 @@ public:
     // An implicit request does not invoke the external authority.
     [[nodiscard]] bool approve(Observation exact,bool explicitChoice){
         const auto s=state_;
-        if(!owner(*s)||s->checking||s->phase!=Phase::fresh||!explicitChoice)return false;
+        if(!owner(*s))return false;
+        if(s->checking){terminate(*s);return false;}
+        if(s->phase!=Phase::fresh||!explicitChoice)return false;
         Guard guard{s->checking};
         try{
             if(!eligible(*s,exact)||!s->decision(exact)||s->phase!=Phase::fresh||
@@ -41,7 +43,9 @@ public:
         const std::weak_ptr<State> weak=state_;
         return {state_->issuer,[weak](Observation exact)->std::optional<Review::NativeGrant>{
             const auto s=weak.lock();
-            if(!s||!owner(*s)||s->checking||s->phase!=Phase::approved)return {};
+            if(!s||!owner(*s))return {};
+            if(s->checking){terminate(*s);return {};}
+            if(s->phase!=Phase::approved)return {};
             Guard guard{s->checking};
             if(!s->observation||!Review::Probe::exact_native_observation(*s->observation,exact))return {};
             try{
