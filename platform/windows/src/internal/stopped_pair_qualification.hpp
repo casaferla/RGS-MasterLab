@@ -6,8 +6,12 @@ namespace rgsml::platform::windows::internal {
 // Isolated STOPPED qualification only. No QAudioDevice, QAudioSink,
 // production registration, audible command, or physical endpoint receipt.
 struct StoppedPairQualification final {
-    explicit StoppedPairQualification(InterventionDeviceEncoding e):encoding(e){}
+    explicit StoppedPairQualification(InterventionDeviceEncoding e,bool active=false):encoding(e),active_capable(active){}
     const InterventionDeviceEncoding encoding;
+    const bool active_capable; // immutable at construction; never physical audio
+    std::atomic<bool> command_authority{true};
+    std::atomic<std::uint64_t> queued_frames{0},consumed_frames{0};
+    std::atomic<unsigned> pauses{0},resumes{0};
     std::atomic<bool> endpoint_current{true};
     std::atomic<bool> refuse_stop{false};
     std::atomic<unsigned> candidates{0},starts{0},enqueues{0},stops{0};
