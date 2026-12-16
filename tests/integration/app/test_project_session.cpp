@@ -14652,7 +14652,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                    (previousGuiId!=0&&qml->closeCaptured())||!gui.attached()||
                    !qml->capture(QStringLiteral("play"))))
                     return fail("Windows actual QML worker owner and stale close");
-                if(qml&&!qml->refusesClear(gui))return fail("Windows actual QML host attached exclusion");
+                if(qml&&(!qml->refusesClear(gui)||fanout.status_admission()("switch_target")||
+                    fanout.status_admission()("gain_parameters")||fanout.can_install_full_product_guards()))
+                    return fail("Windows actual QML host attached exclusion");
                 const auto initialRevision=gui.revision(),bindingId=gui.binding_id();
                 const auto initialKey=gui.revision_key(),bindingKey=gui.binding_key();
                 if(initialKey!=QString::number(initialRevision)||bindingKey!=QString::number(bindingId)||
@@ -14981,7 +14983,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                             RpPrivateReviewPresentationCommand{RpPrivateReviewPresentationCommand::Action::play},true)&&
                         !fanout.can_install_full_product_guards()&&resources.outstanding()==charges;
                     if(recoveryQml&&(!recoveryQml->matches(recoveryGui)||!recoveryQml->refusesClear(recoveryGui)||
-                        recoveryQml->send(QStringLiteral("play"))))
+                        recoveryQml->send(QStringLiteral("play"))||fanout.status_admission()("switch_target")||
+                        fanout.status_admission()("gain_parameters")))
                         return fail("Windows actual QML revoked projection");
                     controlled->endpoint_current=true;activeAllowed=true;
                     const bool sticky=!windowsStopped.command_active_qualification(play,true)&&
