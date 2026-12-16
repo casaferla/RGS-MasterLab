@@ -85,7 +85,7 @@ public:
     // The port does not issue them, infer consent, or expose this to QML.
     [[nodiscard]] bool open_native(Review::Chain& chain,const Review::Chain::DownstreamTap& tap,
         std::shared_ptr<const Review::Input> input,Review::Mode mode,bool explicitChoice,
-        const Review::Probe::NativeEndpointReceipt& observed,Review::Admission admission,
+        Review::Probe::NativeEndpointReceipt observed,Review::Admission admission,
         Review::Protection protection,Review::EndpointAdmission endpoint,
         Review::NativeAdmission grants,Review::CommandAdmission commands,
         const std::atomic<bool>* cancel=nullptr){

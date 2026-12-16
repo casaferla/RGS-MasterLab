@@ -14872,6 +14872,28 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     if(attempt(observed,true)||port.retained()||!port.ready()||!port.recovery_key().isEmpty()||
                        protectCalls||commandCalls||grantCalls!=(native?1U:0U))
                         return fail("Windows native Product port denied grant");
+                    // Caller-owned observation may be changed by synchronous
+                    // notification; the transaction must retain its entry snapshot.
+                    parkCalls=endpointCalls=grantCalls=protectCalls=commandCalls=0;
+                    auto mutableReceipt=observed;
+                    const auto mutateReceipt=QObject::connect(&port,&RpPrivateReviewProductPort::changed,&host,[&]{
+                        if(port.retained())++mutableReceipt.parked.binding.source.request_revision;
+                    });
+                    bool exactEntryReceipt=false;
+                    const WindowsStopped::Admission denyEntrySnapshot=[&](const auto& receipt){
+                        ++parkCalls;exactEntryReceipt=WindowsProbe::exact_receipt(receipt,observed.parked);return false;
+                    };
+                    if(port.open_native(serial,tap,input,nativeMode,true,mutableReceipt,denyEntrySnapshot,
+                        protectPolicy,endpointPolicy,grantPolicy,commandPolicy))
+                        return fail("Windows native Product port mutated receipt opened");
+                    QObject::disconnect(mutateReceipt);
+                    if(!exactEntryReceipt||parkCalls!=1U||endpointCalls||grantCalls||protectCalls||commandCalls||
+                       port.retained()||!port.ready()||!port.recovery_key().isEmpty())
+                        return fail("Windows native Product port entry snapshot changed");
+                    parkCalls=endpointCalls=grantCalls=protectCalls=commandCalls=0;
+                    qInfo("AH_WINDOWS_NATIVE_PORT_SNAPSHOT_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+
                     const auto afterPort=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
                     if(!afterPort||afterPort.value()->worker!=originalReceipt.worker||
                        !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
