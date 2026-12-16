@@ -24,6 +24,18 @@ Item {
     // moving focus to a potentially activating button.
     property Item commitFocusTarget: control
     property bool transferringCommitFocus: false
+    // Keep literal input separate from the model's canonical numeric display.
+    // TextInput changes must not be overwritten by a synchronous changed().
+    property bool textDirty: false
+    property bool committingText: false
+    function syncCanonicalText() {
+        if (input.text !== rawText) input.text = rawText
+        textDirty = false
+    }
+    onRawTextChanged: {
+        if (!committingText && !textDirty) syncCanonicalText()
+    }
+    Component.onCompleted: syncCanonicalText()
     function commitFromKeyboard() {
         if (!viewModel) return false
         const accepted = viewModel.commitDraft()
@@ -113,7 +125,7 @@ Item {
                     horizontalAlignment: TextInput.AlignRight
 
                     clip: true
-                    text: control.rawText
+                    text: ""
                     font.family: "Consolas"
                     font.pixelSize: control.inputPixelSize
                     color: control.isInvalid ? "#F27683" : "#F5F8FC"
@@ -123,6 +135,7 @@ Item {
                     activeFocusOnTab: true
 
                     onTextEdited: {
+                        control.textDirty = true
                         if (control.viewModel) {
                             if (typeof control.viewModel.setDraftFieldText === "function") {
                                 control.viewModel.setDraftFieldText(control.fieldName, input.text)
