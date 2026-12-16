@@ -414,6 +414,7 @@ private slots:
     void sharedOfflinePreferencePreservesLegacyAndOneLiveRequest();
     void realNumericEditorBuffersLiteralTextUntilCommit();
     void amQaDefaultDeqFullBankReuse();
+    void amQaStaleRecoveryPresentation();
     void source_save_open_existing_fail();
     void rpRuntimePreparedCannotSaveAsUnrepairedSource();
     void rpDcPrototypeArchiveRoundtrip();
@@ -546,6 +547,78 @@ m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen()
              M18MasterWavPreferenceCodec::default_pcm24_seed());
     QVERIFY(project::MasterOutputRatePreference::only_known_fields(
         persisted.value()->document().output));
+}
+
+void ProjectSessionTest::amQaStaleRecoveryPresentation()
+{
+    namespace can=app::l3_automatch::canonical;
+    QVERIFY(can::is_stale_apply_refusal("L3_CANONICAL_APPLY_PREFLIGHT_STALE"));
+    QVERIFY(can::is_stale_apply_refusal("L3_CANONICAL_REVIEW_STALE"));
+    QVERIFY(!can::is_stale_apply_refusal("L3_CANONICAL_APPLY_FAILED"));
+    QVERIFY(!can::is_stale_apply_refusal("L3_CANONICAL_APPLY_PREFLIGHT_STALE_OTHER"));
+    QVERIFY(can::stale_status_label("L3_CANONICAL_RESULT_DSP_CHANGED")=="DSP CHAIN CHANGED");
+    QVERIFY(can::stale_status_label("L3_CANONICAL_RESULT_SOURCE_REALIZATION_CHANGED")=="SOURCE REALIZATION CHANGED");
+    QVERIFY(can::stale_status_label("L3_CANONICAL_RESULT_REFERENCE_CHANGED")=="REFERENCE CHANGED");
+    QVERIFY(can::stale_status_label("L3_CANONICAL_RESULT_PROCESSED_REALIZATION_CHANGED")=="RESULT OUTDATED");
+    QVERIFY(can::stale_status_label("L3_CANONICAL_RESULT_OWNER_CHANGED")=="RESULT OUTDATED");
+    QVERIFY(can::stale_status_label("L3_CANONICAL_APPLY_PREFLIGHT_STALE")=="CANDIDATE STALE");
+    QVERIFY(can::stale_status_label("L3_CANONICAL_INPUT_CHANGED")=="SEARCH CONTEXT CHANGED");
+    qInfo("AM_QA_STALE_REASON_PASS");
+    if(!qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST"))
+        QSKIP("Explicit GUI qualification only");
+    // Inject lifecycle states only in this test. Product numerical
+    // authority is separately tested with the real Qt owner/inbox.
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import Rgsml.Ui 1.0
+Item {
+    width: 900; height: 480
+    QtObject {
+        id: fixture
+        objectName: "amQaStatusFixture"
+        property var m19: ({sourceRole: "PROCESSED", privateEvidenceStatus: "STALE"})
+        property var m20: ({sourceRole: "PROCESSED", privateEvidenceStatus: "STALE"})
+        property var m21: ({sourceRole: "PREPARED", privateEvidenceStatus: "CURRENT"})
+        property bool productionAuthorized: false
+        property string runningAnalysisRole: ""
+        property var analysisRoleStatuses: ({PREPARED:"CURRENT", REFERENCE:"MISSING", PROCESSED:"STALE"})
+        property var analysisReadouts: ({})
+    }
+    AnalysisStatusEditor {
+        objectName: "amQaAnalysisEditor"
+        anchors.fill: parent
+        statusViewModel: fixture
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/am-qa-state.qml")});
+    std::unique_ptr<QObject> root{component.create()};
+    QVERIFY2(root,qPrintable(component.errorString()));
+    auto* fixture=root->findChild<QObject*>(QStringLiteral("amQaStatusFixture"));
+    auto* editor=root->findChild<QObject*>(QStringLiteral("amQaAnalysisEditor"));
+    auto* label=root->findChild<QObject*>(QStringLiteral("analysisVerificationStatus"));
+    QVERIFY(fixture&&editor&&label);
+    const auto status=[&]{return label->property("text").toString();};
+    QTRY_COMPARE(status(),QStringLiteral("STALE · REANALYZE"));
+    QVERIFY(fixture->setProperty("runningAnalysisRole",QStringLiteral("REFERENCE")));
+    QTRY_COMPARE(status(),QStringLiteral("STALE · REANALYZE"));
+    QVERIFY(fixture->setProperty("runningAnalysisRole",QStringLiteral("PROCESSED")));
+    QTRY_COMPARE(status(),QStringLiteral("MEASUREMENTS PENDING"));
+    QVERIFY(fixture->setProperty("runningAnalysisRole",QString{}));
+    QTRY_COMPARE(status(),QStringLiteral("STALE · REANALYZE"));
+    QVERIFY(editor->setProperty("panelIndex",2));
+    QTRY_COMPARE(status(),QStringLiteral("STALE · REANALYZE"));
+    const QVariantMap row{{QStringLiteral("prepared"),-20.0}};
+    const QVariantMap readouts{{QStringLiteral("m21Rows"),QVariantList{row}}};
+    QVERIFY(fixture->setProperty("analysisReadouts",readouts));
+    QTRY_COMPARE(status(),QStringLiteral("PARTIAL MEASUREMENTS"));
+    QVERIFY(fixture->setProperty("runningAnalysisRole",QStringLiteral("PROCESSED")));
+    QTRY_COMPARE(status(),QStringLiteral("MEASUREMENTS · UPDATING"));
+    QVERIFY(fixture->setProperty("runningAnalysisRole",QString{}));
+    QTRY_COMPARE(status(),QStringLiteral("PARTIAL MEASUREMENTS"));
+    qInfo("AM_QA_ANALYSIS_LIFECYCLE_QML_PASS");
 }
 
 void ProjectSessionTest::amQaDefaultDeqFullBankReuse()
