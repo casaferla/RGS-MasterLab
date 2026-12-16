@@ -124,7 +124,7 @@ Button {
         }
         Rectangle {
             anchors.fill: parent
-            anchors.margins: control.illuminatedImport ? 0 : -2
+            anchors.margins: control.illuminatedImport || control.illuminatedAction ? 0 : -2
             radius: 8
             color: "transparent"
             border.width: control.activeFocus ? 2 : 0
@@ -155,7 +155,7 @@ Button {
             opacity: control.enabled ? 1.0 : (control.showDisabledAccent ? 0.78 : 0.4)
         }
         Rectangle {
-            visible: !control.illuminatedImport && control.selected
+            visible: !control.illuminatedImport && !control.illuminatedAction && control.selected
             anchors.fill: parent
             anchors.margins: 3
             radius: 4
@@ -163,6 +163,18 @@ Button {
             border.width: 1
             border.color: control.accentColor
             opacity: 0.32
+        }
+        Rectangle {
+            id: actionGlow
+            objectName: "studioActionGlow"
+            visible: control.illuminatedAction && control.enabled
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: 7
+            color: "transparent"
+            border.width: control.down ? 2 : 3
+            border.color: Qt.alpha(control.accentColor,
+                control.down ? 0.18 : control.hovered ? 0.48 : 0.28)
         }
     }
 }
