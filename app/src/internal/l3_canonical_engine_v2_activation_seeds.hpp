@@ -178,6 +178,10 @@ namespace rgsml::app::l3_automatch::canonical {
                 const auto& node=nodes[i];
                 if(!node.user_bypass()||!node.enabled()||node.controller_suspended()||node.domain_suspended()||
                    slot_for_type(node.module_type_id())!=slot)continue;
+                // The preinstalled DEQ is identified by its explicit
+                // primary role, never merely by being the first bypassed
+                // instance of this family in an expanded graph.
+                if(*slot==Slot::dynamic_eq&&base.inventory.positions[k]!=i)continue;
                 const auto payload=v2_default_activation_payload(*slot,base.bindings[i].parameters,
                     addition.parameters,allowed.allow_existing_band_addition,*protectedIds);
                 if(!payload||*payload==base.bindings[i].parameters)continue;
