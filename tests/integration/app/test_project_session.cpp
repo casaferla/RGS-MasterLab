@@ -14702,9 +14702,20 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     QMetaObject::invokeMethod(&gui,"submit",Qt::DirectConnection,
                     Q_RETURN_ARG(bool,invoked),Q_ARG(int,static_cast<int>(Gui::Play)),
                     Q_ARG(qulonglong,initialRevision),Q_ARG(qlonglong,qlonglong{0}),Q_ARG(bool,false),Q_ARG(bool,true));
-                if(!metaCalled||!invoked||gui.revision()==initialRevision||
-                   !windowsStopped.advance_active_qualification(1U)||!gui.refresh())
-                    return fail("Windows active ProjectSession play and consume");
+                if(!metaCalled||!invoked||gui.revision()==initialRevision)
+                    return fail("Windows active ProjectSession play");
+                const bool observe=qml&&priorCandidates==0U;
+                if(observe&&(!gui.start_observation()||!gui.observation_active()||gui.start_observation()))
+                    return fail("Windows actual QML explicit observer start");
+                const auto beforeObserveCommands=commands;
+                if(!windowsStopped.advance_active_qualification(1U))
+                    return fail("Windows active ProjectSession consume");
+                if(observe){
+                    if(!qml->awaitProjection([&]{return gui.consumed_arm()==QStringLiteral("A")&&qml->matches(gui);})||
+                       !gui.observation_active()||!gui.stop_observation()||gui.observation_active()||
+                       commands!=beforeObserveCommands)
+                        return fail("Windows actual QML autonomous consumed projection");
+                }else if(!gui.refresh())return fail("Windows active ProjectSession refresh");
                 const auto first=windowsStopped.poll();
                 const auto playingView=windowsStopped.presentation();
                 const auto beforeStale=commands;
