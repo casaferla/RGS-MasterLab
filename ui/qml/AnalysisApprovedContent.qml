@@ -361,7 +361,9 @@ Item {
                 color: root.panel
                 border.color: root.edge
                 Text {
-                    text: "AVERAGE SPECTRUM  /  STATIC PSD"
+                    text: root.spectrumMode===3 ? "BAND ENERGY Δ"
+                        : root.spectrumMode===4 ? "CORRELATION DISTRIBUTION"
+                        : "STATIC PSD"
                     anchors.left: parent.left
                     anchors.top: parent.top
                     anchors.margins: 11
@@ -370,11 +372,52 @@ Item {
                     font.pixelSize: 12
                     font.bold: true
                 }
+                Row {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 5
+                    spacing: 4
+                    ComboBox {
+                        objectName: "amQaSpectrumMode"
+                        width: 124; height: 28
+                        font.pixelSize: 10
+                        model: ["Absolute PSD","Role overlay","Relative peak","Band Δ","Correlation"]
+                        currentIndex: root.spectrumMode
+                        onActivated: root.spectrumMode=currentIndex
+                    }
+                    ComboBox {
+                        objectName: "amQaSpectrumSpan"
+                        width: 70; height: 28
+                        font.pixelSize: 10
+                        visible: root.spectrumMode<3
+                        model: ["24 dB","48 dB","72 dB","96 dB","120 dB"]
+                        currentIndex: [24,48,72,96,120].indexOf(root.spectrumSpan)
+                        onActivated: root.spectrumSpan=[24,48,72,96,120][currentIndex]
+                    }
+                    ComboBox {
+                        objectName: "amQaSpectrumTop"
+                        width: 74; height: 28
+                        font.pixelSize: 10
+                        visible: root.spectrumMode<2
+                        model: ["0 dB","−20 dB","−40 dB","−60 dB"]
+                        currentIndex: [0,-20,-40,-60].indexOf(root.spectrumTop)
+                        onActivated: root.spectrumTop=[0,-20,-40,-60][currentIndex]
+                    }
+                    ComboBox {
+                        objectName: "amQaDeltaSpan"
+                        width: 74; height: 28
+                        font.pixelSize: 10
+                        visible: root.spectrumMode===3
+                        model: ["±3 dB","±6 dB","±12 dB"]
+                        currentIndex: [3,6,12].indexOf(root.bandDeltaSpan)
+                        onActivated: root.bandDeltaSpan=[3,6,12][currentIndex]
+                    }
+                }
                 Canvas {
                     id: spectrumCanvas
                     objectName: "m20WorkbenchSpectrum"
                     anchors.fill: parent
-                    anchors.leftMargin: 37
+                    anchors.leftMargin: 47
                     anchors.rightMargin: 13
                     anchors.topMargin: 37
                     anchors.bottomMargin: 31
@@ -382,9 +425,15 @@ Item {
                     onHeightChanged: requestPaint()
                     Connections {
                         target: root
-                        function onSpectrumPointsChanged() {
-                            spectrumCanvas.requestPaint()
-                        }
+                        function onSpectrumPointsChanged() { spectrumCanvas.requestPaint() }
+                        function onPsdByRoleChanged() { spectrumCanvas.requestPaint() }
+                        function onBandDeltaPointsChanged() { spectrumCanvas.requestPaint() }
+                        function onCorrelationDistributionChanged() { spectrumCanvas.requestPaint() }
+                        function onSelectedRoleChanged() { spectrumCanvas.requestPaint() }
+                        function onSpectrumModeChanged() { spectrumCanvas.requestPaint() }
+                        function onSpectrumSpanChanged() { spectrumCanvas.requestPaint() }
+                        function onSpectrumTopChanged() { spectrumCanvas.requestPaint() }
+                        function onBandDeltaSpanChanged() { spectrumCanvas.requestPaint() }
                     }
                     onPaint: {
                         const ctx=getContext("2d")
@@ -403,44 +452,63 @@ Item {
                             ctx.lineTo(width*x,height)
                             ctx.stroke()
                         }
-                        // Authentic mean-channel PSD. Convert power to dB
-                        // ONLY for axis rendering, not Phase-6 output data.
-                        const points=root.spectrumPoints
-                        if(!root.hasSpectrum || !points.length)return
-                        const hiHz=20000
-                        const loHz=20
+                        const hiHz=20000, loHz=20
                         const logSpan=Math.log10(hiHz/loHz)
-                        let maxDb=-Infinity
-                        for(let i=0;i<points.length;++i) {
-                            const p=points[i]
-                            if(p.hz<loHz || p.hz>hiHz || p.linearPower<=0)
-                                continue
-                            const db=10*Math.log10(p.linearPower)
-                            if(Number.isFinite(db))maxDb=Math.max(maxDb,db)
+                        if(root.spectrumMode===4) {
+                            const h=root.correlationDistribution
+                            if(!h.bins || Number(h.valid)<=0)return
+                            ctx.fillStyle=root.cyan
+                            for(let i=0;i<h.bins.length;++i) {
+                                const ratio=Number(h.bins[i])/Number(h.valid)
+                                const w=width/h.bins.length
+                                ctx.fillRect(i*w+1,height*(1-ratio),Math.max(1,w-2),height*ratio)
+                            }
+                            return
                         }
-                        if(!Number.isFinite(maxDb))return
-                        // 72 dB display-only vertical span, no fabricated
-                        // normalized values or substitute P02 energy.
-                        const floorDb=maxDb-72
-                        ctx.save()
-                        ctx.strokeStyle=root.cyan
-                        ctx.lineWidth=1.6
-                        ctx.beginPath()
-                        let started=false
-                        for(let i=0;i<points.length;++i) {
-                            const p=points[i]
-                            if(p.hz<loHz || p.hz>hiHz || p.linearPower<=0)
-                                continue
-                            const db=10*Math.log10(p.linearPower)
-                            if(!Number.isFinite(db))continue
-                            const x=Math.log10(p.hz/loHz)/logSpan*width
-                            const y=height*(1-Math.max(0,Math.min(1,
-                                (db-floorDb)/72)))
-                            if(!started) {ctx.moveTo(x,y);started=true}
-                            else ctx.lineTo(x,y)
+                        if(root.spectrumMode===3) {
+                            const points=root.bandDeltaPoints
+                            ctx.strokeStyle=root.dim
+                            ctx.beginPath();ctx.moveTo(0,height/2);ctx.lineTo(width,height/2);ctx.stroke()
+                            ctx.fillStyle=root.cyan
+                            for(const p of points) {
+                                const x=Math.log10(p.hz/loHz)/logSpan*width
+                                const v=Math.max(-root.bandDeltaSpan,Math.min(root.bandDeltaSpan,p.db))
+                                const y=height/2*(1-v/root.bandDeltaSpan)
+                                ctx.fillRect(x-1.5,Math.min(y,height/2),3,Math.max(1,Math.abs(y-height/2)))
+                            }
+                            return
                         }
-                        if(started)ctx.stroke()
-                        ctx.restore()
+                        const roles=root.spectrumMode===1?["PREPARED","PROCESSED","REFERENCE"]:[root.selectedRole]
+                        const colors={"PREPARED":"#B4C9D6","PROCESSED":root.cyan,"REFERENCE":root.referenceAccent}
+                        for(const role of roles) {
+                            const points=root.roleSpectrum(role)
+                            let top=root.spectrumTop
+                            if(root.spectrumMode===2) {
+                                top=-Infinity
+                                for(const p of points)
+                                    if(p.hz>=loHz&&p.hz<=hiHz&&p.linearPower>0)
+                                        top=Math.max(top,10*Math.log10(p.linearPower))
+                            }
+                            if(!Number.isFinite(top))continue
+                            ctx.save()
+                            ctx.strokeStyle=colors[role] || root.cyan
+                            ctx.lineWidth=1.6
+                            ctx.beginPath()
+                            let started=false
+                            for(const p of points) {
+                                if(p.hz<loHz||p.hz>hiHz)continue
+                                if(p.linearPower<=0){started=false;continue}
+                                const db=10*Math.log10(p.linearPower)
+                                if(!Number.isFinite(db)){started=false;continue}
+                                const x=Math.log10(p.hz/loHz)/logSpan*width
+                                const y=height*(1-Math.max(0,Math.min(1,(db-top+root.spectrumSpan)/root.spectrumSpan)))
+                                if(!started){ctx.moveTo(x,y);started=true}
+                                else ctx.lineTo(x,y)
+                            }
+                            ctx.stroke()
+                            ctx.restore()
+                        }
+
                     }
                 }
                 Text {
