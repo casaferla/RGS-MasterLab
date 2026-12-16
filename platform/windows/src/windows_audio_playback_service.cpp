@@ -764,6 +764,8 @@ struct OutputCandidate final {
 
 class PlaybackWorker final : public QObject {
 public:
+    explicit PlaybackWorker(std::shared_ptr<internal::StoppedPairQualification> qualification={})
+        :qualification_(std::move(qualification)){}
     [[nodiscard]] core::Status start()
     {
         if (timer_ != nullptr) {
@@ -1450,6 +1452,7 @@ private:
         (void)engine_.stop(); // exact ownership retained until RETIRE succeeds
         return false;
     }
+    const std::shared_ptr<internal::StoppedPairQualification> qualification_;
     internal::PlaybackEngine engine_;
     std::optional<InterventionDeviceBinding> interventionDevice_;
     std::optional<InterventionDeviceBinding> retiredInterventionDevice_;
@@ -1475,9 +1478,9 @@ private:
 
 class WindowsAudioPlaybackService::Impl final {
 public:
-    Impl()
+    explicit Impl(std::shared_ptr<internal::StoppedPairQualification> qualification={})
     {
-        worker_ = new PlaybackWorker;
+        worker_ = new PlaybackWorker(std::move(qualification));
         worker_->moveToThread(&thread_);
         QObject::connect(
             &thread_, &QThread::finished, worker_, &QObject::deleteLater);
@@ -1914,6 +1917,10 @@ WindowsAudioPlaybackService::WindowsAudioPlaybackService()
     : impl_(std::make_unique<Impl>())
 {
 }
+
+WindowsAudioPlaybackService::WindowsAudioPlaybackService(
+    std::shared_ptr<internal::StoppedPairQualification> qualification)
+    :impl_(std::make_unique<Impl>(std::move(qualification))){}
 
 WindowsAudioPlaybackService::~WindowsAudioPlaybackService() noexcept = default;
 
