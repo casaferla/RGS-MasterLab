@@ -201,6 +201,32 @@ public:
             return result;
         }catch(...){return reject("AH_WINDOWS_ACTIVE_COMMAND_EXCEPTION");}
     }
+    // Native command authority is independent of installation and
+    // laboratory qualification. STOP is always permitted for the exact
+    // owner after explicit choice; any stale gate triggers revocation
+    // and retirement rather than leaving a potentially audible sink.
+    [[nodiscard]] core::Status command_native_active_review(Command command,bool explicitChoice){
+        using Action=platform::windows::InterventionTransportAction;
+        if(!owner()||checking_||!active()||!nativePermit_||!explicitChoice||
+           command.action==Action::RETIRE||command.action==Action::SET_LOOP)
+            return fail("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_REFUSED");
+        Scope guard{checking_};
+        try{
+            if(revoked_||!revalidate(nullptr))
+                return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_STALE");
+            if(command.action!=Action::STOP&&!commandAdmission_(input_->binding(),*device_,command)){
+                if(!revalidate(nullptr))return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_STALE");
+                return fail("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_POLICY_REFUSED");
+            }
+            if(!revalidate(nullptr))return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_STALE");
+            // No callbacks after final owner, device and grant readback.
+            const auto result=route_->service->control_native_active_review(nativePermit_,token_,command);
+            if(!result&&command.action==Action::STOP)
+                return reject("AH_WINDOWS_NATIVE_ACTIVE_STOP_REFUSED");
+            if(!revalidate(nullptr))return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_READBACK_REFUSED");
+            return result;
+        }catch(...){return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_EXCEPTION");}
+    }
     [[nodiscard]] core::Status advance_active_qualification(std::uint64_t frames){
         if(!owner()||checking_||!active()||revoked_||!qualificationPermit_||!frames)
             return fail("AH_WINDOWS_ACTIVE_CLOCK_REFUSED");
