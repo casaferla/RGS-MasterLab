@@ -1,0 +1,75 @@
+#pragma once
+#include "internal/rp_private_review_main_host.hpp"
+#include "waveform_presentation.hpp"
+#include <QCoreApplication>
+#include <QDebug>
+#include <QElapsedTimer>
+#include <QLibraryInfo>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QPointer>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTest>
+#include <QVariant>
+#include <memory>
+
+namespace rgsml::tests {
+namespace {
+// The real Main.qml component, in the existing controlled ProjectSession
+// fixture. No new permission, endpoint, or Product launch switch.
+class PrivateFullMainWitness final {
+    ui::WaveformPresentation sourceWaveform_,referenceWaveform_,healWaveform_;
+    QQmlEngine engine_;
+    std::unique_ptr<QObject> root_;
+    QPointer<QQuickWindow> window_;
+    QPointer<QQuickItem> editor_,panel_;
+    using Binding=app::internal::RpPrivateReviewGuiBinding;
+    using Host=app::internal::RpPrivateReviewMainHost;
+    template<class P> static bool await(P predicate){
+        QElapsedTimer clock;clock.start();
+        while(!predicate()&&clock.elapsed()<3000)QTest::qWait(10);
+        return predicate();
+    }
+    bool workspace(const QString& mode){
+        QVariant result;
+        return root_&&QMetaObject::invokeMethod(root_.get(),"requestWorkspaceMode",
+            Q_RETURN_ARG(QVariant,result),Q_ARG(QVariant,QVariant{mode}))&&result.toBool();
+    }
+public:
+    template<class Session> bool initialize(Session& session){
+        engine_.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+        auto* ctx=engine_.rootContext();
+        ctx->setContextProperty(QStringLiteral("sourceSelection"),&session.source);
+        ctx->setContextProperty(QStringLiteral("playbackTransport"),&session.transport);
+        ctx->setContextProperty(QStringLiteral("auditionSelector"),&session.selector);
+        ctx->setContextProperty(QStringLiteral("goldSelection"),&session.gold);
+        ctx->setContextProperty(QStringLiteral("auditionRegion"),&session.region);
+        ctx->setContextProperty(QStringLiteral("referenceRegion"),&session.referenceRegion);
+        ctx->setContextProperty(QStringLiteral("projectSession"),&session.project);
+        ctx->setContextProperty(QStringLiteral("dspChainAdapterModel"),session.adapterModel.get());
+        ctx->setContextProperty(QStringLiteral("gainViewModel"),session.gainViewModel.get());
+        ctx->setContextProperty(QStringLiteral("eqViewModel"),session.eqViewModel.get());
+        ctx->setContextProperty(QStringLiteral("compressorViewModel"),session.compViewModel.get());
+        ctx->setContextProperty(QStringLiteral("sourceWaveform"),&sourceWaveform_);
+        ctx->setContextProperty(QStringLiteral("referenceWaveform"),&referenceWaveform_);
+        ctx->setContextProperty(QStringLiteral("autoHealWaveform"),&healWaveform_);
+        QQmlComponent component{&engine_};
+        component.loadFromModule(QStringLiteral("Rgsml.Ui"),QStringLiteral("Main"));
+        root_.reset(component.create());
+        if(!root_){qWarning().noquote()<<component.errorString();return false;}
+        window_=qobject_cast<QQuickWindow*>(root_.get());
+        editor_=root_->findChild<QQuickItem*>(QStringLiteral("autoHealUnifiedEditor"));
+        panel_=editor_?editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateReview")):nullptr;
+        if(!window_||!editor_||!panel_)return false;
+        window_->show();
+        return workspace(QStringLiteral("PREPARE_RESTORATION"))&&await([&]{
+            return window_&&window_->isVisible()&&editor_&&editor_->isVisible()&&panel_&&
+                !panel_->isVisible()&&!root_->property("masteringWorkspace").toBool()&&
+                Host::current(*root_)==nullptr;
+        });
+    }
+};
+}
+}
