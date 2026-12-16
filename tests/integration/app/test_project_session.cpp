@@ -625,15 +625,28 @@ ApplicationWindow {
     QVERIFY(QMetaObject::invokeMethod(error,"open"));
     QTRY_VERIFY(error->property("visible").toBool());
     QCOMPARE(okButton->property("accentColor").value<QColor>(),QColor(QStringLiteral("#00C8FF")));
-    auto* action=root->findChild<QObject*>(QStringLiteral("amQaActionButton"));
-    auto* glow=root->findChild<QObject*>(QStringLiteral("studioActionGlow"));
-    QVERIFY(action&&glow);
+    // Finish the modal interaction before inspecting a separate Review action.
+    QVERIFY(QMetaObject::invokeMethod(error,"accept"));
+    QTRY_VERIFY(!error->property("visible").toBool());
+    auto* window=qobject_cast<QQuickWindow*>(root.get());
+    auto* action=root->findChild<QQuickItem*>(QStringLiteral("amQaActionButton"));
+    QVERIFY(window&&action);
+    auto* glow=action->findChild<QQuickItem*>(QStringLiteral("studioActionGlow"));
+    QVERIFY(glow);
+    window->show();
+    QTRY_VERIFY(window->isVisible());
+    QTRY_VERIFY(action->isVisible()&&action->isEnabled());
     QVERIFY(action->property("illuminatedAction").toBool());
-    QVERIFY(glow->property("visible").toBool());
-    const auto gx=glow->property("x").toDouble();
-    const auto gw=glow->property("width").toDouble();
-    const auto aw=action->property("width").toDouble();
-    QVERIFY(gx>=0.0&&gw>0.0&&gx+gw<=aw+0.5);
+    QTRY_VERIFY(glow->isVisible());
+    QTRY_VERIFY(action->width()>0.0&&action->height()>0.0&&glow->width()>0.0&&glow->height()>0.0);
+    const auto bounds=glow->mapRectToItem(action,glow->boundingRect());
+    QVERIFY(bounds.left()>=-0.01&&bounds.top()>=-0.01);
+    QVERIFY(bounds.right()<=action->width()+0.01&&bounds.bottom()<=action->height()+0.01);
+    // Disabled state must extinguish the halo; re-enabled state restores it.
+    action->setEnabled(false);
+    QTRY_VERIFY(!glow->isVisible());
+    action->setEnabled(true);
+    QTRY_VERIFY(glow->isVisible());
     qInfo("AM_QA_GRAPHICS_CONVERGENCE_QML_PASS");
 }
 
@@ -20172,6 +20185,10 @@ void ProjectSessionTest::p2_fifth_module_project_roundtrip_and_atomic_rejection(
 int main(int argc,char** argv)
 {
     if(qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST")){
+        // Match Product main.cpp (QQuickStyle::setStyle("Basic")) before
+        // constructing any GUI/engine. Native Windows Controls cannot
+        // reliably install our custom background/contentItem.
+        qputenv("QT_QUICK_CONTROLS_STYLE",QByteArrayLiteral("Basic"));
         QGuiApplication app(argc,argv);
         rgsml::tests::ProjectSessionTest test;
         return QTest::qExec(&test,argc,argv);
