@@ -130,7 +130,8 @@ public:
             if(!review_->active())(void)clear_retired();
             return false;
         }
-        if(binding_->attach_observed(*review_,true)&&root_&&Host::present(*root_,*binding_,true)){
+        if(current()&&binding_->attach_observed(*review_,true)&&current()&&root_&&
+           Host::present(*root_,*binding_,true)){
             presented_=true;return true;
         }
         // Never start an unpresentable installation. Failed retirement
