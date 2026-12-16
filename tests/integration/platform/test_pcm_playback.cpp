@@ -10,6 +10,7 @@
 #include <QElapsedTimer>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -135,6 +136,8 @@ private slots:
     void interventionStoppedOnlyRetirementRecovery();
     void interventionStoppedEndpointPlanIdentity();
     void interventionActualStoppedEndpointObservation();
+    void interventionNativeLifetimePrerequisites();
+    void interventionNativeLifetimeExternalIdentity();
     void interventionActiveQualificationCapability();
     void interventionActiveQualificationMatrix();
     void interventionActiveQualificationRevocation();
@@ -148,6 +151,78 @@ private slots:
     void realDeviceTenSecondRateProbe_data();
     void realDeviceTenSecondRateProbe();
 };
+
+void PcmPlaybackTest::interventionNativeLifetimePrerequisites()
+{
+    using P=platform::windows::internal::NativePairPrerequisites;
+    using L=platform::windows::internal::NativePairLifetime;
+    const auto protection=std::make_shared<const int>(101);
+    const auto audition=std::make_shared<const int>(102);
+    for(std::size_t missing=0;missing<static_cast<std::size_t>(P::count);++missing){
+        std::array<std::shared_ptr<const void>,P::count> owners{};
+        P p;
+        for(std::size_t i=0;i<owners.size();++i){
+            owners[i]=std::make_shared<const int>(static_cast<int>(i));
+            p.leases[i]=owners[i];
+        }
+        QVERIFY(p.live());
+        QVERIFY(!p.independent_external(owners[missing]));
+        L live(protection,audition,p);
+        QVERIFY(live.live());
+        QVERIFY(live.matches_external(protection,audition));
+        L aliased(owners[missing],audition,p);
+        QVERIFY(!aliased.live());
+        owners[missing].reset();
+        QVERIFY(!p.live());
+        QVERIFY(!live.live());
+        owners[missing]=std::make_shared<const int>(static_cast<int>(missing));
+        QVERIFY(!live.live()); // replacement is not the expired authority
+        qInfo("AH_NATIVE_LIFETIME_PREREQUISITE_PASS index=%d",static_cast<int>(missing));
+    }
+}
+
+void PcmPlaybackTest::interventionNativeLifetimeExternalIdentity()
+{
+    using P=platform::windows::internal::NativePairPrerequisites;
+    using L=platform::windows::internal::NativePairLifetime;
+    std::array<std::shared_ptr<const void>,P::count> owners{};
+    P p;
+    for(std::size_t i=0;i<owners.size();++i){
+        owners[i]=std::make_shared<const int>(static_cast<int>(i));
+        p.leases[i]=owners[i];
+    }
+    auto protection=std::make_shared<const int>(1);
+    auto audition=std::make_shared<const int>(2);
+    const auto replacement=std::make_shared<const int>(2);
+    const std::shared_ptr<const void> alias(protection,nullptr);
+    L live(protection,audition,p);
+    QVERIFY(live.live());
+    QVERIFY(live.matches_external(alias,audition)); // same control block
+    QVERIFY(!live.matches_external(protection,replacement));
+    QVERIFY(!live.matches_external(audition,protection));
+    L duplicate(protection,alias,p);
+    QVERIFY(!duplicate.live());
+    L missing({},audition,p);
+    QVERIFY(!missing.live());
+    L revoked(protection,audition,p);
+    revoked.revoke();
+    QVERIFY(!revoked.live());
+    QVERIFY(!revoked.matches_external(protection,audition));
+    audition.reset();
+    QVERIFY(!live.live());
+    audition=std::make_shared<const int>(2);
+    QVERIFY(!live.live());
+    L protectionLoss(protection,audition,p);
+    QVERIFY(protectionLoss.live());
+    protection.reset();
+    // Alias still owns the original protection control block.
+    QVERIFY(protectionLoss.live());
+    L second(audition,replacement,p);
+    QVERIFY(second.live());
+    second.revoke();
+    QVERIFY(!second.live());
+    qInfo("AH_NATIVE_LIFETIME_EXTERNAL_PASS exact=1 alias=1 expiry=1 sticky=1");
+}
 
 void PcmPlaybackTest::interventionStoppedOnlyPositive()
 {
