@@ -5,8 +5,9 @@
 #include <thread>
 
 namespace rgsml::app::internal {
-// Private, actual Qt-owned Windows STOPPED installation. No GUI registration,
-// PLAY, consent, physical output or promotion API. Caller retains this owner
+// Private Qt-owned STOPPED installation or separately admitted active
+// laboratory installation. No GUI registration, physical output, consent
+// or promotion API. Caller retains this owner
 // until exact worker retirement succeeds.
 class RpPrivateWindowsStoppedReview final {
 public:
@@ -132,6 +133,38 @@ public:
         Scope guard{checking_};
         try{if(auto exact=revalidate(nullptr))return exact;}catch(...){}
         (void)reject("AH_WINDOWS_STOPPED_REVOKED");return {};
+    }
+    // Separate active command admission, only for a newly installed
+    // isolated laboratory pair. No token, GUI port or consent is exported.
+    [[nodiscard]] core::Status command_active_qualification(Command command,bool explicitChoice){
+        using Action=platform::windows::InterventionTransportAction;
+        if(!owner()||checking_||!active()||revoked_||!qualificationPermit_||!explicitChoice||
+           command.action==Action::RETIRE||command.action==Action::SET_LOOP)
+            return fail("AH_WINDOWS_ACTIVE_COMMAND_REFUSED");
+        Scope guard{checking_};
+        try{
+            if(!revalidate(nullptr))return reject("AH_WINDOWS_ACTIVE_COMMAND_STALE");
+            if(!commandAdmission_(input_->binding(),*device_,command)){
+                if(!revalidate(nullptr))return reject("AH_WINDOWS_ACTIVE_COMMAND_STALE");
+                return fail("AH_WINDOWS_ACTIVE_COMMAND_POLICY_REFUSED");
+            }
+            if(!revalidate(nullptr))return reject("AH_WINDOWS_ACTIVE_COMMAND_STALE");
+            // No callbacks after the final exact readback.
+            const auto result=route_->service->control_active_qualification(qualificationPermit_,token_,command);
+            if(!revalidate(nullptr))return reject("AH_WINDOWS_ACTIVE_COMMAND_READBACK_REFUSED");
+            return result;
+        }catch(...){return reject("AH_WINDOWS_ACTIVE_COMMAND_EXCEPTION");}
+    }
+    [[nodiscard]] core::Status advance_active_qualification(std::uint64_t frames){
+        if(!owner()||checking_||!active()||revoked_||!qualificationPermit_||!frames)
+            return fail("AH_WINDOWS_ACTIVE_CLOCK_REFUSED");
+        Scope guard{checking_};
+        try{
+            if(!revalidate(nullptr))return reject("AH_WINDOWS_ACTIVE_CLOCK_STALE");
+            const auto result=route_->service->advance_active_qualification(qualificationPermit_,token_,frames);
+            if(!revalidate(nullptr))return reject("AH_WINDOWS_ACTIVE_CLOCK_READBACK_REFUSED");
+            return result;
+        }catch(...){return reject("AH_WINDOWS_ACTIVE_CLOCK_EXCEPTION");}
     }
     [[nodiscard]] core::Status retire(){
         if(!owner())return fail("AH_WINDOWS_STOPPED_WRONG_OWNER");
