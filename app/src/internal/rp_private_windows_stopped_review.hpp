@@ -65,21 +65,26 @@ public:
     [[nodiscard]] static NativeAdmission compose_native_admission(NativeIssuer protection,NativeIssuer audition,
         std::function<bool()> boundary={}){
         const auto ownerThread=std::this_thread::get_id();
-        const auto busy=std::make_shared<bool>(false);
-        const auto sealed=std::make_shared<std::optional<NativeGrants>>();
-        const auto terminal=std::make_shared<bool>(false);
-        return [protection=std::move(protection),audition=std::move(audition),boundary=std::move(boundary),ownerThread,busy,sealed,terminal]
+        struct CompositionState final {
+            bool busy=false;
+            std::optional<NativeGrants> sealed;
+            const std::shared_ptr<platform::windows::internal::NativeRevocationLatch> validity=
+                std::make_shared<platform::windows::internal::NativeRevocationLatch>();
+            ~CompositionState(){validity->revoke();}
+        };
+        const auto state=std::make_shared<CompositionState>();
+        return [protection=std::move(protection),audition=std::move(audition),boundary=std::move(boundary),ownerThread,state]
             (Probe::NativeEndpointReceipt exact)->std::optional<NativeGrants>{
-            if(std::this_thread::get_id()!=ownerThread||*terminal)return {};
-            if(*busy){*terminal=true;return {};}
-            Scope guard{*busy};
+            if(std::this_thread::get_id()!=ownerThread||!state->validity->live())return {};
+            if(state->busy){state->validity->revoke();return {};}
+            Scope guard{state->busy};
             const auto refuse=[&]()->std::optional<NativeGrants>{
-                *terminal=true;
+                state->validity->revoke();
                 return {};
             };
             const auto eligible=[&]{
                 const std::weak_ptr<const void> inputIdentity=exact.input_identity;
-                return !*terminal&&protection.query&&audition.query&&
+                return state->validity->live()&&protection.query&&audition.query&&
                     NativePermit::independent(protection.identity,audition.identity)&&
                     NativePermit::independent(protection.identity,exact.owner_identity)&&
                     NativePermit::independent(audition.identity,exact.owner_identity)&&
@@ -100,17 +105,17 @@ public:
                     Probe::exact_native_observation(g.observation,exact);
             };
             try{
-                if((*sealed&&!(*sealed)->scoped_for(exact))||!current())return refuse();
+                if((state->sealed&&!state->sealed->scoped_for(exact))||!current())return refuse();
                 const auto p=protection.query(exact);
                 if(!current()||!p||!matches(*p,protection,NativeGrantPurpose::physical_protection)||
                     !NativePermit::independent(p->lifetime,audition.identity))return refuse();
                 const auto a=audition.query(exact);
                 if(!current()||!a||!matches(*a,audition,NativeGrantPurpose::audition_permission)||
                     !matches(*p,protection,NativeGrantPurpose::physical_protection))return refuse();
-                NativeGrants combined{*p,*a};
-                if(!combined.scoped_for(exact)||(*sealed&&!(*sealed)->identities().matches(combined.identities())))
+                NativeGrants combined{*p,*a,state->validity};
+                if(!combined.scoped_for(exact)||(state->sealed&&!state->sealed->identities().matches(combined.identities())))
                     return refuse();
-                if(!*sealed)*sealed=combined;
+                if(!state->sealed)state->sealed=combined;
                 return combined;
             }catch(...){return refuse();}
         };
