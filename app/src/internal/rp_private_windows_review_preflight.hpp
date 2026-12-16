@@ -3,6 +3,7 @@
 #include "../playback_transport_view_model.hpp"
 #include <rgsml/platform/windows/windows_audio_playback_service.hpp>
 #include <QPointer>
+#include <functional>
 
 namespace rgsml::app::internal {
 // Synchronous read-only link to the actual Qt-owned Windows worker.
@@ -79,16 +80,18 @@ private:
     }
     [[nodiscard]] static bool bind_stopped_readback(const Route& route,
         const std::shared_ptr<const void>& exclusion,std::uint64_t token){
-        if(!service_current(route)||!exclusion||!token||
-           route.playback->downstreamStoppedToken_||
-           !route.service->verify_stopped_intervention_owner(token))return false;
-        // No chain pointer or external authority callback is retained.
-        // Weak Qt owner protects the service pointer; worker verifies the
-        // exact non-audible installation in a serialized action.
-        auto readback=[route,token]{
+        return bind_private_readback(route,exclusion,token,[route,token]{
             return service_current(route)&&
                 bool(route.service->verify_stopped_intervention_owner(token));
-        };
+        });
+    }
+    // Only the private adapter may bind a worker liveness check to an
+    // exact exclusion. It must not be a policy or permission callback.
+    [[nodiscard]] static bool bind_private_readback(const Route& route,
+        const std::shared_ptr<const void>& exclusion,std::uint64_t token,
+        std::function<bool()> readback){
+        if(!service_current(route)||!exclusion||!token||
+           route.playback->downstreamStoppedToken_||!readback||!readback())return false;
         route.playback->downstreamStoppedReadback_=std::move(readback);
         route.playback->downstreamStoppedExclusion_=exclusion;
         route.playback->downstreamStoppedToken_=token;
