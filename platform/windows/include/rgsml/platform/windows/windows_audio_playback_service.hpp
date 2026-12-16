@@ -160,24 +160,38 @@ private:
 struct NativeExternalIdentities final {
     using Weak=NativePairPrerequisites::Weak;
     Weak protection, audition, protection_issuer, audition_issuer;
+    using Latch=std::shared_ptr<const NativeRevocationLatch>;
+    Latch protection_validity{},audition_validity{},composition_validity{};
+    [[nodiscard]] bool decisions_live()const noexcept{
+        return (!protection_validity||protection_validity->live())&&
+            (!audition_validity||audition_validity->live())&&
+            (!composition_validity||composition_validity->live());
+    }
     [[nodiscard]] std::array<Weak,4> leases()const noexcept{
         return {protection,audition,protection_issuer,audition_issuer};
     }
     [[nodiscard]] bool independent()const noexcept{
+        if(!decisions_live())return false;
         const auto all=leases();
         for(std::size_t i=0;i<all.size();++i){
             if(all[i].expired())return false;
             for(std::size_t j=0;j<i;++j)
                 if(NativePairPrerequisites::same_owner(all[i],all[j]))return false;
         }
-        return true;
+        return decisions_live();
     }
     [[nodiscard]] bool matches(const NativeExternalIdentities& other)const noexcept{
         if(!independent()||!other.independent())return false;
+        const auto same_latch=[](const Latch& a,const Latch& b){
+            return a==b&&!a.owner_before(b)&&!b.owner_before(a);
+        };
+        if(!same_latch(protection_validity,other.protection_validity)||
+           !same_latch(audition_validity,other.audition_validity)||
+           !same_latch(composition_validity,other.composition_validity))return false;
         const auto a=leases(),b=other.leases();
         for(std::size_t i=0;i<a.size();++i)
             if(!NativePairPrerequisites::same_owner(a[i],b[i]))return false;
-        return true;
+        return decisions_live()&&other.decisions_live();
     }
 };
 // Testable non-issuing lifetime state shared by the actual native
