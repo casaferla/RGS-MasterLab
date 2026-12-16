@@ -1,0 +1,68 @@
+#include "rp_private_review_gui_binding.hpp"
+#include "rp_private_windows_stopped_review.hpp"
+#include <QThread>
+#include <limits>
+
+namespace rgsml::app::internal {
+namespace {
+struct Busy final {
+    bool& flag;
+    explicit Busy(bool& f):flag(f){flag=true;}
+    ~Busy(){flag=false;}
+};
+using View=RpPrivateReviewPresentation;
+using Arm=View::Arm;
+QString arm_text(const std::optional<Arm>& arm){
+    if(!arm)return {};
+    return *arm==Arm::without_intervention?QStringLiteral("A"):QStringLiteral("B");
+}
+}
+struct RpPrivateReviewGuiBinding::State final {
+    RpPrivateWindowsStoppedReview* review{};
+    std::weak_ptr<const void> ownerLifetime;
+    std::shared_ptr<const void> lease;
+    std::optional<View> shown;
+    qulonglong bindingId{},revision{},sequence{};
+    bool busy{};
+    [[nodiscard]] bool current()const noexcept{
+        return review&&lease&&!ownerLifetime.expired()&&review->gui_binding_current(lease);
+    }
+    [[nodiscard]] qulonglong next()noexcept{
+        if(sequence==(std::numeric_limits<qulonglong>::max)())return 0;
+        return ++sequence;
+    }
+};
+RpPrivateReviewGuiBinding::RpPrivateReviewGuiBinding(QObject* parent)
+    :QObject(parent),state_(std::make_unique<State>()){}
+RpPrivateReviewGuiBinding::~RpPrivateReviewGuiBinding(){
+    if(owner()&&state_->current()&&!state_->busy)
+        (void)state_->review->retire_gui_binding(state_->lease);
+}
+bool RpPrivateReviewGuiBinding::owner()const noexcept{return QThread::currentThread()==thread();}
+bool RpPrivateReviewGuiBinding::attached()const noexcept{return owner()&&state_->current();}
+bool RpPrivateReviewGuiBinding::available()const noexcept{
+    return attached()&&state_->shown&&!state_->shown->epoch.expired()&&state_->revision!=0;
+}
+qulonglong RpPrivateReviewGuiBinding::binding_id()const noexcept{return attached()?state_->bindingId:0;}
+qulonglong RpPrivateReviewGuiBinding::revision()const noexcept{return available()?state_->revision:0;}
+void RpPrivateReviewGuiBinding::clear_locked()noexcept{
+    state_->shown.reset();state_->lease.reset();state_->ownerLifetime.reset();
+    state_->review=nullptr;state_->bindingId=0;state_->revision=0;
+}
+bool RpPrivateReviewGuiBinding::attach(RpPrivateWindowsStoppedReview& review,bool explicitChoice){
+    if(!owner()||state_->busy||!explicitChoice||attached())return false;
+    Busy guard{state_->busy};
+    clear_locked();
+    const auto lifetime=review.gui_owner_lifetime();
+    if(lifetime.expired())return false;
+    const auto id=state_->next(),rev=state_->next();
+    if(!id||!rev)return false;
+    const std::shared_ptr<const void> lease=std::make_shared<const int>(0);
+    const auto shown=review.claim_gui_binding(lease,true);
+    if(!shown||lifetime.expired())return false;
+    state_->review=&review;state_->ownerLifetime=lifetime;state_->lease=lease;
+    state_->shown=shown;state_->bindingId=id;state_->revision=rev;
+    emit changed();
+    return available();
+}
+}
