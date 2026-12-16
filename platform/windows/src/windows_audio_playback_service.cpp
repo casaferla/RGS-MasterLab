@@ -912,6 +912,11 @@ public:
                 }
                 return;
             }
+            // Unlike the isolated laboratory clock, a native review uses
+            // the actual scheduler. Revocation is sticky and prevents any
+            // subsequent tick; failed STOP is retried until exact retirement.
+            if(nativeActivePermit_&&!native_active_current(nativeActivePermit_,interventionOwner_))
+                return;
             refresh_retired_intervention_device();
             if(!check_intervention_device())return;
             static_cast<void>(engine_.tick());
@@ -1116,6 +1121,7 @@ public:
         interventionStoppedOnly_=expectedStoppedOnly.has_value();
         activeQualificationOutput_=activeOutput;
         nativeActivePermit_=std::move(nativePermit);
+        nativeStopConfirmed_=false;
         activeQualificationRevoked_=false;
         interventionDeviceRevoked_=false;
         if(interventionDevice_)interventionDevice_->installation=interventionOwner_;
@@ -1258,6 +1264,62 @@ public:
         return core::Status::success();
     }
 
+    // Exact ownership remains observable after revocation, independently
+    // of hardware health. This is upstream-stage liveness, never consent.
+    [[nodiscard]] core::Status verify_native_active_review_owner(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+    {
+        if(!permit||permit!=nativeActivePermit_||qualification_||activeQualificationOutput_||
+           !token||token!=interventionOwner_||!interventionStoppedOnly_||
+           !interventionDevice_||interventionDevice_->qualification_only||
+           !permit->plan().matches(*interventionDevice_))
+            return status_failure(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_EXACT_OWNER_REQUIRED");
+        return core::Status::success();
+    }
+    [[nodiscard]] core::Status revoke_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+    {
+        const auto exact=verify_native_active_review_owner(permit,token);
+        if(!exact)return exact;
+        permit->revoke();
+        if(nativeStopConfirmed_)return core::Status::success();
+        const auto stopped=engine_.stop();
+        nativeStopConfirmed_=bool(stopped);
+        return stopped;
+    }
+    [[nodiscard]] core::Status native_active_current(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+    {
+        const auto exact=verify_native_active_review_owner(permit,token);
+        if(!exact)return exact;
+        if(!permit->live()||!check_intervention_device()){
+            (void)revoke_native_active_review(permit,token);
+            return status_failure(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_REVOKED");
+        }
+        return core::Status::success();
+    }
+    [[nodiscard]] core::Status control_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token,
+        InterventionTransportRequest request)
+    {
+        const auto gate=native_active_current(permit,token);
+        if(!gate)return gate;
+        // Exact fresh capability only. The raw token firewall and fixed
+        // geometry remain unchanged; no comparison/repair receipt issued.
+        switch(request.action){
+        case InterventionTransportAction::PLAY:return engine_.play();
+        case InterventionTransportAction::PAUSE:return engine_.pause();
+        case InterventionTransportAction::STOP:return engine_.stop();
+        case InterventionTransportAction::SEEK:return engine_.seek(request.frame);
+        case InterventionTransportAction::SET_POLICY:
+            return engine_.set_intervention_policy(request.automatic,request.arm);
+        case InterventionTransportAction::SET_AUTOMATIC:
+            return engine_.set_intervention_automatic(request.automatic);
+        case InterventionTransportAction::TOGGLE_ARM:return engine_.toggle_intervention_arm(request.arm);
+        default:return status_failure(core::ErrorCode::InvalidArgument,"AH_NATIVE_ACTIVE_COMMAND_REFUSED");
+        }
+    }
+
     [[nodiscard]] core::Result<InterventionTransportSnapshot>
     intervention_snapshot_if_owned(std::uint64_t expected)
     {
@@ -1265,6 +1327,10 @@ public:
             return failure<InterventionTransportSnapshot>(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         if(activeQualificationOutput_){
             const auto gate=active_qualification_current(qualification_,expected);
+            if(!gate)return core::Result<InterventionTransportSnapshot>::failure(*gate.error());
+        }
+        if(nativeActivePermit_){
+            const auto gate=native_active_current(nativeActivePermit_,expected);
             if(!gate)return core::Result<InterventionTransportSnapshot>::failure(*gate.error());
         }
         if(!check_intervention_device())return failure<InterventionTransportSnapshot>(
@@ -1779,6 +1845,7 @@ private:
     bool interventionProtectedLoop_{false};
     bool interventionStoppedOnly_{false};
     std::shared_ptr<internal::NativePairAuthority> nativeActivePermit_;
+    bool nativeStopConfirmed_{false};
     ActiveQualificationOutput* activeQualificationOutput_{nullptr}; // borrowed from engine, worker thread only
     bool activeQualificationRevoked_{false};
     std::uint64_t interventionSerial_{0};
