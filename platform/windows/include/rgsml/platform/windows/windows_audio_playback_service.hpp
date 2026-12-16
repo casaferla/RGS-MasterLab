@@ -146,6 +146,31 @@ struct NativePairPrerequisites final {
         return true;
     }
 };
+// Four independent weak identities: two external issuers and two
+// per-observation grants. This is a predicate, never an authority issuer.
+struct NativeExternalIdentities final {
+    using Weak=NativePairPrerequisites::Weak;
+    Weak protection, audition, protection_issuer, audition_issuer;
+    [[nodiscard]] std::array<Weak,4> leases()const noexcept{
+        return {protection,audition,protection_issuer,audition_issuer};
+    }
+    [[nodiscard]] bool independent()const noexcept{
+        const auto all=leases();
+        for(std::size_t i=0;i<all.size();++i){
+            if(all[i].expired())return false;
+            for(std::size_t j=0;j<i;++j)
+                if(NativePairPrerequisites::same_owner(all[i],all[j]))return false;
+        }
+        return true;
+    }
+    [[nodiscard]] bool matches(const NativeExternalIdentities& other)const noexcept{
+        if(!independent()||!other.independent())return false;
+        const auto a=leases(),b=other.leases();
+        for(std::size_t i=0;i<a.size();++i)
+            if(!NativePairPrerequisites::same_owner(a[i],b[i]))return false;
+        return true;
+    }
+};
 // Testable non-issuing lifetime state shared by the actual native
 // permit. No endpoint, PCM, worker token, or play command is exposed.
 class NativePairLifetime final {
