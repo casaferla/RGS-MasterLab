@@ -250,6 +250,10 @@ private:
         try{
             if(active()){
                 if(!route_||!Probe::service_current(*route_))return fail("AH_WINDOWS_STOPPED_RETIRE_OWNER_LOST");
+                // Permanently revoke active commands even if the subsequent
+                // exact retirement fails and the worker retains the leases.
+                if(qualificationPermit_)
+                    (void)route_->service->revoke_active_qualification(qualificationPermit_,token_);
                 platform::windows::InterventionTransportRequest request;
                 request.action=platform::windows::InterventionTransportAction::RETIRE;
                 const auto result=route_->service->control_intervention_if_owned(token_,request);
