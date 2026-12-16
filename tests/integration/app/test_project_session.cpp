@@ -10,6 +10,7 @@
 #include "rp_private_full_main_witness.hpp"
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QColor>
 #include <QClipboard>
 #include "stopped_pair_qualification.hpp"
 #include "internal/rp_dc_review_candidate.hpp"
@@ -417,6 +418,7 @@ private slots:
     void amQaDefaultDeqFullBankReuse();
     void amQaStaleRecoveryPresentation();
     void amQaAnalysisRepresentation();
+    void amQaGraphicsConvergence();
     void source_save_open_existing_fail();
     void rpRuntimePreparedCannotSaveAsUnrepairedSource();
     void rpDcPrototypeArchiveRoundtrip();
@@ -549,6 +551,90 @@ m18CanonicalWavPreferenceSurvivesSaveAsAndProjectOpen()
              M18MasterWavPreferenceCodec::default_pcm24_seed());
     QVERIFY(project::MasterOutputRatePreference::only_known_fields(
         persisted.value()->document().output));
+}
+
+void ProjectSessionTest::amQaGraphicsConvergence()
+{
+    if(!qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST"))
+        QSKIP("Explicit Product QML qualification only");
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import Rgsml.Ui 1.0
+ApplicationWindow {
+    visible: true
+    width: 640
+    height: 480
+    DspChainSelector {
+        objectName: "amQaDialogSelector"
+        width: 164
+        height: 400
+        dialogAccentColor: "#F4A340"
+    }
+    RowLayout {
+        objectName: "amQaReviewActionRow"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: 4
+        anchors.rightMargin: 4
+        anchors.bottom: parent.bottom
+        height: 40
+        StudioButton {
+            objectName: "amQaActionButton"
+            text: "Apply"
+            tone: "primary"
+            accentColor: "#00C8FF"
+            illuminatedAction: true
+        }
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/am-qa-graphics-convergence.qml")});
+    std::unique_ptr<QObject> root{component.create()};
+    QVERIFY2(root,qPrintable(component.errorString()));
+    auto* selector=root->findChild<QObject*>(QStringLiteral("amQaDialogSelector"));
+    auto* remove=root->findChild<QObject*>(QStringLiteral("dspChainRemoveConfirmation"));
+    auto* removeBackground=root->findChild<QObject*>(QStringLiteral("dspChainRemoveDialogBackground"));
+    auto* removeAccent=root->findChild<QObject*>(QStringLiteral("dspChainRemoveDialogAccentRule"));
+    auto* removeButton=root->findChild<QObject*>(QStringLiteral("dspRemoveConfirmButton"));
+    auto* cancelButton=root->findChild<QObject*>(QStringLiteral("dspRemoveCancelButton"));
+    auto* error=root->findChild<QObject*>(QStringLiteral("dspChainRemovalError"));
+    auto* errorBackground=root->findChild<QObject*>(QStringLiteral("dspChainRemovalErrorBackground"));
+    auto* okButton=root->findChild<QObject*>(QStringLiteral("dspRemovalErrorOkButton"));
+    QVERIFY(selector&&remove&&removeBackground&&removeAccent&&removeButton&&cancelButton);
+    QVERIFY(error&&errorBackground&&okButton);
+    QCOMPARE(remove->property("title").toString(),QStringLiteral("Remove DSP module"));
+    QCOMPARE(removeButton->property("text").toString(),QStringLiteral("Remove"));
+    QCOMPARE(cancelButton->property("text").toString(),QStringLiteral("Cancel"));
+    QCOMPARE(okButton->property("text").toString(),QStringLiteral("OK"));
+    QCOMPARE(removeButton->property("accentColor").value<QColor>(),QColor(QStringLiteral("#F4A340")));
+    QCOMPARE(removeAccent->property("color").value<QColor>(),QColor(QStringLiteral("#F4A340")));
+    QCOMPARE(removeBackground->property("color").value<QColor>(),QColor(QStringLiteral("#0F1820")));
+    QCOMPARE(errorBackground->property("color").value<QColor>(),QColor(QStringLiteral("#0F1820")));
+    QVERIFY(QMetaObject::invokeMethod(remove,"open"));
+    QTRY_VERIFY(remove->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(remove,"reject"));
+    QTRY_VERIFY(!remove->property("visible").toBool());
+    QVERIFY(selector->setProperty("dialogAccentColor",QColor(QStringLiteral("#00C8FF"))));
+    QCOMPARE(removeButton->property("accentColor").value<QColor>(),QColor(QStringLiteral("#00C8FF")));
+    QCOMPARE(removeAccent->property("color").value<QColor>(),QColor(QStringLiteral("#00C8FF")));
+    error->setProperty("reason",QStringLiteral("Module removal is unavailable."));
+    QVERIFY(QMetaObject::invokeMethod(error,"open"));
+    QTRY_VERIFY(error->property("visible").toBool());
+    QCOMPARE(okButton->property("accentColor").value<QColor>(),QColor(QStringLiteral("#00C8FF")));
+    auto* action=root->findChild<QObject*>(QStringLiteral("amQaActionButton"));
+    auto* glow=root->findChild<QObject*>(QStringLiteral("studioActionGlow"));
+    QVERIFY(action&&glow);
+    QVERIFY(action->property("illuminatedAction").toBool());
+    QVERIFY(glow->property("visible").toBool());
+    const auto gx=glow->property("x").toDouble();
+    const auto gw=glow->property("width").toDouble();
+    const auto aw=action->property("width").toDouble();
+    QVERIFY(gx>=0.0&&gw>0.0&&gx+gw<=aw+0.5);
+    qInfo("AM_QA_GRAPHICS_CONVERGENCE_QML_PASS");
 }
 
 void ProjectSessionTest::amQaAnalysisRepresentation()
