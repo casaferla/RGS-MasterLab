@@ -7,6 +7,7 @@
 #include "internal/rp_private_windows_stopped_review.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
+#include "rp_private_full_main_witness.hpp"
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include "stopped_pair_qualification.hpp"
@@ -14655,6 +14656,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(qml&&(!qml->refusesClear(gui)||fanout.status_admission()("switch_target")||
                     fanout.status_admission()("gain_parameters")||fanout.can_install_full_product_guards()))
                     return fail("Windows actual QML host attached exclusion");
+                std::unique_ptr<PrivateFullMainWitness> fullMain;
+                // Two representative modes at 48 kHz stereo; keep the
+                // broad established editor matrix, no new Cartesian sweep.
+                if(observe&&nativeRate==48000&&nativeChannels==2){
+                    fullMain=std::make_unique<PrivateFullMainWitness>();
+                    if(!fullMain->initialize(session)||!fullMain->present(gui)||
+                       !fullMain->dockRoundTrip(gui)||!fullMain->excludes(gui))
+                        return fail("Windows actual Main native attach and dock");
+                }
                 const auto initialRevision=gui.revision(),bindingId=gui.binding_id();
                 const auto initialKey=gui.revision_key(),bindingKey=gui.binding_key();
                 if(initialKey!=QString::number(initialRevision)||bindingKey!=QString::number(bindingId)||
@@ -14715,7 +14725,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 }
                 commandAllowed=true;
                 bool invoked=false;
-                const auto metaCalled=qml ? (invoked=qml->replay(),true) :
+                const auto metaCalled=fullMain ? (invoked=fullMain->send(QStringLiteral("play")),true) :
+                    qml ? (invoked=qml->replay(),true) :
                     QMetaObject::invokeMethod(&gui,"submit",Qt::DirectConnection,
                     Q_RETURN_ARG(bool,invoked),Q_ARG(int,static_cast<int>(Gui::Play)),
                     Q_ARG(qulonglong,initialRevision),Q_ARG(qlonglong,qlonglong{0}),Q_ARG(bool,false),Q_ARG(bool,true));
@@ -14732,6 +14743,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                        commands!=beforeObserveCommands)
                         return fail("Windows actual QML autonomous consumed projection");
                 }else if(!gui.refresh())return fail("Windows active ProjectSession refresh");
+                if(fullMain&&!fullMain->matches(gui))return fail("Windows actual Main consumed projection");
                 const auto first=windowsStopped.poll();
                 const auto playingView=windowsStopped.presentation();
                 const auto beforeStale=commands;
