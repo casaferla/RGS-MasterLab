@@ -49,6 +49,9 @@ Window {
     function sendSaved() { return panel.dispatch(saved,0) }
     function sendIntent(intent) { return panel.dispatch(panel.capture(intent),0) }
     function seekOutside(frame) { return panel.dispatch(panel.capture("seek"),frame) }
+    function seekFraction(fraction) {
+        return panel.dispatch(panel.capture("seek"),panel.seekFrame(fraction))
+    }
     AutoHealEditor {
         anchors.fill: parent
         privateReviewModel: win.nativeOwner
@@ -71,6 +74,7 @@ Window {
     bool close(){return captureClose()&&closeCaptured();}
     bool send(const QString& intent){return call("sendIntent",QVariant{intent});}
     bool outside(qlonglong frame){return call("seekOutside",QVariant{static_cast<double>(frame)});}
+    bool seekFraction(double fraction){return call("seekFraction",QVariant{fraction});}
     bool matches(const app::internal::RpPrivateReviewGuiBinding& owner)const{
         if(!panel_||panel_->isVisible()!=owner.attached()||
            panel_->property("available").toBool()!=owner.available())return false;
