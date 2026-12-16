@@ -175,9 +175,11 @@ private:
                !endpointAdmission(input_->binding(),*planned.value())||!parked_current(cancel))
                 return reject("AH_WINDOWS_STOPPED_ENDPOINT_POLICY_REFUSED");
             if(nativeObserved){
-                const auto grants=nativeAdmission(Probe::NativeEndpointReceipt{
-                    receipt,*planned.value(),input_,chainLifetime_});
-                if(!grants||!independent_native_grants(*grants)||!parked_current(cancel))
+                const Probe::NativeEndpointReceipt exactObservation{
+                    receipt,*planned.value(),input_,chainLifetime_};
+                const auto grants=nativeAdmission(exactObservation);
+                if(!grants||!grants->scoped_for(exactObservation)||
+                   !independent_native_grants(*grants)||!parked_current(cancel))
                     return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REFUSED");
                 const auto prerequisites=chain_->native_review_prerequisites(*input_);
                 nativePermit_=std::shared_ptr<NativePermit>(new NativePermit(*planned.value(),
@@ -185,7 +187,7 @@ private:
                     mode_==Mode::protected_loop?
                         std::optional<core::FrameRange>{input_->binding().receipt.geometry.local}:std::nullopt));
                 if(!nativePermit_->live())return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REVOKED");
-                nativeObservation_=Probe::NativeEndpointReceipt{receipt,*planned.value(),input_,chainLifetime_};
+                nativeObservation_=exactObservation;
                 nativeAdmission_=std::move(nativeAdmission);
                 // Recheck identity, never replace a revoked grant with a
                 // newly issued one for the same installation.
