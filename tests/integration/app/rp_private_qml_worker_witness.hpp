@@ -2,6 +2,8 @@
 #include "internal/rp_private_review_gui_binding.hpp"
 #include <QCoreApplication>
 #include <QDebug>
+#include <QElapsedTimer>
+#include <QTest>
 #include <QLibraryInfo>
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -29,6 +31,12 @@ class PrivateQmlWorkerWitness final {
             Q_ARG(QVariant,arg))&&result.toBool();
     }
 public:
+    // Wait only on the GUI event loop. No direct refresh or worker advance.
+    template<class Predicate> bool awaitProjection(Predicate predicate){
+        QElapsedTimer deadline;deadline.start();
+        while(!predicate()&&deadline.elapsed()<2000)QTest::qWait(10);
+        return predicate();
+    }
     bool initialize(){
         engine_.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
         QQmlComponent component{&engine_};
