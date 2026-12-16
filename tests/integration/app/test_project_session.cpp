@@ -14934,7 +14934,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return fail("Windows active ProjectSession recovery install");
                     RpPrivateReviewGuiBinding recoveryGui;
                     using RecoveryGui=RpPrivateReviewGuiBinding;
-                    if(!recoveryGui.attach(windowsStopped,true))
+                    const bool observedRecovery=qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST");
+                    if(!(observedRecovery?recoveryGui.attach_observed(windowsStopped,true):
+                        recoveryGui.attach(windowsStopped,true))||recoveryGui.observation_active()!=observedRecovery)
                         return fail("Windows active ProjectSession recovery GUI attach");
                     std::unique_ptr<PrivateQmlWorkerWitness> recoveryQml;
                     if(qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST")){
@@ -14950,8 +14952,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return fail("Windows active ProjectSession recovery play");
                     const auto recoveryView=windowsStopped.presentation();
                     if(!recoveryView)return fail("Windows active ProjectSession recovery presentation");
-                    if(recoveryQml&&(!recoveryGui.start_observation()||!recoveryGui.observation_active()))
-                        return fail("Windows actual QML recovery observer start");
+                    if(recoveryQml&&(!recoveryGui.observation_active()||recoveryGui.start_observation()))
+                        return fail("Windows actual QML recovery composed observer");
                     const auto recoveryCommands=commands;
                     controlled->refuse_stop=true;
                     if(endpointLoss)controlled->endpoint_current=false;
@@ -14963,6 +14965,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     const bool retained=projectedLoss&&commands==recoveryCommands&&
                         recoveryGui.attached()&&!recoveryGui.available()&&
                         !recoveryGui.observation_active()&&!recoveryGui.start_observation()&&
+                        !recoveryGui.attach_observed(windowsStopped,true)&&
                         recoveryGui.binding_id()==recoveryId&&!recoveryGui.revision()&&
                         !recoveryGui.submit(RecoveryGui::Play,recoveryRevision,0,false,true)&&
                         windowsStopped.active()&&windowsStopped.revoked()&&
