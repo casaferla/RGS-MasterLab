@@ -218,11 +218,13 @@ public:
             return fail("AH_WINDOWS_PRESENTATION_COMMAND_CHANGED");
         const auto request=rp_private_review_presentation_request(*now,intent);
         if(!request)return fail("AH_WINDOWS_PRESENTATION_COMMAND_REFUSED");
-        return nativePermit_?command_native_active_review(*request,true):command_active_qualification(*request,true);
+        return nativePermit_?command_native_active_review(*request,true,&shown):
+            command_active_qualification(*request,true,&shown);
     }
     // Separate active command admission, only for a newly installed
     // isolated laboratory pair. No token, GUI port or consent is exported.
-    [[nodiscard]] core::Status command_active_qualification(Command command,bool explicitChoice){
+    [[nodiscard]] core::Status command_active_qualification(Command command,bool explicitChoice,
+        const RpPrivateReviewPresentation* shown=nullptr){
         using Action=platform::windows::InterventionTransportAction;
         if(!owner()||checking_||!active()||revoked_||!qualificationPermit_||!explicitChoice||
            command.action==Action::RETIRE||command.action==Action::SET_LOOP)
@@ -234,7 +236,10 @@ public:
                 if(!revalidate(nullptr))return reject("AH_WINDOWS_ACTIVE_COMMAND_STALE");
                 return fail("AH_WINDOWS_ACTIVE_COMMAND_POLICY_REFUSED");
             }
-            if(!revalidate(nullptr))return reject("AH_WINDOWS_ACTIVE_COMMAND_STALE");
+            const auto final=revalidate(nullptr);
+            if(!final)return reject("AH_WINDOWS_ACTIVE_COMMAND_STALE");
+            if(shown&&!presentation_matches(*shown,*final))
+                return fail("AH_WINDOWS_PRESENTATION_COMMAND_CHANGED");
             // No callbacks after the final exact readback.
             const auto result=route_->service->control_active_qualification(qualificationPermit_,token_,command);
             if(!revalidate(nullptr))return reject("AH_WINDOWS_ACTIVE_COMMAND_READBACK_REFUSED");
@@ -245,7 +250,8 @@ public:
     // laboratory qualification. STOP is always permitted for the exact
     // owner after explicit choice; any stale gate triggers revocation
     // and retirement rather than leaving a potentially audible sink.
-    [[nodiscard]] core::Status command_native_active_review(Command command,bool explicitChoice){
+    [[nodiscard]] core::Status command_native_active_review(Command command,bool explicitChoice,
+        const RpPrivateReviewPresentation* shown=nullptr){
         using Action=platform::windows::InterventionTransportAction;
         if(!owner()||checking_||!active()||!nativePermit_||!explicitChoice||
            command.action==Action::RETIRE||command.action==Action::SET_LOOP)
@@ -270,7 +276,10 @@ public:
                 if(!revalidate(nullptr))return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_STALE");
                 return fail("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_POLICY_REFUSED");
             }
-            if(!revalidate(nullptr))return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_STALE");
+            const auto final=revalidate(nullptr);
+            if(!final)return reject("AH_WINDOWS_NATIVE_ACTIVE_COMMAND_STALE");
+            if(shown&&!presentation_matches(*shown,*final))
+                return fail("AH_WINDOWS_PRESENTATION_COMMAND_CHANGED");
             // No callbacks after final owner, device and grant readback.
             const auto result=route_->service->control_native_active_review(nativePermit_,token_,command);
             if(!result)return reject("AH_WINDOWS_NATIVE_ACTIVE_WORKER_COMMAND_REFUSED");
@@ -388,6 +397,13 @@ private:
         const auto& d=loop?result.value()->protected_loop_device:result.value()->finite_device;
         if(!d||!endpoint_||!endpoint_->matches(*d)||(device_&&d!=device_))return {};
         return *result.value();
+    }
+    [[nodiscard]] bool presentation_matches(const RpPrivateReviewPresentation& shown,
+        const Snapshot& snap)const noexcept{
+        if(!input_||!presentationEpoch_)return false;
+        const auto now=rp_private_review_presentation(input_->binding(),token_,snap,
+            mode_==Mode::protected_loop,bool(qualificationPermit_),presentationEpoch_);
+        return now&&rp_private_review_presentation_current(shown,*now);
     }
     [[nodiscard]] bool native_policy_current()const{
         if(!nativePermit_||!nativeObservation_||!nativeAdmission_||
