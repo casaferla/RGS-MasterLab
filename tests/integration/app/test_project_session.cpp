@@ -583,6 +583,22 @@ void ProjectSessionTest::amQaAnalysisRepresentation()
     QVERIFY(m21::usable(reference->short_term_p50_lufs));
     QVERIFY(std::abs(*reference->short_term_p50_lufs.unrounded-
                      *prepared->short_term_p50_lufs.unrounded-2.0)<1e-6);
+    const auto streamed=analysis::measure_streamed_reference_scope(*format.value(),*frames.value(),
+        [](core::FrameIndex start,audio::MutableAudioBufferView view)->core::Result<core::FrameCount>{
+            using R=core::Result<core::FrameCount>;
+            for(std::size_t channel=0;channel<2U;++channel){
+                const auto samples=view.channel(channel);
+                if(!samples)return R::failure(*samples.error());
+                for(std::size_t i=0;i<samples.value()->size();++i)
+                    (*samples.value())[i]=0.1*std::sin(
+                        (static_cast<double>(start.value())+static_cast<double>(i))*0.1308996938995747);
+            }
+            return R::success(view.frame_count());
+        });
+    QVERIFY(streamed);
+    QVERIFY(streamed.value()->level.short_term_3s_p50_lufs.db);
+    QVERIFY(std::abs(*streamed.value()->level.short_term_3s_p50_lufs.db-
+                     *prepared->short_term_p50_lufs.unrounded)<1e-8);
     const auto plr=m21::development_plr(*prepared);
     QVERIFY(m21::usable(plr));
     QVERIFY(std::abs(*plr.unrounded-(*prepared->metrics[3].unrounded-
