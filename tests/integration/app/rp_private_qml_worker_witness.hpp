@@ -1,5 +1,6 @@
 #pragma once
 #include "internal/rp_private_review_gui_binding.hpp"
+#include "internal/rp_private_review_main_host.hpp"
 #include <QCoreApplication>
 #include <QDebug>
 #include <QElapsedTimer>
@@ -49,7 +50,10 @@ import Rgsml.Ui 1.0
 Window {
     id: win
     width: 413; height: 340; visible: false
-    property var nativeOwner: null
+    AutoHealPrivateReviewHost { id: reviewHost }
+    readonly property var privateAutoHealReviewModel: reviewHost.model
+    readonly property bool privateAutoHealReviewAttached: reviewHost.attached
+    function setPrivateAutoHealReview(model) { return reviewHost.setReview(model) }
     property var panel: null
     property var saved: null
     property var savedClose: null
@@ -65,7 +69,7 @@ Window {
     }
     AutoHealEditor {
         anchors.fill: parent
-        privateReviewModel: win.nativeOwner
+        privateReviewModel: win.privateAutoHealReviewModel
     }
 }
 )qml",QUrl{QStringLiteral("qrc:/rgsml/tests/private-qml-worker.qml")});
@@ -125,7 +129,7 @@ Window {
         return std::abs(cursor->x()-expected)<0.001;
     }
     bool inject(app::internal::RpPrivateReviewGuiBinding& owner){
-        if(!root_||!root_->setProperty("nativeOwner",QVariant::fromValue(static_cast<QObject*>(&owner))))return false;
+        if(!root_||!app::internal::RpPrivateReviewMainHost::present(*root_,owner,true))return false;
         return panel_->isVisible()==owner.attached();
     }
 };
