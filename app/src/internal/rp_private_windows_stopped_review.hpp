@@ -38,7 +38,9 @@ public:
         [[nodiscard]] bool scoped_for(const Probe::NativeEndpointReceipt& exact)const{
             return physical_protection.purpose==NativeGrantPurpose::physical_protection&&
                 audition_permission.purpose==NativeGrantPurpose::audition_permission&&
+                (exact.parked.mode==Mode::finite||exact.parked.mode==Mode::protected_loop)&&
                 !exact.endpoint.qualification_only&&exact.endpoint.well_formed()&&
+                exact.endpoint.parked==exact.parked.worker&&
                 NativePermit::independent(physical_protection.lifetime,audition_permission.lifetime)&&
                 Probe::exact_native_observation(physical_protection.observation,exact)&&
                 Probe::exact_native_observation(audition_permission.observation,exact);

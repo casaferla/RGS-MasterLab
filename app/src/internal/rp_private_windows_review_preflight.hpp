@@ -50,11 +50,11 @@ public:
     // merely matching numerical endpoint descriptions or object addresses.
     [[nodiscard]] static bool exact_native_observation(const NativeEndpointReceipt& a,
         const NativeEndpointReceipt& b){
-        return !a.input_identity.expired()&&!b.input_identity.expired()&&
-            !a.owner_identity.expired()&&!b.owner_identity.expired()&&
+        const auto inputA=a.input_identity.lock(),inputB=b.input_identity.lock();
+        const auto ownerA=a.owner_identity.lock(),ownerB=b.owner_identity.lock();
+        return inputA&&inputB&&ownerA&&ownerB&&inputA==inputB&&inputA->structurally_live()&&
             !a.input_identity.owner_before(b.input_identity)&&!b.input_identity.owner_before(a.input_identity)&&
             !a.owner_identity.owner_before(b.owner_identity)&&!b.owner_identity.owner_before(a.owner_identity)&&
-            a.input_identity.lock()==b.input_identity.lock()&&
             exact_receipt(a.parked,b.parked)&&a.endpoint==b.endpoint;
     }
     [[nodiscard]] static core::Result<Receipt> inspect(Chain& chain,

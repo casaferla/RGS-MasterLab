@@ -14834,8 +14834,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 std::swap(swappedPurpose.physical_protection.purpose,swappedPurpose.audition_permission.purpose);
                 auto duplicatePurpose=scopeOnly;
                 duplicatePurpose.audition_permission.purpose=GrantPurpose::physical_protection;
-                if(swappedPurpose.scoped_for(observed)||duplicatePurpose.scoped_for(observed))
-                    return fail("Windows native grant purpose confusion");
+                auto invalidExact=observed;
+                invalidExact.parked.mode=static_cast<WindowsProbe::Mode>(99);
+                auto invalidExactGrants=scopeOnly;
+                invalidExactGrants.physical_protection.observation=invalidExact;
+                invalidExactGrants.audition_permission.observation=invalidExact;
+                if(swappedPurpose.scoped_for(observed)||duplicatePurpose.scoped_for(observed)||
+                   invalidExactGrants.scoped_for(invalidExact))
+                    return fail("Windows native grant purpose confusion or invalid exact mode");
                 qInfo("AH_WINDOWS_NATIVE_GRANT_PURPOSE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
