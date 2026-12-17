@@ -64,8 +64,15 @@ inline bool complete(ProjectSessionViewModel& project,Fixture& f,Chain& c,const 
         const std::atomic<bool>* cancel=nullptr){
         return P::inspect(project,*f.roster,c,pin,stamp,s,explicitChoice,cancel);
     };
-    if(!expectMatch)return run(f.manifestSlots,*t)==O::slot_count_mismatch;
+    if(!expectMatch){
+        const auto report=f.pilot->finalize(project,*t,true);
+        return run(f.manifestSlots,*t)==O::slot_count_mismatch&&
+            report.outcome==O::review_not_matched&&!report.digest&&!report.stages;
+    }
     if(run(f.manifestSlots,*t)!=O::matched_plan)return fail("complete-match");
+    const auto report=f.pilot->finalize(project,*t,true);
+    if(report.outcome!=O::matched_plan||report.stages!=pin.count()||report.digest!=pin.digest())
+        return fail("pilot-derived-match");
     std::atomic<bool> cancel{true};
     if(run(f.manifestSlots,*t,false)!=O::explicit_choice_missing||
        run(f.manifestSlots,*t,true,&cancel)!=O::cancelled)return fail("explicit-cancel");
