@@ -54,6 +54,29 @@ public:
             s->phase=Phase::both_approved;return true;
         }catch(...){terminate(*s);return false;}
     }
+    struct Sources final {Review::NativeIssuer protection,audition;};
+    // One-shot transfer of queries only. The caller must retain this owner
+    // and still pass the Product's independent native admission gates.
+    [[nodiscard]] std::optional<Sources> take_sources(Observation exact,bool explicitChoice){
+        const auto s=state_;
+        if(!owner(*s))return {};
+        if(s->busy){terminate(*s);return {};}
+        if(!explicitChoice||s->phase!=Phase::both_approved)return {};
+        Guard guard{s->busy};
+        try{
+            auto p=s->protection.source(),a=s->audition.source();
+            if(!current(*s,exact)||!p.query(exact)||s->phase!=Phase::both_approved||
+                !a.query(exact)||s->phase!=Phase::both_approved||!current(*s,exact)){
+                terminate(*s);return {};
+            }
+            s->phase=Phase::handed_off;
+            return Sources{std::move(p),std::move(a)};
+        }catch(...){terminate(*s);return {};}
+    }
+    [[nodiscard]] bool revoke()noexcept{
+        if(!owner(*state_))return false;
+        terminate(*state_);return true;
+    }
 private:
     struct State final {
         State(Observation e,Weak p,Decision pd,Weak a,Decision ad)
