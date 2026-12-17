@@ -11,6 +11,7 @@
 #include "rp_private_native_prepared_product_witness.hpp"
 #include "rp_private_native_candidate_evidence_witness.hpp"
 #include "rp_private_offline_decision_witness.hpp"
+#include "rp_private_offline_roster_witness.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
 #include "rp_private_full_main_witness.hpp"
@@ -14612,6 +14613,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     };
     using StoppedFixture=rgsml::tests::RpPrivateStoppedReviewFixture;
     using StoppedTransport=RpPrivateStoppedReviewTransport<StoppedFixture>;
+    std::unique_ptr<RpPrivateOfflineRoster> offlineRoster;
     const auto qualifyStoppedTransport=[&](auto& serial,const auto& tap,const auto& evidence,
         const std::shared_ptr<const void>& renderGrant,const std::shared_ptr<const void>& reviewGrant){
         using Input=RpPrivateReviewTransportInput;
@@ -14622,6 +14624,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         if(!windowsOwner&&nativeRate==48000&&nativeChannels==2){
             const auto priorRoute=session.transport.playback_snapshot();
             const auto priorEpoch=fanout.current_owner_snapshot();
+            if(!offlineRoster)offlineRoster=RpPrivateOfflineRoster::capture(serial,32,8,true);
+            if(!offlineRoster||!offline_roster_witness::observe(*offlineRoster,serial,tap,evidence))
+                return fail("offline roster observation");
+            qInfo("AH_OFFLINE_ROSTER_OBSERVED_PASS family=%d",static_cast<int>(evidence->pin().family()));
             if(!priorRoute||!priorEpoch||
                !offline_decision_witness::sequence(serial,tap,evidence)||
                !offline_decision_witness::lifecycle(serial,tap,evidence))
@@ -16965,12 +16971,28 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(serial->review_pin_current(*tap,clipPin));
         const auto clipEvidence=buildPreflight(*serial,*tap,clipPin);
         QVERIFY(clipEvidence);
+        auto replacementRoster=RpPrivateOfflineRoster::capture(*serial,2,4,true);
+        QVERIFY(replacementRoster);
+        const auto oldKey=replacementRoster->observe(*serial,*tap,clipEvidence,1,true);
+        QVERIFY(oldKey&&replacementRoster->reject_row(*serial,*oldKey,2,true));
         auto offlineDraft=RpPrivateOfflineDecision::capture(*serial,*tap,clipEvidence,3,true);
         QVERIFY(offlineDraft&&offlineDraft->choose(*serial,*tap,1,RpPrivateOfflineDecision::Choice::accept,true));
         const auto clipReplacement=buildPreflight(*serial,*tap,clipPin);
         QVERIFY(!offlineDraft->snapshot(*serial,*tap)&&
             !offlineDraft->undo(*serial,*tap,2,true)&&
             !offlineDraft->choose(*serial,*tap,2,RpPrivateOfflineDecision::Choice::reject,true));
+        QVERIFY(!replacementRoster->current_choice(*serial,*tap,clipReplacement,*oldKey));
+        const auto newKey=replacementRoster->observe(*serial,*tap,clipReplacement,3,true);
+        QVERIFY(newKey&&*newKey!=*oldKey&&!replacementRoster->current_choice(*serial,*tap,clipReplacement,*newKey));
+        const auto rosterProjection=replacementRoster->snapshot(*serial);
+        QVERIFY(rosterProjection&&rosterProjection->rows.size()==2&&
+            !rosterProjection->rows[0].generation_retained&&rosterProjection->rows[0].choice==RpPrivateOfflineRoster::Choice::reject&&
+            rosterProjection->rows[1].generation_retained&&!rosterProjection->rows[1].choice);
+        QVERIFY(replacementRoster->undo(*serial,4,true));
+        const auto rosterUndone=replacementRoster->snapshot(*serial);
+        QVERIFY(rosterUndone&&!rosterUndone->rows[0].choice&&!rosterUndone->rows[1].choice);
+        if(!windowsOwner&&nativeRate==48000&&nativeChannels==2)
+            qInfo("AH_OFFLINE_ROSTER_SUPERSEDED_PASS mode=%d",clipMode);
         const auto freshDraft=RpPrivateOfflineDecision::capture(*serial,*tap,clipReplacement,3,true);
         QVERIFY(freshDraft&&freshDraft->snapshot(*serial,*tap)&&
             !freshDraft->snapshot(*serial,*tap)->choice);
@@ -17901,6 +17923,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QCOMPARE(resources.collect(),std::size_t{4});
     QCOMPARE(resources.outstanding(),liveCharges);
     qInfo("AH_DEHUM_IMPULSE_SERIAL_PROJECT_PASS rate=%d channels=%d",nativeRate,nativeChannels);
+    if(!windowsOwner&&nativeRate==48000&&nativeChannels==2){
+        QVERIFY(offlineRoster&&offline_roster_witness::group(*offlineRoster,*chain));
+        QVERIFY(selector.prepared_realization_snapshot()==prepared&&selector.raw_source_snapshot()->pcm==raw->pcm);
+        QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+        QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+        QCOMPARE(resources.outstanding(),liveCharges);
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
+        qInfo("AH_OFFLINE_ROSTER_GROUP_PASS count=15");
+    }
     // The full Project preflight may not dispatch from a worker thread.
     auto foreignThread=std::async(std::launch::async,[&]{
         return static_cast<bool>(Commit::preflight_serial_project(session.project,*chain,*closed));
