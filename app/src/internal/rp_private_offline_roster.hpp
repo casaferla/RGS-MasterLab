@@ -69,11 +69,13 @@ public:
         try{
             if(!scope(chain,cancel)||!chain.review_preflight_current(tap,e,cancel)||!scope(chain,cancel))return {};
             for(const auto& row:rows_)if(exact(row,chain,e))return {};
+            const auto provenance=chain.historical_review(e);
+            if(!provenance)return {};
             const auto& pin=e->pin();
             const auto key=static_cast<Key>(rows_.size()+1);
             auto nextRows=rows_;auto nextHistory=history_;
             nextRows.push_back(Entry{Row{key,pin.family(),pin.ordinal(),pin.predecessor_digest(),
-                pin.candidate_digest(),e->receipt(),{},false},chain.review_transport_owner_lifetime(),e});
+                pin.candidate_digest(),e->receipt(),{},false},chain.review_transport_owner_lifetime(),e,*provenance});
             // Existing Undo/Redo actions never change a subsequently
             // observed candidate; every old history frame gets pending.
             for(auto& frame:nextHistory)frame.push_back(std::nullopt);
@@ -170,6 +172,7 @@ private:
         Row row;
         Weak owner;
         std::weak_ptr<const Evidence> evidence;
+        Chain::HistoricalReview provenance;
     };
     const QThread* thread_=QThread::currentThread();
     const QPointer<Chain::Root::Tap::Selector> selector_;
