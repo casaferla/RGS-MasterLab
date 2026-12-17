@@ -34,6 +34,17 @@ public:
                 new RpPrivateOfflineDecision(owner,evidence,historyCapacity));
         }catch(...){return {};}
     }
+    [[nodiscard]] std::optional<Snapshot> snapshot(Chain& chain,const Tap& tap,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!on_owner()||busy_||invalid_)return {};
+        Guard guard{busy_};
+        const auto e=current(chain,tap,cancel);
+        if(!e)return {};
+        const auto& pin=e->pin();
+        return Snapshot{pin.family(),pin.ordinal(),pin.predecessor_digest(),pin.candidate_digest(),
+            e->receipt(),revision_,history_[cursor_],cursor_>0,cursor_+1<history_.size()};
+    }
+    void invalidate()noexcept{if(on_owner())invalid_=true;}
 private:
     using Weak=std::weak_ptr<const void>;
     const QThread* thread_=QThread::currentThread();
