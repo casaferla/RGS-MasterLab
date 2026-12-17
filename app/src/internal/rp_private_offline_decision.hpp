@@ -60,6 +60,20 @@ public:
             history_.swap(next);++cursor_;++revision_;return true;
         }catch(...){return false;}
     }
+    [[nodiscard]] bool undo(Chain& chain,const Tap& tap,std::uint64_t expected,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!editable(expected,explicitChoice)||cursor_==0)return false;
+        Guard guard{busy_};
+        if(!current(chain,tap,cancel))return false;
+        --cursor_;++revision_;return true;
+    }
+    [[nodiscard]] bool redo(Chain& chain,const Tap& tap,std::uint64_t expected,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!editable(expected,explicitChoice)||cursor_+1>=history_.size())return false;
+        Guard guard{busy_};
+        if(!current(chain,tap,cancel))return false;
+        ++cursor_;++revision_;return true;
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     const QThread* thread_=QThread::currentThread();
