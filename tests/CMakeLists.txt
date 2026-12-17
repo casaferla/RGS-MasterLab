@@ -128,6 +128,8 @@ qt_add_executable(rgsml_project_session_tests
     ${CMAKE_SOURCE_DIR}/app/src/internal/rp_private_review_product_port.hpp
     ${CMAKE_SOURCE_DIR}/app/src/internal/rp_private_review_gui_binding.hpp
     ${CMAKE_SOURCE_DIR}/app/src/internal/rp_private_review_gui_binding.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/internal/rp_private_offline_gui_binding.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/internal/rp_private_offline_gui_binding.cpp
     ${CMAKE_SOURCE_DIR}/app/src/automatch_view_model.cpp
     ${CMAKE_SOURCE_DIR}/app/src/automatch_view_model.hpp
     ${CMAKE_SOURCE_DIR}/app/src/project_session_view_model.cpp

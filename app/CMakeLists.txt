@@ -14,6 +14,8 @@ qt_add_executable(rgsml_app
     src/internal/rp_private_review_product_port.hpp
     src/internal/rp_private_review_gui_binding.hpp
     src/internal/rp_private_review_gui_binding.cpp
+    src/internal/rp_private_offline_gui_binding.hpp
+    src/internal/rp_private_offline_gui_binding.cpp
     src/compressor_view_model.cpp
     src/compressor_view_model.hpp
     src/dsp_module_adapter.cpp
