@@ -16777,6 +16777,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!mixed->prefix_current(*mixedPrior));
         ledger->manifestSlots.push_back({1,PlanCheck::Disposition::explicit_noop,unchanged,0,{},residual});
         QVERIFY(offline_plan_witness::inspect(session.project,*ledger,*mixed,*mixedFinal)==PlanCheck::Outcome::matched_plan);
+        const auto mixedStamp=ledger->pilot->token();
+        QVERIFY(mixedStamp);
+        const auto mixedReport=ledger->pilot->finalize(session.project,*mixedStamp,true);
+        QVERIFY(mixedReport.outcome==PlanCheck::Outcome::matched_plan&&mixedReport.stages==2U&&
+            mixedReport.digest==mixedFinal->digest());
         ledger->manifestSlots.back().residual=intent;
         QVERIFY(offline_plan_witness::inspect(session.project,*ledger,*mixed,*mixedFinal)==PlanCheck::Outcome::slot_identity_mismatch);
         ledger->manifestSlots.back().residual=residual;
