@@ -45,6 +45,14 @@ public:
     [[nodiscard]] const RpOfflineObservationReview* current_review()const {
         return current_shape()&&may_run()&&review_?&*review_:nullptr;
     }
+    template<class Action> [[nodiscard]] bool edit_review(std::uint64_t revision,Action action){
+        if(!current_review()||revision!=reviewRevision_||
+           reviewRevision_==(std::numeric_limits<std::uint64_t>::max)())return false;
+        try{
+            if(!action(*review_))return false;
+            ++reviewRevision_;return true;
+        }catch(...){return false;}
+    }
     [[nodiscard]] bool can_start()const {
         return owner()&&reviewRevision_<(std::numeric_limits<std::uint64_t>::max)()-1U&&!owns_&&!dc_.busy()&&!hum_.busy()&&dc_.available()&&
             selector_.prepared_realization_snapshot()&&may_run();
