@@ -94,6 +94,12 @@ bool RpPrivateOfflineGuiBinding::submitKey(const QString& intent,const QString& 
                     Presentation::RowGesture::swipe_completed,true);
             break;
         }
+    }else if(intent==QStringLiteral("accept")||intent==QStringLiteral("defer")){
+        for(const auto& row:state_->view->rows)if(row.visible()&&row.generation_retained&&decimal(row.key)==target){
+            ok=Presentation::choose_row(state_->roster,state_->chain,token,row.key,
+                intent==QStringLiteral("accept")?Presentation::Choice::accept:Presentation::Choice::defer,true);
+            break;
+        }
     }else if(intent==QStringLiteral("family")){
         for(const auto& f:state_->view->families)if(f.can_reject()&&family_text(f.family)==target){
             ok=Presentation::reject_family(state_->roster,state_->chain,token,f.family,true);break;
