@@ -202,6 +202,11 @@ Window {
     if(!capture(QStringLiteral("trash"),first)||!root->setProperty("recovery",QStringLiteral("blocked"))||
        panel->isVisible()||replay()||count()!=15||
        !root->setProperty("recovery",QStringLiteral("")))return fail("recovery-block");
+    if(!panel->isVisible()||replay()||count()!=15)return fail("recovery-replay-after-return");
+    if(!capture(QStringLiteral("trash"),first)||
+       !root->setProperty("injected",QVariant::fromValue(static_cast<QObject*>(nullptr)))||
+       !root->setProperty("injected",QVariant::fromValue(static_cast<QObject*>(&binding)))||
+       !panel->isVisible()||replay()||count()!=15)return fail("reattach-replay");
     if(!panel->isVisible()||!send(QStringLiteral("trash"),first)||count()!=14||
        !send(QStringLiteral("undo"))||count()!=15)return fail("trash-and-undo");
     if(!capture(QStringLiteral("trash"),first)||
