@@ -1204,6 +1204,9 @@ jobs:
           foreach ($kind in @('attach','dock','exclusion','retained','release','native-denied','port-dormant')) {
             if ($geometry -notcontains "autoheal-private-main-$kind=PASS") { throw "RP_AUTOHEAL_PRIVATE_MAIN_$kind" }
           }
+          foreach ($kind in @('attach','dock','retirement')) {
+            if ($geometry -notcontains "autoheal-offline-main-$kind=PASS") { throw "RP_AUTOHEAL_OFFLINE_MAIN_$kind" }
+          }
           foreach ($file in @('minimum-autoheal-undocked.png','minimum-autoheal-redocked.png')) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $file))) { throw "RP_AUTOHEAL_DOCK_SCREENSHOT_MISSING=$file" }
           }
