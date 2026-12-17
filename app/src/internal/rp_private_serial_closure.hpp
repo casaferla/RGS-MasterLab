@@ -860,6 +860,25 @@ private:
         return (a.owner_before(empty)||empty.owner_before(a))&&
             !a.owner_before(b)&&!b.owner_before(a);
     }
+    // Metadata captured only by the owner from an exact current review.
+    // Weak control blocks survive expiry without retaining audio storage.
+    struct HistoricalReview final {
+        std::size_t ordinal;
+        std::weak_ptr<const void> intent,result,pairGeneration,preflightGeneration;
+        RpNativePcmDigest predecessor,candidate;
+    };
+    [[nodiscard]] std::optional<HistoricalReview> historical_review(
+        const std::shared_ptr<const RpPrivateReviewPreflightResult>& evidence)const{
+        if(!owner()||checking_||revoked_||!evidence||!evidence->structurally_live()||
+           !recorded_identity(evidence->generation_,reviewPreflightGeneration_))return {};
+        const auto& pin=evidence->pin();
+        if(pin.ordinal_!=entries_.size()||!next_intent(pin.intent_))return {};
+        return std::visit([&](const auto& pair)->std::optional<HistoricalReview>{
+            if(!pair||!pair->result_||pair->generation_.expired())return {};
+            return HistoricalReview{pin.ordinal_,pin.intent_,pair->result_,pair->generation_,
+                evidence->generation_,pin.predecessorDigest_,pin.candidateDigest_};
+        },pin.pair_);
+    }
     // Call only after owner/structural closure validation; no policy callback.
     [[nodiscard]] bool recorded_review_matches(const std::shared_ptr<const RpPrivateReviewPreflightResult>& evidence)const{
         if(!evidence)return false;
