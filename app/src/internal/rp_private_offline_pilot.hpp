@@ -52,6 +52,24 @@ public:
         if(!binding_.refresh()||stopped(cancel))return {};
         return key;
     }
+    [[nodiscard]] std::optional<Transaction::Witness> prepare_stage(
+        const Chain::DownstreamTap& tap,const std::shared_ptr<const Evidence>& evidence,
+        const Token& stamp,Key key,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!ready()||!explicitChoice||stopped(cancel))return {};
+        Guard guard{busy_};
+        return Transaction::capture(*roster_,chain_,tap,evidence,stamp,key,true,cancel);
+    }
+    // The independently authorized native stage must already have been
+    // appended by its original owner. This is diagnostic reconciliation.
+    [[nodiscard]] Transaction::Reconciliation reconcile_stage(const Chain::PrefixPin& prefix,
+        const std::shared_ptr<const Evidence>& evidence,const Transaction::Witness& witness,
+        bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return Transaction::Reconciliation::explicit_choice_missing;
+        if(stopped(cancel))return Transaction::Reconciliation::cancelled;
+        if(!ready())return Transaction::Reconciliation::roster_unavailable;
+        Guard guard{busy_};
+        return Transaction::reconcile(*roster_,chain_,prefix,evidence,witness,true,cancel);
+    }
 private:
     Chain& chain_;
     const std::weak_ptr<const void> chainLease_;
