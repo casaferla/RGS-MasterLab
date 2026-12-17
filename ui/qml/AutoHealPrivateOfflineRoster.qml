@@ -78,6 +78,11 @@ Item {
             text: (root.observationOnly ? "OBSERVATIONS ONLY · " : "DRAFT ONLY · ") + root.visibleCount
                 + (root.scopeSummary.length > 0 ? " · " + root.scopeSummary + root.dcDiagnosticDetail : " observations")
             Accessible.description: root.scopeSummary + root.dcDiagnosticDetail
+                + (root.observationOnly && typeof root.rosterModel.rawDigest === "string"
+                    ? " · RAW SHA256 " + root.rosterModel.rawDigest : "")
+            ToolTip.text: Accessible.description
+            ToolTip.visible: summaryDwell.ready
+            StudioTooltipDwell { id: summaryDwell; anchors.fill: parent }
         }
         Button {
             id: undoButton
@@ -195,7 +200,9 @@ Item {
                 verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                 color: root.foreground; font.pixelSize: 10
                 text: root.selectedRow ? root.selectedRow.family+" #"+root.selectedRow.key
-                    +" · "+root.selectedRow.draft : "No visible draft observations"
+                    +" · "+root.selectedRow.draft
+                    +(root.observationOnly && typeof root.selectedRow.detail === "string"
+                        ? " · "+root.selectedRow.detail : "") : "No visible draft observations"
             }
             MouseArea {
                 objectName: "offlineRosterSwipe"
@@ -214,6 +221,11 @@ Item {
                     root.completeSwipe(g,mouse.x-originX,mouse.y-originY)
                 }
                 Accessible.name: "Swipe horizontally to dismiss selected draft"
+                Accessible.description: root.observationOnly && root.selectedRow
+                    ? root.selectedRow.detail : ""
+                ToolTip.text: Accessible.description
+                ToolTip.visible: detailDwell.ready && ToolTip.text.length>0
+                StudioTooltipDwell { id: detailDwell; anchors.fill: parent }
             }
         }
     }
