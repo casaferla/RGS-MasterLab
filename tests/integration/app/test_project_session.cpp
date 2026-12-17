@@ -14552,10 +14552,6 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto boundary=Policy::make(48000,9600);
         const auto bounded=Policy::make(48000,static_cast<std::int64_t>(frames));
         QVERIFY(boundary&&boundary->support==9600U&&bounded&&bounded->support==65536U);
-        const auto scanEpoch=fanout.current_owner_snapshot();
-        const auto scanCharges=resources.outstanding();
-        const auto scanRoute=session.transport.playback_snapshot();
-        QVERIFY(scanEpoch&&scanRoute);
         RpDcAnalysisCoordinator scanDc{selector,source,fanout};
         RpDehumH1Coordinator scanHum{selector,source,fanout,resources};
         bool scanAdmitted=true;
@@ -14564,10 +14560,16 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             [&]{return scanAdmitted;},[&]()->std::optional<L::Sample>{return sample();},
             [&]{return now;},scanActivity};
         app::RpOfflineScanViewModel scanVm{diagnostic};
+        PrivateFullMainWitness scanMain;
+        QVERIFY(scanMain.initialize(session,false,&scanVm));
+        const auto scanEpoch=fanout.current_owner_snapshot();
+        const auto scanCharges=resources.outstanding();
+        const auto scanRoute=session.transport.playback_snapshot();
+        QVERIFY(scanEpoch&&scanRoute);
         QSignalSpy scanChanges{&scanVm,&app::RpOfflineScanViewModel::changed};
         QVERIFY(!diagnostic.start(false)&&!diagnostic.cancel(false));
         QVERIFY(scanVm.can_start()&&!scanVm.can_cancel());
-        scanVm.start();
+        QVERIFY(scanMain.dispatchOfflineScan(QStringLiteral("Scan AH")));
         QVERIFY(diagnostic.holds_diagnostics()&&!diagnostic.start(true));
         QTRY_VERIFY_WITH_TIMEOUT((scanVm.refresh(),diagnostic.state()==Scan::State::observed),60000);
         QVERIFY(!scanActivity->load(std::memory_order_acquire)&&!scanVm.busy()&&
@@ -14576,7 +14578,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(scanHum.current()->stamp().analysis_range.begin().value(),std::int64_t{0});
         QCOMPARE(scanHum.current()->stamp().analysis_range.end().value(),std::int64_t{65536});
         QVERIFY(!diagnostic.cancel(false)&&diagnostic.holds_diagnostics());
-        scanVm.cancel();
+        QVERIFY(scanMain.dispatchOfflineScan(QStringLiteral("Clear scan")));
         QVERIFY(diagnostic.state()==Scan::State::cancelled&&!diagnostic.holds_diagnostics()&&
             !scanDc.current_measurement()&&!scanHum.current());
         QCOMPARE(resources.outstanding(),scanCharges);
@@ -14595,7 +14597,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto scanAfterRoute=session.transport.playback_snapshot();
         QVERIFY(scanAfterEpoch&&scanAfterEpoch->epoch==scanEpoch->epoch&&scanAfterEpoch->identity==scanEpoch->identity&&
             scanAfterRoute&&*scanAfterRoute.value()==*scanRoute.value());
-        qInfo("AH_OFFLINE_SCAN_OWNER_PASS dc_full=1 h1_frames=65536 cancel=1 stale=1");
+        qInfo("AH_OFFLINE_SCAN_OWNER_PASS dc_full=1 h1_frames=65536 cancel=1 stale=1 native_main=1");
     }
     // Actual partial T1 geometry, not an independently chosen playback crop.
     const std::int64_t begin=longTrack?64:n/4,end=longTrack?192:n-n/4;

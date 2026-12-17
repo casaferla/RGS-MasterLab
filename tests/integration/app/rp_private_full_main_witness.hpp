@@ -54,6 +54,19 @@ public:
                 !root_->property("privateAutoHealReviewBlocked").toBool();
         });
     }
+    bool dispatchOfflineScan(const QString& expectedText){
+        if(!root_||!window_)return false;
+        auto* button=root_->findChild<QQuickItem*>(QStringLiteral("rpOfflineScanButton"));
+        auto* surface=root_->findChild<QQuickItem*>(QStringLiteral("rpChainSurface"));
+        if(!button||!surface||!await([&]{
+            return button->isVisible()&&button->isEnabled()&&
+                button->property("text").toString()==expectedText;
+        }))return false;
+        const auto p=button->mapToItem(surface,QPointF{0,0});
+        if(p.x()<0||p.y()<0||p.x()+button->width()>surface->width()+.5||
+           p.y()+button->height()>surface->height()+.5)return false;
+        return QMetaObject::invokeMethod(button,"clicked",Qt::DirectConnection);
+    }
     bool acceptOffline(OfflinePilot& pilot,OfflinePilot::Key key){
         if(!editor_||!root_||editor_->property("privateOfflineRosterModel").value<QObject*>()!=&pilot.binding())return false;
         auto* panel=editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateOfflineRoster"));
@@ -182,10 +195,14 @@ public:
     // Use real Main as the recovery view but a deliberately refusing
     // presentation boundary for the port. The native worker/binding are
     // real; no forged authority or available presentation is injected.
-    template<class Session> bool initialize(Session& session,bool refusePresentation=false){
+    template<class Session> bool initialize(Session& session,bool refusePresentation=false,QObject* scanModel=nullptr){
         engine_.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
         auto* ctx=engine_.rootContext();
         ctx->setContextProperty(QStringLiteral("privateReviewProductPort"),&port_);
+        if(scanModel){
+            QQmlEngine::setObjectOwnership(scanModel,QQmlEngine::CppOwnership);
+            ctx->setContextProperty(QStringLiteral("rpOfflineScanViewModel"),scanModel);
+        }
         ctx->setContextProperty(QStringLiteral("sourceSelection"),&session.source);
         ctx->setContextProperty(QStringLiteral("playbackTransport"),&session.transport);
         ctx->setContextProperty(QStringLiteral("auditionSelector"),&session.selector);
