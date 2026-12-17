@@ -3940,9 +3940,10 @@ ApplicationWindow {
                                     Layout.minimumWidth: 0
                                     Layout.preferredWidth: 0
                                     elide: Text.ElideRight
-                                    ToolTip.text: root.appRpOfflineScan && typeof root.appRpOfflineScan.shapeText === "string"
-                                        && root.appRpOfflineScan.shapeText.length > 0
-                                        ? text + "\n" + root.appRpOfflineScan.shapeText : text
+                                    readonly property string shapeSummary: root.appRpOfflineScan
+                                        && typeof root.appRpOfflineScan.shapeText === "string"
+                                        ? root.appRpOfflineScan.shapeText : ""
+                                    ToolTip.text: shapeSummary.length > 0 ? text + "\n" + shapeSummary : text
                                     Accessible.description: ToolTip.text
                                     ToolTip.visible: rpOfflineScanStatusDwell.ready
                                     ToolTip.delay: 0

@@ -54,6 +54,14 @@ public:
                 !root_->property("privateAutoHealReviewBlocked").toBool();
         });
     }
+    bool matchesOfflineShape(const QString& expected){
+        if(!root_)return false;
+        const auto* label=root_->findChild<QQuickItem*>(QStringLiteral("rpOfflineScanStatus"));
+        return label&&await([&]{
+            const auto v=label->property("shapeSummary");
+            return label->isVisible()&&v.isValid()&&v.toString()==expected;
+        });
+    }
     bool dispatchOfflineScan(const QString& expectedText){
         if(!root_||!window_){qWarning("AH_SCAN_MAIN_ROOT_MISSING");return false;}
         auto* button=root_->findChild<QQuickItem*>(QStringLiteral("rpOfflineScanButton"));
