@@ -77,12 +77,15 @@ Item {
     function formatEndpointDisplay(available, measured) {
         return available && Number.isFinite(measured) ? String(Math.round(measured)) + "%" : "—"
     }
-    readonly property string endpointDisplayText: formatEndpointDisplay(endpointAvailable, endpointValue)
+    readonly property string endpointDisplayText: (endpointHistorical && endpointMeasured ? "H " : "")
+        + formatEndpointDisplay(endpointAvailable, endpointValue)
     property bool selectionOn: false
     property bool selectionMixed: false
     property bool endpointAvailable: false
     property real endpointValue: 0
     property string endpointStage: ""
+    // Historical percentages are readable but never draw a current-result arc.
+    property bool endpointHistorical: false
     readonly property bool endpointMeasured: endpointAvailable && Number.isFinite(endpointValue)
     signal selectionToggled()
     signal directActivated()
@@ -113,7 +116,7 @@ Item {
     implicitWidth: prominent ? 38 : 30
     implicitHeight: implicitWidth
     activeFocusOnTab: inputAdmitted
-    readonly property real fraction: Math.max(0, Math.min(1, (pushControl ? (endpointMeasured ? endpointValue : 0) : value) / 100.0))
+    readonly property real fraction: Math.max(0, Math.min(1, (pushControl ? (endpointMeasured && !endpointHistorical ? endpointValue : 0) : value) / 100.0))
 
     function submit(raw) {
         if (!inputAdmitted || directEndpoint || selectionMode || !Number.isFinite(raw)) return
@@ -458,7 +461,8 @@ Item {
         fontSizeMode: Text.Fit
         minimumPixelSize: 6
         // A measured endpoint retains its domain identity in every interaction state.
-        color: root.directEndpoint && root.endpointMeasured ? root.accentColor
+        color: root.directEndpoint && root.endpointHistorical ? "#A1B5C9"
+            : root.directEndpoint && root.endpointMeasured ? root.accentColor
             : root.directEndpoint && root.directVisualState === "pressed" ? "#B8C7D9"
             : root.directEndpoint && root.directVisualState === "disabled" ? "#8295A1" : "#E6EEF0"
         text: root.directEndpoint ? root.endpointDisplayText : root.selectionMode
