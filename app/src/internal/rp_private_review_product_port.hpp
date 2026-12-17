@@ -1,6 +1,7 @@
 #pragma once
 #include "rp_private_review_main_host.hpp"
 #include "rp_private_windows_stopped_review.hpp"
+#include "rp_private_native_authority_handoff.hpp"
 #include <QPointer>
 #include <limits>
 
@@ -16,6 +17,29 @@ public:
     using Review=RpPrivateWindowsStoppedReview;
     using Binding=RpPrivateReviewGuiBinding;
     using Host=RpPrivateReviewMainHost;
+    using Handoff=RpPrivateNativeAuthorityHandoff;
+    // Private opaque transaction. Cannot be constructed from an arbitrary
+    // diagnostic observation or transferred to another Product owner.
+    class PreparedNative final {
+    public:
+        PreparedNative(const PreparedNative&)=delete;
+        PreparedNative& operator=(const PreparedNative&)=delete;
+        [[nodiscard]] Handoff::Phase phase()const noexcept{return handoff_.phase();}
+    private:
+        friend class RpPrivateReviewProductPort;
+        PreparedNative(RpPrivateReviewProductPort& port,QObject& root,qulonglong sequence,
+            Handoff::Observation exact,Handoff::Weak protection,Handoff::Decision protectionDecision,
+            Handoff::Weak audition,Handoff::Decision auditionDecision)
+            :port_(&port),root_(&root),sequence_(sequence),exact_(std::move(exact)),
+             handoff_(exact_,std::move(protection),std::move(protectionDecision),
+                std::move(audition),std::move(auditionDecision)){}
+        const QPointer<RpPrivateReviewProductPort> port_;
+        const QPointer<QObject> root_;
+        const qulonglong sequence_;
+        const Handoff::Observation exact_;
+        Handoff handoff_;
+    };
+    using Prepared=std::shared_ptr<PreparedNative>;
     explicit RpPrivateReviewProductPort(QObject* parent=nullptr):QObject(parent){}
     [[nodiscard]] bool retained()const noexcept{return owner()&&(busy_||bool(review_));}
     // An unpresentable retained owner has no ordinary review Close button.
