@@ -27,4 +27,28 @@ inline bool numeric(const Evidence::Observation& exact,const std::shared_ptr<con
     };
     return check(views->without_intervention,candidate->a)&&check(views->with_intervention,candidate->b);
 }
+
+inline bool refusal(const Evidence::Observation& exact,const std::shared_ptr<const Input>& input){
+    auto bad=exact;bad.endpoint.qualification_only=true;
+    if(Evidence::capture(bad,input))return false;
+    bad=exact;bad.endpoint.common_gain=0.;
+    if(Evidence::capture(bad,input))return false;
+    bad=exact;bad.endpoint.native_rate_hz=1;
+    if(Evidence::capture(bad,input))return false;
+    bad=exact;bad.parked.binding.receipt.a_native[0]^=1U;
+    if(Evidence::capture(bad,input))return false;
+    bad=exact;bad.parked.binding.receipt.b_projected[0]^=1U;
+    if(Evidence::capture(bad,input))return false;
+    bad=exact;bad.input_identity.reset();
+    if(Evidence::capture(bad,input))return false;
+    std::atomic<bool> cancel{true};
+    const auto views=input->views();
+    if(!views||Evidence::capture(exact,input,&cancel))return false;
+    const auto& receipt=exact.parked.binding.receipt;
+    auto wrongNative=receipt.a_native;wrongNative[0]^=1U;
+    auto wrongProjected=receipt.a_projected;wrongProjected[0]^=1U;
+    return !Evidence::measure(views->without_intervention,views->common_gain,wrongNative,receipt.a_projected)&&
+        !Evidence::measure(views->without_intervention,views->common_gain,receipt.a_native,wrongProjected)&&
+        !Evidence::measure(views->without_intervention,views->common_gain,receipt.a_native,receipt.a_projected,&cancel);
+}
 }
