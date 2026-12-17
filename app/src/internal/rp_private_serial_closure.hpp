@@ -785,7 +785,7 @@ public:
             // No subsequent real correction can skip the exact prefix.
             if(!live()||!validate(cancel)||revoked_)return false;
             entries_.push_back(Entry{intent,prior.carrier(),prior.carrier(),prior.digest(),prior.digest(),
-                false,std::make_shared<const int>(0),live,[]{return true;},{},StageDisposition::explicit_noop});
+                false,std::make_shared<const int>(0),live,[]{return true;},{},StageDisposition::explicit_noop,residualEvidence});
             return true;
         }catch(...){return false;}
     }
@@ -922,6 +922,7 @@ private:
         std::function<bool()> live,structural;
         ReviewTrace reviewTrace{};
         StageDisposition disposition=StageDisposition::typed_correction;
+        std::weak_ptr<const void> residualIdentity{};
     };
     RpPrivateSerialClosure(Root::Tap::Selector& selector,SourceSelectionViewModel& source,
         const Root::Tap::Fanout& fanout,Root root,std::shared_ptr<const Plan> plan,RootAuthority authority)
