@@ -7,6 +7,7 @@
 #include "internal/rp_private_windows_stopped_review.hpp"
 #include "internal/rp_private_native_issuer_session.hpp"
 #include "rp_private_issuer_hardening_witness.hpp"
+#include "rp_private_native_handoff_witness.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
 #include "rp_private_full_main_witness.hpp"
@@ -15240,6 +15241,26 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_STRICT_RAW_ENTRY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::handoff_witness::explicit_sequence(observed,protectionIssuer,auditionIssuer))
+                    return fail("Windows native authority handoff SEQUENCE");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_HANDOFF_SEQUENCE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::handoff_witness::refusal(observed,wrongEndpoint,protectionIssuer,auditionIssuer))
+                    return fail("Windows native authority handoff REFUSAL");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_HANDOFF_REFUSAL_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::handoff_witness::reentry(observed,protectionIssuer,auditionIssuer))
+                    return fail("Windows native authority handoff REENTRY");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_HANDOFF_REENTRY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::handoff_witness::owner_lifetime(observed,protectionIssuer,auditionIssuer))
+                    return fail("Windows native authority handoff OWNER");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_HANDOFF_OWNER_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
@@ -15250,6 +15271,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     host.setProperty("pairedAuditionActive",false);
                     RpPrivateReviewProductPort port;
                     if(!port.set_root(host)||!port.ready())return fail("Windows native Product port root");
+                    if(port.observe_native_candidate(serial,tap,input,nativeMode,false)||
+                       port.observe_native_candidate(serial,tap,input,nativeMode,true,&cancelledDry)||
+                       port.observe_native_candidate(serial,tap,{},nativeMode,true))
+                        return fail("Windows native Product candidate observation invalid entry");
+                    const auto candidateObservation=port.observe_native_candidate(serial,tap,input,nativeMode,true);
+                    if(bool(candidateObservation)!=bool(native)||
+                       (candidateObservation&&!WindowsProbe::exact_native_observation(*candidateObservation,observed))||
+                       port.retained()||!port.ready()||!port.recovery_key().isEmpty())
+                        return fail("Windows native Product candidate observation changed owner or scope");
+                    const auto afterObservation=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
+                    if(!afterObservation||afterObservation.value()->worker!=originalReceipt.worker||
+                       !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
+                        return fail("Windows native Product candidate observation changed parked worker");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_PREPARE_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                     unsigned parkCalls=0,endpointCalls=0,grantCalls=0,protectCalls=0,commandCalls=0;
                     const WindowsStopped::Admission parkPolicy=[&](const auto&){++parkCalls;return true;};
                     const WindowsStopped::EndpointAdmission endpointPolicy=[&](const auto&,const auto&){++endpointCalls;return true;};

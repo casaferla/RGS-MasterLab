@@ -869,7 +869,7 @@ jobs:
                   }
                 }
                 if ($rate -eq 48000 -and $channels -eq 2) {
-                  foreach ($kind in @('RECEIPT','ENTRY','POLICY','DENIED','SNAPSHOT','MALFORMED','MISSING','CANCEL','ROOT_LOSS','ENDPOINT','ISSUER','SESSION','STRICT_RAW')) {
+                  foreach ($kind in @('RECEIPT','ENTRY','POLICY','DENIED','SNAPSHOT','MALFORMED','MISSING','CANCEL','ROOT_LOSS','ENDPOINT','ISSUER','SESSION','STRICT_RAW','PREPARE')) {
                     $portNativeRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PORT_${kind}_PASS family=\d+ loop=$loop kind=(OBSERVED|UNAVAILABLE)\s*$")
                     $portLabRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_PORT_${kind}_PASS family=\d+ loop=$loop kind=LAB_REFUSED\s*$")
                     if ($portNativeRows.Count -ne 15 -or $portLabRows.Count -ne 15) { throw "AH_WINDOWS_NATIVE_PORT_${kind}_COUNT=$loop/$($portNativeRows.Count)/$($portLabRows.Count)" }
@@ -915,7 +915,7 @@ jobs:
                 }
                 $nativeScopeMatrix=@($nativeRows | ForEach-Object { if ($_.Line -match 'family=(\d+) loop=\d+ kind=(OBSERVED|UNAVAILABLE)\s*$') { "$($Matches[1]):$($Matches[2])" } } | Sort-Object)
                 $nativeLabScopeMatrix=@($nativeLabRows | ForEach-Object { if ($_.Line -match 'family=(\d+) loop=\d+ kind=LAB_REFUSED\s*$') { $Matches[1] } } | Sort-Object)
-                foreach ($grantKind in @('PURPOSE','SCOPE','LIFETIME','REFUSED','ISSUER_IDENTITY','ISSUER_COMPOSE','SESSION_LIFECYCLE','SESSION_POLICY','SESSION_COMPOSE','SESSION_SNAPSHOT','SESSION_TERMINAL','SESSION_OWNER','HARDEN_REENTRY','HARDEN_STALE_SCOPE','HARDEN_ALIASES','HARDEN_BOUNDARY','REVOCATION_RETAINED','REVOCATION_COMPOSER','REVOCATION_SUBSTITUTION','STRICT_COMPLETE','STRICT_DISTINCT','STRICT_ALIASED','STRICT_REVOKED','STRICT_RAW_ENTRY')) {
+                foreach ($grantKind in @('PURPOSE','SCOPE','LIFETIME','REFUSED','ISSUER_IDENTITY','ISSUER_COMPOSE','SESSION_LIFECYCLE','SESSION_POLICY','SESSION_COMPOSE','SESSION_SNAPSHOT','SESSION_TERMINAL','SESSION_OWNER','HARDEN_REENTRY','HARDEN_STALE_SCOPE','HARDEN_ALIASES','HARDEN_BOUNDARY','REVOCATION_RETAINED','REVOCATION_COMPOSER','REVOCATION_SUBSTITUTION','STRICT_COMPLETE','STRICT_DISTINCT','STRICT_ALIASED','STRICT_REVOKED','STRICT_RAW_ENTRY','HANDOFF_SEQUENCE','HANDOFF_REFUSAL','HANDOFF_REENTRY','HANDOFF_OWNER')) {
                   $grantRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_GRANT_${grantKind}_PASS rate=$rate channels=$channels family=\d+ loop=$loop kind=(OBSERVED|UNAVAILABLE)\s*$")
                   $grantLabRows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_NATIVE_GRANT_${grantKind}_PASS rate=$rate channels=$channels family=\d+ loop=$loop kind=LAB_REFUSED\s*$")
                   $grantMatrix=@($grantRows | ForEach-Object { if ($_.Line -match 'family=(\d+) loop=\d+ kind=(OBSERVED|UNAVAILABLE)\s*$') { "$($Matches[1]):$($Matches[2])" } } | Sort-Object)
