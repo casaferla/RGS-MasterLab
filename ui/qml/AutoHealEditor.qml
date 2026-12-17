@@ -21,6 +21,8 @@ Rectangle {
     property var auditionSnapshot: null
     // Explicit private injection only; ordinary Product leaves this null.
     property var privateReviewModel: null
+    // Draft-only optional laboratory projection, never attached by ordinary Main.
+    property var privateOfflineRosterModel: null
     property string privateRecoveryKey: ""
     readonly property bool privateRecoveryPending: privateRecoveryKey.length > 0
     signal privateRecoveryCloseRequested(string key)
@@ -296,6 +298,7 @@ Rectangle {
             text: editor.privateRecoveryPending ? "PRIVATE REVIEW · RETIREMENT REQUIRED"
                 : privateReview.visible ? "INTERVENTION A/B · PRIVATE REVIEW"
                 : pairedSelector.valid ? "INTERVENTION A/B · MAIN TRANSPORT"
+                : privateOfflineRoster.visible ? "OFFLINE INTERVENTION DRAFTS · LAB ONLY"
                 : nativeRibbon.nativeDcCurrent ? "VERIFIED APPLIED INTERVENTION · DC"
                 : "No verified intervention regions to display"
             color: editor.secondary
@@ -367,9 +370,21 @@ Rectangle {
                     Accessible.name: "Retry exact private review retirement"
                 }
             }
+            AutoHealPrivateOfflineRoster {
+                id: privateOfflineRoster
+                objectName: "autoHealPrivateOfflineRoster"
+                anchors.fill: parent
+                anchors.margins: 5
+                rosterModel: editor.privateOfflineRosterModel
+                accent: editor.accent
+                foreground: editor.foreground
+                secondary: editor.secondary
+                visible: available && !pairedSelector.visible && !privateReview.visible && !editor.privateRecoveryPending
+                enabled: visible
+            }
             ScrollView {
                 id: observationScroll
-                visible: !pairedSelector.visible && !privateReview.visible && !editor.privateRecoveryPending
+                visible: !pairedSelector.visible && !privateReview.visible && !privateOfflineRoster.visible && !editor.privateRecoveryPending
                 anchors.fill: parent
                 anchors.margins: 5
                 contentWidth: availableWidth
