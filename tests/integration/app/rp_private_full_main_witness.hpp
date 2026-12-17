@@ -1,6 +1,7 @@
 #pragma once
 #include "internal/rp_private_review_main_host.hpp"
 #include "internal/rp_private_review_product_port.hpp"
+#include "internal/rp_private_offline_pilot.hpp"
 #include "waveform_presentation.hpp"
 #include <QCoreApplication>
 #include <QDebug>
