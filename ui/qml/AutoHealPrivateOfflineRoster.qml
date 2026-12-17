@@ -102,4 +102,69 @@ Item {
             }
         }
     }
+    Item {
+        id: rowPanel
+        y: 48; width: parent.width; height: 24
+        Button {
+            id: previous
+            objectName: "offlineRosterPrevious"
+            width: 24; height: parent.height; padding: 1
+            text: "‹"
+            enabled: root.visibleCount>0 && root.selectedIndex>0
+            onClicked: root.selectedIndex=Math.max(0,Math.min(root.selectedIndex,root.visibleCount-1)-1)
+        }
+        Button {
+            id: next
+            objectName: "offlineRosterNext"
+            anchors.right: trash.left
+            width: 24; height: parent.height; padding: 1
+            text: "›"
+            enabled: root.selectedIndex+1<root.visibleCount
+            onClicked: root.selectedIndex=Math.min(root.selectedIndex+1,root.visibleCount-1)
+        }
+        Button {
+            id: trash
+            objectName: "offlineRosterTrash"
+            anchors.right: parent.right
+            width: 50; height: parent.height
+            text: "Trash"; padding: 2; font.pixelSize: 10
+            enabled: root.selectedRow!==null
+            Accessible.name: "Dismiss selected draft observation"
+            property var gesture: null
+            onPressed: gesture=root.selectedRow ? root.capture("trash",root.selectedRow.key) : null
+            onCanceled: gesture=null
+            onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
+        }
+        Rectangle {
+            anchors.left: previous.right; anchors.right: next.left
+            anchors.leftMargin: 2; anchors.rightMargin: 2
+            height: parent.height; radius: 3
+            color: "#101D2B"; border.color: "#516273"; clip: true
+            Label {
+                anchors.fill: parent; anchors.margins: 3
+                verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                color: root.foreground; font.pixelSize: 10
+                text: root.selectedRow ? root.selectedRow.family+" #"+root.selectedRow.key
+                    +" · "+root.selectedRow.draft : "No visible draft observations"
+            }
+            MouseArea {
+                objectName: "offlineRosterSwipe"
+                anchors.fill: parent
+                enabled: root.selectedRow!==null
+                property var gesture: null
+                property real originX: 0
+                property real originY: 0
+                onPressed: function(mouse) {
+                    gesture=root.selectedRow ? root.capture("swipe",root.selectedRow.key) : null
+                    originX=mouse.x; originY=mouse.y
+                }
+                onCanceled: gesture=null
+                onReleased: function(mouse) {
+                    const g=gesture; gesture=null
+                    root.completeSwipe(g,mouse.x-originX,mouse.y-originY)
+                }
+                Accessible.name: "Swipe horizontally to dismiss selected draft"
+            }
+        }
+    }
 }
