@@ -18,6 +18,7 @@ public:
         std::weak_ptr<const void> intent;
         Key row=0;
         std::weak_ptr<const Evidence> evidence;
+        std::weak_ptr<const void> residual{};
     };
     enum class Outcome {
         explicit_choice_missing,cancelled,roster_unavailable,revision_mismatch,
@@ -57,7 +58,8 @@ private:
         for(std::size_t i=0;i<a.size();++i){
             if(a[i].ordinal!=b[i].ordinal||a[i].disposition!=b[i].disposition||a[i].row!=b[i].row||
                !same_owner(a[i].intent,b[i].intent)||a[i].intent.lock()!=b[i].intent.lock()||
-               !same_owner(a[i].evidence,b[i].evidence)||a[i].evidence.lock()!=b[i].evidence.lock())return false;
+               !same_owner(a[i].evidence,b[i].evidence)||a[i].evidence.lock()!=b[i].evidence.lock()||
+               !same_owner(a[i].residual,b[i].residual)||a[i].residual.lock()!=b[i].residual.lock())return false;
         }
         return true;
     }
@@ -78,9 +80,14 @@ private:
             if(s.ordinal!=i||s.disposition!=entry.disposition||
                !identity(s.intent,std::weak_ptr<const void>{entry.intent})||s.intent.lock()!=entry.intent)
                 return Outcome::slot_identity_mismatch;
+            const std::weak_ptr<const void> emptyResidual;
+            if(s.disposition==Disposition::explicit_noop){
+                if(!identity(s.residual,entry.residualIdentity)||s.residual.lock()!=entry.residualIdentity.lock())
+                    return Outcome::slot_identity_mismatch;
+            }else if(!same_owner(s.residual,emptyResidual))return Outcome::slot_identity_mismatch;
             if(s.disposition!=Disposition::typed_correction){
                 const std::weak_ptr<const Evidence> empty;
-                if(s.row||s.evidence.owner_before(empty)||empty.owner_before(s.evidence))
+                if(s.row||!same_owner(s.evidence,empty))
                     return Outcome::slot_identity_mismatch;
                 continue;
             }
