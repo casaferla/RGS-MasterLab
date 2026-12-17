@@ -56,7 +56,9 @@ inline bool sequence(RpPrivateOfflineRoster& roster,RpPrivateSerialClosure& chai
     if(first.isEmpty()||family.isEmpty()||
        binding.submitKey(QStringLiteral("trash"),binding.revision_key(),first,false)||
        binding.submitKey(QStringLiteral("trash"),binding.revision_key(),QStringLiteral("0"),true)||
-       binding.submitKey(QStringLiteral("trash"),QStringLiteral("0"),first,true))return fail("native-refusal");
+       binding.submitKey(QStringLiteral("trash"),QStringLiteral("0"),first,true)||
+       binding.submitKey(QStringLiteral("accept"),binding.revision_key(),first,true)||
+       binding.submitKey(QStringLiteral("defer"),binding.revision_key(),first,true))return fail("native-refusal");
     QQmlEngine engine;
     engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
     QQmlEngine::setObjectOwnership(&binding,QQmlEngine::CppOwnership);
