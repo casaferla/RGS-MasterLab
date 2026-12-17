@@ -171,6 +171,36 @@ public:
     [[nodiscard]] bool cancel_prepared(Prepared prepared,bool explicitChoice){
         return explicitChoice&&prepared_owner(prepared)&&prepared->handoff_.revoke();
     }
+    // An additional explicit installation decision is required. This is
+    // not wired to startup or QML. No permission is inferred from preparation.
+    [[nodiscard]] bool open_prepared_native(Prepared prepared,Review::Chain& chain,
+        const Review::Chain::DownstreamTap& tap,std::shared_ptr<const Review::Input> input,
+        bool explicitChoice,Review::Admission admission,Review::Protection protection,
+        Review::EndpointAdmission endpoint,Review::CommandAdmission commands,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||!prepared_owner(prepared)||prepared->phase()!=Handoff::Phase::both_approved||
+           !admission||!protection||!endpoint||!commands)return false;
+        if(!prepared_current(prepared,chain,tap,input,cancel)){
+            (void)prepared->handoff_.revoke();return false;
+        }
+        try{
+            auto sources=prepared->handoff_.take_sources(prepared->exact_,true);
+            if(!sources||!prepared_current(prepared,chain,tap,input,cancel)){
+                (void)prepared->handoff_.revoke();return false;
+            }
+            // Keep the exact handoff owner alive for the lifetime of the
+            // installed review, not merely the opening call.
+            auto command=[prepared,policy=std::move(commands)](const auto& b,const auto& d,const auto& c){
+                return prepared->phase()==Handoff::Phase::handed_off&&policy(b,d,c)&&
+                    prepared->phase()==Handoff::Phase::handed_off;
+            };
+            const bool opened=open_native_from_issuers(chain,tap,std::move(input),prepared->exact_.parked.mode,
+                true,prepared->exact_,std::move(admission),std::move(protection),std::move(endpoint),
+                std::move(sources->protection),std::move(sources->audition),std::move(command),cancel);
+            if(!opened)(void)prepared->handoff_.revoke();
+            return opened;
+        }catch(...){(void)prepared->handoff_.revoke();return false;}
+    }
     // Separate external source entry; no issuer is registered here and
     // this is not a QML method. Recheck the exact retained host between
     // issuer queries, not just around the combined callback.
