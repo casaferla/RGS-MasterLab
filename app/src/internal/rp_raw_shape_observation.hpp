@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -66,6 +67,28 @@ struct RpRawShapeChannel final {
         }
     }
     if(stopped())return {};
+    return out;
+}
+struct RpRawShapeObservation final {
+    std::size_t channels{},frames{};
+    std::array<RpRawShapeChannel,2> channel{};
+};
+template<class View>
+[[nodiscard]] inline std::optional<RpRawShapeObservation> observe_raw_shape(
+    const View& view,const std::atomic<bool>* cancellation=nullptr) noexcept {
+    const auto n=view.frame_count().value();
+    const auto channels=view.format().channel_count();
+    if(n<=0||channels<1||channels>2||view.absolute_range().begin().value()!=0)return {};
+    RpRawShapeObservation out{};
+    out.channels=channels;out.frames=static_cast<std::size_t>(n);
+    for(std::size_t ch=0;ch<channels;++ch){
+        const auto plane=view.channel(ch);
+        if(!plane||plane.value()->size()!=out.frames)return {};
+        const auto measured=observe_raw_shape_channel(*plane.value(),cancellation);
+        if(!measured)return {};
+        out.channel[ch]=*measured;
+    }
+    if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
     return out;
 }
 }
