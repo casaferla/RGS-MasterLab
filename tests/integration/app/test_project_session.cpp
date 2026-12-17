@@ -9,6 +9,7 @@
 #include "rp_private_issuer_hardening_witness.hpp"
 #include "rp_private_native_handoff_witness.hpp"
 #include "rp_private_native_prepared_product_witness.hpp"
+#include "rp_private_native_candidate_evidence_witness.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
 #include "rp_private_full_main_witness.hpp"
@@ -15309,6 +15310,26 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     if(!afterPrepared||afterPrepared.value()->worker!=originalReceipt.worker||
                        !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
                         return fail("Windows native Product preparation changed parked worker");
+                    if(!rgsml::app::internal::candidate_evidence_witness::numeric(observed,input))
+                        return fail("Windows native candidate EVIDENCE_NUMERIC");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_EVIDENCE_NUMERIC_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    if(!rgsml::app::internal::candidate_evidence_witness::refusal(observed,input))
+                        return fail("Windows native candidate EVIDENCE_REFUSAL");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_EVIDENCE_REFUSAL_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    if(!rgsml::app::internal::candidate_evidence_witness::report(observed,input))
+                        return fail("Windows native candidate EVIDENCE_REPORT");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_EVIDENCE_REPORT_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    if(!rgsml::app::internal::candidate_evidence_witness::product(port,serial,tap,input,nativeMode,bool(native),host,observed))
+                        return fail("Windows native candidate EVIDENCE_PRODUCT");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_EVIDENCE_PRODUCT_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    const auto afterEvidence=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
+                    if(!afterEvidence||afterEvidence.value()->worker!=originalReceipt.worker||
+                       !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
+                        return fail("Windows native candidate evidence changed parked worker");
                     unsigned parkCalls=0,endpointCalls=0,grantCalls=0,protectCalls=0,commandCalls=0;
                     const WindowsStopped::Admission parkPolicy=[&](const auto&){++parkCalls;return true;};
                     const WindowsStopped::EndpointAdmission endpointPolicy=[&](const auto&,const auto&){++endpointCalls;return true;};
