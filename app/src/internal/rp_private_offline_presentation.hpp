@@ -83,6 +83,12 @@ public:
             [&](const Row& r){return r.key==key&&r.visible();});
         return row!=view->rows.end()&&roster.reject_row(chain,key,token.revision,true,cancel);
     }
+    enum class RowGesture { trash, swipe_completed, swipe_preview, swipe_cancelled };
+    [[nodiscard]] static bool gesture(Roster& roster,Chain& chain,const Token& token,Key key,
+        RowGesture event,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(event!=RowGesture::trash&&event!=RowGesture::swipe_completed)return false;
+        return reject_row(roster,chain,token,key,explicitChoice,cancel);
+    }
 private:
     [[nodiscard]] static bool matches(const Token& a,const Token& b)noexcept{
         return a.revision==b.revision&&!a.identity.expired()&&!b.identity.expired()&&
