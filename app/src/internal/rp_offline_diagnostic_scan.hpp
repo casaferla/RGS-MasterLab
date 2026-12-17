@@ -1,0 +1,79 @@
+#pragma once
+#include "rp_offline_scan_policy.hpp"
+#include "rp_dc_analysis_coordinator.hpp"
+#include "rp_dehum_h1_coordinator.hpp"
+#include <functional>
+#include <utility>
+
+namespace rgsml::app::internal {
+// Owner-side launch boundary. No correction, implicit decision, transport
+// command, serial append, productive PREPARED or grant issuance.
+class RpOfflineDiagnosticScan final {
+public:
+    using H1=RpDehumH1Coordinator;
+    using DC=RpDcAnalysisCoordinator;
+    using Ledger=H1::Ledger;
+    using Job=H1::Job;
+    using Check=std::function<bool()>;
+    using Sample=std::function<std::optional<Ledger::Sample>()>;
+    using Clock=std::function<Ledger::Clock::time_point()>;
+    enum class State {idle,dc_running,hum_running,observed,cancelling,cancelled,stale,refused,failed};
+    RpOfflineDiagnosticScan(const Job::Selector& selector,const SourceSelectionViewModel& source,
+        const Job::Fanout& fanout,DC& dc,H1& hum,Check admitted,Sample sample,
+        Clock clock=[] {return Ledger::Clock::now();})
+        :selector_(selector),source_(source),fanout_(fanout),dc_(dc),hum_(hum),
+         admitted_(std::move(admitted)),sample_(std::move(sample)),clock_(std::move(clock)){}
+    RpOfflineDiagnosticScan(const RpOfflineDiagnosticScan&)=delete;
+    RpOfflineDiagnosticScan& operator=(const RpOfflineDiagnosticScan&)=delete;
+    [[nodiscard]] State state()const noexcept{return state_;}
+    [[nodiscard]] bool busy()const noexcept {
+        return state_==State::dc_running||state_==State::hum_running||state_==State::cancelling;
+    }
+    [[nodiscard]] bool holds_diagnostics()const noexcept{return owns_;}
+    [[nodiscard]] bool can_start()const {
+        return owner()&&!owns_&&!dc_.busy()&&!hum_.busy()&&dc_.available()&&
+            selector_.prepared_realization_snapshot()&&may_run();
+    }
+    [[nodiscard]] bool start(bool explicitChoice){
+        if(!owner()||!explicitChoice||!can_start())return false;
+        try{
+            const auto prepared=selector_.prepared_realization_snapshot();
+            if(!prepared){state_=State::refused;return false;}
+            const auto view=prepared->view();
+            const auto policy=RpOfflineScanH1Policy::make(
+                view.format().sample_rate().value(),view.frame_count().value());
+            if(!policy||view.absolute_range().begin().value()!=0){
+                state_=State::refused;return false;
+            }
+            const auto range=core::FrameRange::create(core::FrameIndex{0},
+                core::FrameIndex{static_cast<std::int64_t>(policy->support)});
+            if(!range){state_=State::refused;return false;}
+            auto captured=Job::capture(selector_,source_,fanout_,identity_probe,*range.value());
+            if(!captured||!may_run()){state_=State::refused;return false;}
+            stamp_=std::move(captured);scope_=*range.value();
+            hum_.discard();
+            if(!dc_.start(true)){stamp_.reset();scope_.reset();state_=State::refused;return false;}
+            owns_=true;state_=State::dc_running;return true;
+        }catch(...){stamp_.reset();scope_.reset();state_=State::failed;return false;}
+    }
+private:
+    // The probe is only a freshness witness, not a native request issuer.
+    static constexpr std::uint64_t identity_probe=1U;
+    const Job::Selector& selector_;
+    const SourceSelectionViewModel& source_;
+    const Job::Fanout& fanout_;
+    DC& dc_;H1& hum_;
+    Check admitted_;Sample sample_;Clock clock_;
+    const QThread* thread_=QThread::currentThread();
+    std::optional<Job> stamp_;
+    std::optional<core::FrameRange> scope_;
+    State state_=State::idle;
+    bool owns_=false;
+    [[nodiscard]] bool owner()const noexcept {
+        return QThread::currentThread()==thread_&&selector_.thread()==thread_&&source_.thread()==thread_;
+    }
+    [[nodiscard]] bool may_run()const {
+        try{return admitted_&&admitted_();}catch(...){return false;}
+    }
+};
+}
