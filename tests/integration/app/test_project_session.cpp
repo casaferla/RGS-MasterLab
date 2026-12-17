@@ -17653,6 +17653,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 return proposed;
             }));
             QVERIFY(serial->review_transport_current(*noiseTap,noiseTransportInput));
+            const bool verifynoiseReconcile=!windowsOwner&&nativeRate==48000&&nativeChannels==2;
+            const auto noiseReconcile=verifynoiseReconcile?
+                offline_transaction_witness::before_append(*serial,*noiseTap,noiseEvidence):std::nullopt;
+            QVERIFY(!verifynoiseReconcile||noiseReconcile);
             QVERIFY(serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
             QVERIFY(!noiseTransportInput->structurally_live()&&!serial->review_transport_current(*noiseTap,noiseTransportInput));
             QVERIFY(!noisePair->structurally_live()&&!noisePair->channel(false,0));
@@ -17668,6 +17672,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             const auto three=serial->prefix();
             QVERIFY(three&&three->count()==3U+offset&&three->carrier()==noiseResult->candidate()&&
                 three->digest()==noiseResult->digest()&&!serial->downstream_tap_current(*noiseTap));
+            if(verifynoiseReconcile){
+                QVERIFY(offline_transaction_witness::after_append(*noiseReconcile,*serial,*three,noiseEvidence,*two));
+                qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(noiseEvidence->pin().family()));
+            }
             if(noiseMode>=3)QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*three));
             else QVERIFY(Commit::preflight_serial_project(session.project,*serial,*three));
             QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*two));
