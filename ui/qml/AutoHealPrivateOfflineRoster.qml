@@ -120,7 +120,7 @@ Item {
         Button {
             id: next
             objectName: "offlineRosterNext"
-            anchors.right: trash.left
+            anchors.right: acceptButton.left
             width: 24; height: parent.height; padding: 1
             text: "›"
             enabled: root.selectedIndex+1<root.visibleCount
