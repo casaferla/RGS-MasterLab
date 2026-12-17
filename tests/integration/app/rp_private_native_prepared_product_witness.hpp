@@ -57,4 +57,22 @@ inline bool decisions(const Context& c){
        c.port.cancel_prepared(p,false)||!c.quiet())return false;
     return c.port.cancel_prepared(p,true)&&p->phase()==Handoff::Phase::terminal&&c.quiet();
 }
+
+inline bool changed_owner(const Context& c,QObject& root){
+    unsigned calls=0;
+    const auto p=c.prepare([&](const auto&){++calls;root.setProperty("monitorExclusive",true);return true;},
+        [](const auto&){return true;});
+    if(bool(p)!=c.native)return false;
+    if(!p)return !calls&&c.quiet();
+    const bool approved=c.approve_p(p);
+    root.setProperty("monitorExclusive",false);
+    if(approved||calls!=1||p->phase()!=Handoff::Phase::terminal||!c.quiet())return false;
+    const auto q=c.prepare([&](const auto&){++calls;return true;},[](const auto&){return true;});
+    if(!q)return false;
+    Port other;
+    if(other.approve_prepared_protection(q,c.chain,c.tap,c.input,true)||other.cancel_prepared(q,true)||
+       q->phase()!=Handoff::Phase::fresh||calls!=1)return false;
+    std::atomic<bool> cancelled{true};
+    return !c.approve_p(q,true,&cancelled)&&q->phase()==Handoff::Phase::terminal&&calls==1&&c.quiet();
+}
 }
