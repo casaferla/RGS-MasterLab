@@ -84,3 +84,11 @@ if ($status -ceq 'OBSERVED') {
         throw 'Projected arm equality mismatch'
     }
 } elseif ($rows.Count -ne 0) { throw 'Unexpected candidate row' }
+$reason=if ($status -ceq 'UNAVAILABLE') {'NATIVE_ENDPOINT_UNAVAILABLE'} elseif ($equal) {'PROJECTED_ARMS_EQUAL'} else {'EXTERNAL_AUTHORITIES_AND_PHYSICAL_GATE_REQUIRED'}
+[ordered]@{
+    schema='AH_LOCAL_DRY_REVIEW_V1';expected_commit=$ExpectedCommit;expected_run=$ExpectedRun
+    test_executable_sha256=$exeHash.ToLowerInvariant();fixture_sha256=$fixture.raw_sha256
+    manifest_sha256=(Get-FileHash -LiteralPath (Join-Path $root 'manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+    report_consistent=$true;native_observation=$status;physical_readiness='NOT_ESTABLISHED'
+    physical_playback='NOT_RUN';audition_authorized=$false;next_gate=$reason
+} | ConvertTo-Json -Depth 4
