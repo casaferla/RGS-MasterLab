@@ -855,6 +855,8 @@ jobs:
           if ($unreviewed.Count -ne 1) { throw 'AH_OFFLINE_PLAN_UNREVIEWED_REFUSAL_MISSING' }
           $reentry=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PLAN_PROJECT_REENTRY_PASS\s*$')
           if ($reentry.Count -ne 1) { throw 'AH_OFFLINE_PLAN_PROJECT_REENTRY_MISSING' }
+          $noop=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PLAN_EXPLICIT_NOOP_PASS\s*$')
+          if ($noop.Count -ne 1) { throw 'AH_OFFLINE_PLAN_EXPLICIT_NOOP_MISSING' }
           foreach ($family in @(0,1,2,3,4)) {
             if (!(Select-String -LiteralPath $report -Pattern "AH_OFFLINE_SERIAL_RECONCILE_PASS family=$family\s*$" -Quiet)) { throw "AH_OFFLINE_SERIAL_RECONCILE_FAMILY_MISSING=$family" }
           }
