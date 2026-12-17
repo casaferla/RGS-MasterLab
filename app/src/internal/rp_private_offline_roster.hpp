@@ -59,6 +59,27 @@ private:
     [[nodiscard]] static bool stopped(const std::atomic<bool>* c)noexcept{
         return c&&c->load(std::memory_order_acquire);
     }
+    [[nodiscard]] bool scope(Chain& chain,const std::atomic<bool>* cancel){
+        if(!owner()||invalid_||stopped(cancel)||!chain.owner())return false;
+        // Wrong project/epoch is not permission to mutate the roster.
+        if(!selector_||!source_||chain.selector_!=selector_||chain.source_!=source_||
+           &chain.fanout_!=fanout_||!chain.root_.same_source(stamp_)||
+           !same(rootCarrier_,chain.root_.predecessor()))return false;
+        if(!chain.root_current()||rootCarrier_.expired()){invalid_=true;return false;}
+        return !invalid_&&!stopped(cancel);
+    }
+    [[nodiscard]] bool editable(std::uint64_t rev,bool explicitChoice)const noexcept{
+        return owner()&&!busy_&&!invalid_&&explicitChoice&&rev==revision_&&
+            revision_!=(std::numeric_limits<std::uint64_t>::max)();
+    }
+    [[nodiscard]] std::optional<std::size_t> index(Key key)const noexcept{
+        if(!key||key>rows_.size())return {};
+        return static_cast<std::size_t>(key-1);
+    }
+    [[nodiscard]] bool exact(const Entry& row,Chain& chain,const std::shared_ptr<const Evidence>& e)const noexcept{
+        return e&&!row.owner.expired()&&same(row.owner,chain.review_transport_owner_lifetime())&&
+            row.evidence.lock()==e&&same(row.evidence,e);
+    }
     struct Guard final{bool& flag;explicit Guard(bool& f):flag(f){flag=true;}~Guard(){flag=false;}};
     [[nodiscard]] static bool same(const Weak& a,const Weak& b)noexcept{
         return !a.owner_before(b)&&!b.owner_before(a);
