@@ -55,6 +55,14 @@ bool RpPrivateOfflineGuiBinding::available()const noexcept{
 QString RpPrivateOfflineGuiBinding::revision_key()const{
     return available()?decimal(state_->view->token.revision):QString{};
 }
+QString RpPrivateOfflineGuiBinding::scope_summary()const{
+    if(!available())return {};
+    // This is a structural diagnostic readback, not a consent or claim
+    // of authorization to apply either independent family.
+    return state_->view->independent_dehum_recorded?
+        QStringLiteral("DH stage recorded · DC diagnostic only"):
+        QStringLiteral("DH separate · DC diagnostic only");
+}
 bool RpPrivateOfflineGuiBinding::can_undo()const noexcept{return available()&&state_->view->can_undo;}
 bool RpPrivateOfflineGuiBinding::can_redo()const noexcept{return available()&&state_->view->can_redo;}
 QVariantList RpPrivateOfflineGuiBinding::rows()const{
