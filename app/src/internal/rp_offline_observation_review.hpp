@@ -91,6 +91,32 @@ private:
 public:
     [[nodiscard]] std::size_t omitted_impulses()const noexcept{return omitted_[1];}
     [[nodiscard]] std::size_t omitted_plateaus()const noexcept{return omitted_[0];}
+    [[nodiscard]] bool choose(std::size_t index,Choice choice){
+        if(index>=rows_.size()||rows_[index].choice==Choice::dismissed||
+           choice==Choice::pending||rows_[index].choice==choice)return false;
+        return edit([&](auto& next){next[index]=choice;});
+    }
+private:
+    using Choices=std::array<Choice,capacity>;
+    std::vector<Choices> history_{Choices{}};
+    std::size_t cursor_{};
+    static constexpr std::size_t history_capacity=32U;
+    template<class Change> bool edit(Change change){
+        auto next=history_[cursor_];
+        change(next);
+        if(next==history_[cursor_])return false;
+        auto replacement=history_;
+        replacement.resize(cursor_+1U);
+        replacement.push_back(next);
+        if(replacement.size()>history_capacity)replacement.erase(replacement.begin());
+        history_.swap(replacement);
+        cursor_=history_.size()-1U;
+        apply();
+        return true;
+    }
+    void apply()noexcept{
+        for(std::size_t i=0;i<rows_.size();++i)rows_[i].choice=history_[cursor_][i];
+    }
 private:
     std::vector<Row> rows_;
     std::array<std::size_t,2> omitted_{};
