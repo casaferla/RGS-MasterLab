@@ -33,6 +33,25 @@ public:
     }
     [[nodiscard]] Roster& roster()noexcept{return *roster_;}
     [[nodiscard]] Binding& binding()noexcept{return binding_;}
+    [[nodiscard]] std::optional<Token> token(const std::atomic<bool>* cancel=nullptr){
+        if(!ready())return {};
+        Guard guard{busy_};
+        return current_token(cancel);
+    }
+    // Register the exact review; the user-facing binding remains the
+    // decision surface. Observation never manufactures an acceptance.
+    [[nodiscard]] std::optional<Key> observe(const Chain::DownstreamTap& tap,
+        const std::shared_ptr<const Evidence>& evidence,const Token& stamp,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!ready()||!explicitChoice||stopped(cancel))return {};
+        Guard guard{busy_};
+        const auto now=current_token(cancel);
+        if(!now||!same(stamp,*now))return {};
+        const auto key=roster_->observe(chain_,tap,evidence,stamp.revision,true,cancel);
+        if(!key)return {};
+        if(!binding_.refresh()||stopped(cancel))return {};
+        return key;
+    }
 private:
     Chain& chain_;
     const std::weak_ptr<const void> chainLease_;
