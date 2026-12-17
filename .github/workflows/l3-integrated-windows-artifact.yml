@@ -846,6 +846,15 @@ jobs:
           if ($transactionRows.Count -ne 15) { throw "AH_OFFLINE_TRANSACTION_COUNT=$($transactionRows.Count)" }
           $serialReconcile=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_SERIAL_RECONCILE_PASS family=\d+\s*$')
           if ($serialReconcile.Count -ne 15) { throw "AH_OFFLINE_SERIAL_RECONCILE_COUNT=$($serialReconcile.Count)" }
+          foreach ($mode in @(0,1,2,3)) {
+            $planMatch=@(Select-String -LiteralPath $report -Pattern "AH_OFFLINE_PLAN_MATCH_PASS mode=$mode\s*$")
+            $clipMatch=@(Select-String -LiteralPath $report -Pattern "AH_OFFLINE_PLAN_CLIP_MATCH_PASS mode=$mode\s*$")
+            if ($planMatch.Count -ne 1 -or $clipMatch.Count -ne 1) { throw "AH_OFFLINE_PLAN_MATCH_COUNT=$mode/$($planMatch.Count)/$($clipMatch.Count)" }
+          }
+          $unreviewed=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PLAN_UNREVIEWED_REFUSED_PASS mode=4\s*$')
+          if ($unreviewed.Count -ne 1) { throw 'AH_OFFLINE_PLAN_UNREVIEWED_REFUSAL_MISSING' }
+          $reentry=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PLAN_PROJECT_REENTRY_PASS\s*$')
+          if ($reentry.Count -ne 1) { throw 'AH_OFFLINE_PLAN_PROJECT_REENTRY_MISSING' }
           foreach ($family in @(0,1,2,3,4)) {
             if (!(Select-String -LiteralPath $report -Pattern "AH_OFFLINE_SERIAL_RECONCILE_PASS family=$family\s*$" -Quiet)) { throw "AH_OFFLINE_SERIAL_RECONCILE_FAMILY_MISSING=$family" }
           }
