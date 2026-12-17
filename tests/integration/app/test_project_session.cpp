@@ -14552,6 +14552,31 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             morphology->peak_frame==4U&&morphology->peak_run_begin==4U&&
             morphology->peak_run_length==3U&&morphology->zero_frames==4U&&
             morphology->zero_run_begin==7U&&morphology->zero_run_length==2U);
+        // Both the global peak and a lower-level plateau are retained,
+        // zero runs are excluded from the nonzero hypothesis inventory.
+        QVERIFY(morphology->equal_runs.total==2U&&morphology->equal_runs.count==2U&&
+            morphology->equal_runs.omitted()==0U&&
+            morphology->equal_runs.entries[0].begin==4U&&morphology->equal_runs.entries[0].length==3U&&
+            morphology->equal_runs.entries[0].value==-1.&&
+            morphology->equal_runs.entries[1].begin==1U&&morphology->equal_runs.entries[1].length==2U&&
+            morphology->equal_runs.entries[1].value==.5);
+        const std::array<double,12> runTieFixture{.25,.25,0.,-.5,-.5,0.,.5,.5,0.,.125,.125,.125};
+        const auto runTieShape=observe_raw_shape_channel(runTieFixture);
+        QVERIFY(runTieShape&&runTieShape->equal_runs.total==4U&&
+            runTieShape->equal_runs.entries[0].begin==9U&&
+            runTieShape->equal_runs.entries[1].begin==3U&&
+            runTieShape->equal_runs.entries[2].begin==6U&&
+            runTieShape->equal_runs.entries[3].begin==0U);
+        std::array<double,36> runCapacityFixture{};
+        for(std::size_t ri=0;ri<12U;++ri){
+            runCapacityFixture[3U*ri]=.5;
+            runCapacityFixture[3U*ri+1U]=.5;
+        }
+        const auto runCapacityShape=observe_raw_shape_channel(runCapacityFixture);
+        QVERIFY(runCapacityShape&&runCapacityShape->equal_runs.total==12U&&
+            runCapacityShape->equal_runs.count==8U&&runCapacityShape->equal_runs.omitted()==4U);
+        for(std::size_t ri=0;ri<8U;++ri)
+            QVERIFY(runCapacityShape->equal_runs.entries[ri].begin==3U*ri);
         const std::array<double,5> alternating{0.,1.,-1.,1.,0.};
         const auto alternatingShape=observe_raw_shape_channel(alternating);
         QVERIFY(alternatingShape&&alternatingShape->max_normalized_curvature&&
