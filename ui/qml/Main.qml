@@ -3932,6 +3932,7 @@ ApplicationWindow {
                                 spacing: 4
                                 Label {
                                     text: root.appRpOfflineScan ? root.appRpOfflineScan.statusText : "DIAGNOSTICS"
+                                    objectName: "rpOfflineScanStatus"
                                     color: workspaceAccentTheme.rpPrimary
                                     font.pixelSize: 10
                                     font.weight: Font.DemiBold
@@ -3939,7 +3940,10 @@ ApplicationWindow {
                                     Layout.minimumWidth: 0
                                     Layout.preferredWidth: 0
                                     elide: Text.ElideRight
-                                    ToolTip.text: text
+                                    ToolTip.text: root.appRpOfflineScan && typeof root.appRpOfflineScan.shapeText === "string"
+                                        && root.appRpOfflineScan.shapeText.length > 0
+                                        ? text + "\n" + root.appRpOfflineScan.shapeText : text
+                                    Accessible.description: ToolTip.text
                                     ToolTip.visible: rpOfflineScanStatusDwell.ready
                                     ToolTip.delay: 0
                                     StudioTooltipDwell {
