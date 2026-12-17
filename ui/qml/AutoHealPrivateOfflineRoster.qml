@@ -8,6 +8,14 @@ Item {
     implicitWidth: 350
     implicitHeight: 72
     property var rosterModel: null
+    property bool presentationDetached: false
+    // Captured gestures must not survive a hidden, disabled, reparented
+    // or replaced presentation even when the native revision is unchanged.
+    property double presentationEpoch: 0
+    function retireGestures() { presentationEpoch += 1 }
+    onVisibleChanged: retireGestures()
+    onEnabledChanged: retireGestures()
+    onPresentationDetachedChanged: retireGestures()
     property color accent: "#F4A340"
     property color foreground: "#E6EEF0"
     property color secondary: "#8A97A3"
