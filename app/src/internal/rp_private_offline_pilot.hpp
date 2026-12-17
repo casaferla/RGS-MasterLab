@@ -1,0 +1,64 @@
+#pragma once
+#include "rp_private_offline_plan_preflight.hpp"
+#include "rp_private_offline_main_host.hpp"
+
+namespace rgsml::app::internal {
+// Explicit owner-thread composition for the offline pilot. The caller
+// still owns the native chain and all independent render/stage policies.
+// No publication, audio endpoint or implicit approval.
+class RpPrivateOfflinePilot final {
+public:
+    using Plan=RpPrivateOfflinePlanPreflight;
+    using Transaction=RpPrivateOfflineTransactionPreflight;
+    using Chain=Plan::Chain;
+    using Roster=Plan::Roster;
+    using Token=Plan::Token;
+    using Key=Plan::Key;
+    using Evidence=Plan::Evidence;
+    using Outcome=Plan::Outcome;
+    using Binding=RpPrivateOfflineGuiBinding;
+    RpPrivateOfflinePilot(const RpPrivateOfflinePilot&)=delete;
+    RpPrivateOfflinePilot& operator=(const RpPrivateOfflinePilot&)=delete;
+    [[nodiscard]] static std::unique_ptr<RpPrivateOfflinePilot> capture(Chain& chain,
+        std::size_t rowCapacity,std::size_t historyCapacity,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||stopped(cancel))return {};
+        try{
+            auto roster=Roster::capture(chain,rowCapacity,historyCapacity,true,cancel);
+            if(!roster)return {};
+            auto pilot=std::unique_ptr<RpPrivateOfflinePilot>(
+                new RpPrivateOfflinePilot(chain,std::move(roster)));
+            return pilot->binding_.available()&&!stopped(cancel)?std::move(pilot):nullptr;
+        }catch(...){return {};}
+    }
+    [[nodiscard]] Roster& roster()noexcept{return *roster_;}
+    [[nodiscard]] Binding& binding()noexcept{return binding_;}
+private:
+    Chain& chain_;
+    const std::weak_ptr<const void> chainLease_;
+    const QThread* thread_=QThread::currentThread();
+    std::unique_ptr<Roster> roster_;
+    Binding binding_;
+    bool busy_=false,retired_=false;
+    RpPrivateOfflinePilot(Chain& chain,std::unique_ptr<Roster> roster)
+        :chain_(chain),chainLease_(chain.review_transport_owner_lifetime()),
+         roster_(std::move(roster)),binding_(*roster_,chain,true){}
+    struct Guard final{bool& busy;explicit Guard(bool& b):busy(b){busy=true;}~Guard(){busy=false;}};
+    [[nodiscard]] bool ready()const noexcept{
+        return QThread::currentThread()==thread_&&!busy_&&!retired_&&!chainLease_.expired();
+    }
+    [[nodiscard]] static bool stopped(const std::atomic<bool>* c)noexcept{
+        return c&&c->load(std::memory_order_acquire);
+    }
+    [[nodiscard]] static bool same(const Token& a,const Token& b)noexcept{
+        return a.revision==b.revision&&!a.identity.expired()&&!b.identity.expired()&&
+            !a.identity.owner_before(b.identity)&&!b.identity.owner_before(a.identity);
+    }
+    [[nodiscard]] std::optional<Token> current_token(const std::atomic<bool>* cancel){
+        if(chainLease_.expired()||retired_||stopped(cancel))return {};
+        const auto v=roster_->snapshot(chain_,cancel);
+        if(!v)return {};
+        return Token{v->revision,v->identity};
+    }
+};
+}
