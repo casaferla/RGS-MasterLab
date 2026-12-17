@@ -38,6 +38,19 @@ public:
         channels_=count;frames_=static_cast<std::size_t>(n);
         return true;
     }
+    [[nodiscard]] bool add_hum(const std::vector<analysis::DehumH1Observation>& hum){
+        if(!channels_||rows_.size()!=channels_||hum.size()!=channels_)return false;
+        for(std::size_t ch=0;ch<channels_;++ch){
+            const auto& h=hum[ch];
+            if(h.absolute_begin!=0U||!h.frame_count||h.frame_count>frames_||h.bins.size()!=2U)return false;
+            for(const auto& b:h.bins){
+                if(!std::isfinite(b.requested_hz)||!std::isfinite(b.measured_bin_hz)||
+                   !std::isfinite(b.one_sided_psd)||b.one_sided_psd<0.)return false;
+                rows_.push_back({Group::hum,ch,0U,h.frame_count,b.one_sided_psd,b.requested_hz,b.measured_bin_hz});
+            }
+        }
+        return true;
+    }
 private:
     std::vector<Row> rows_;
     std::size_t channels_{},frames_{};
