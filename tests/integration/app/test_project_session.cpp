@@ -14546,6 +14546,32 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     if(longTrack){
         using Scan=RpOfflineDiagnosticScan;
         using Policy=RpOfflineScanH1Policy;
+        const std::array<double,9> morphologyFixture{0.,.5,.5,0.,-1.,-1.,-1.,0.,0.};
+        const auto morphology=observe_raw_shape_channel(morphologyFixture);
+        QVERIFY(morphology&&morphology->frames==9U&&morphology->peak_fs==1.&&
+            morphology->peak_frame==4U&&morphology->peak_run_begin==4U&&
+            morphology->peak_run_length==3U&&morphology->zero_frames==4U&&
+            morphology->zero_run_begin==7U&&morphology->zero_run_length==2U);
+        const std::array<double,5> alternating{0.,1.,-1.,1.,0.};
+        const auto alternatingShape=observe_raw_shape_channel(alternating);
+        QVERIFY(alternatingShape&&alternatingShape->max_normalized_curvature&&
+            *alternatingShape->max_normalized_curvature==4.&&alternatingShape->curvature_frame==2U);
+        const std::array<double,3> silenceShape{0.,-0.,0.};
+        const auto silenceMeasured=observe_raw_shape_channel(silenceShape);
+        QVERIFY(silenceMeasured&&silenceMeasured->peak_run_length==0U&&
+            silenceMeasured->zero_run_length==3U&&silenceMeasured->max_normalized_curvature==0.);
+        const std::array<double,1> singletonShape{.5};
+        const auto singletonMeasured=observe_raw_shape_channel(singletonShape);
+        QVERIFY(singletonMeasured&&!singletonMeasured->max_normalized_curvature);
+        const auto extreme=(std::numeric_limits<double>::max)();
+        const std::array<double,3> extremeShape{extreme,-extreme,extreme};
+        const auto extremeMeasured=observe_raw_shape_channel(extremeShape);
+        QVERIFY(extremeMeasured&&extremeMeasured->max_normalized_curvature==4.);
+        const std::array<double,2> badShape{0.,std::numeric_limits<double>::infinity()};
+        std::atomic<bool> shapeCancelled{true};
+        QVERIFY(!observe_raw_shape_channel(badShape)&&
+            !observe_raw_shape_channel(std::span<const double>{})&&
+            !observe_raw_shape_channel(morphologyFixture,&shapeCancelled));
         QVERIFY(!Policy::make(48000,9599));
         QVERIFY(!Policy::make(192001,65536));
         QVERIFY(!Policy::make(0,65536));
