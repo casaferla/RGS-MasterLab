@@ -54,6 +54,25 @@ public:
                 !root_->property("privateAutoHealReviewBlocked").toBool();
         });
     }
+    bool acceptOffline(OfflinePilot& pilot,OfflinePilot::Key key){
+        if(!editor_||!root_||editor_->property("privateOfflineRosterModel").value<QObject*>()!=&pilot.binding())return false;
+        auto* panel=editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateOfflineRoster"));
+        if(!panel||!panel->isVisible())return false;
+        QVariant gesture,result;
+        const auto target=QString::number(static_cast<qulonglong>(key));
+        return QMetaObject::invokeMethod(panel,"capture",Q_RETURN_ARG(QVariant,gesture),
+            Q_ARG(QVariant,QVariant{QStringLiteral("accept")}),Q_ARG(QVariant,QVariant{target}))&&
+            QMetaObject::invokeMethod(panel,"dispatch",Q_RETURN_ARG(QVariant,result),
+                Q_ARG(QVariant,gesture))&&result.toBool();
+    }
+    bool withdrawOffline(OfflinePilot& pilot){
+        if(!root_||pilot.withdraw(*root_,false)||!pilot.withdraw(*root_,true))return false;
+        return await([&]{
+            const auto* panel=editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateOfflineRoster"));
+            return panel&&!panel->isVisible()&&
+                root_->property("privateAutoHealOfflineRosterModel").value<QObject*>()==nullptr;
+        });
+    }
     bool matches(const Binding& owner)const{
         if(!root_||!editor_||!panel_||Host::current(*root_)!=&owner||
            editor_->property("privateReviewModel").value<QObject*>()!=&owner||
