@@ -69,7 +69,9 @@ Item {
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: root.accent; font.pixelSize: 10
-            text: "DRAFT ONLY · " + root.visibleCount + " observations"
+            text: "DRAFT ONLY · " + root.visibleCount
+                + (root.scopeSummary.length > 0 ? " · " + root.scopeSummary : " observations")
+            Accessible.description: root.scopeSummary
         }
         Button {
             id: undoButton
