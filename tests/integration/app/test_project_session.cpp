@@ -14581,13 +14581,36 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto alternatingShape=observe_raw_shape_channel(alternating);
         QVERIFY(alternatingShape&&alternatingShape->max_normalized_curvature&&
             *alternatingShape->max_normalized_curvature==4.&&alternatingShape->curvature_frame==2U);
+        QVERIFY(alternatingShape->curvature_peaks.total==1U&&
+            alternatingShape->curvature_peaks.entries[0].frame==2U&&
+            alternatingShape->curvature_peaks.entries[0].score==4.);
+        RpCurvaturePeaks scorePlateaus;
+        scorePlateaus.push(1U,2.);scorePlateaus.push(2U,2.);
+        scorePlateaus.push(3U,1.);scorePlateaus.push(4U,3.);
+        scorePlateaus.push(5U,3.);scorePlateaus.push(6U,0.);
+        scorePlateaus.push(7U,2.);
+        const auto scorePlateauResult=scorePlateaus.finish();
+        QVERIFY(scorePlateauResult.total==3U&&scorePlateauResult.count==3U&&
+            scorePlateauResult.entries[0].frame==4U&&
+            scorePlateauResult.entries[1].frame==1U&&
+            scorePlateauResult.entries[2].frame==7U);
+        std::array<double,49> impulseCapacityFixture{};
+        for(std::size_t pi=0;pi<12U;++pi)impulseCapacityFixture[2U+4U*pi]=1.;
+        const auto impulseCapacityShape=observe_raw_shape_channel(impulseCapacityFixture);
+        QVERIFY(impulseCapacityShape&&impulseCapacityShape->curvature_peaks.total==12U&&
+            impulseCapacityShape->curvature_peaks.count==8U&&impulseCapacityShape->curvature_peaks.omitted()==4U);
+        for(std::size_t pi=0;pi<8U;++pi)
+            QVERIFY(impulseCapacityShape->curvature_peaks.entries[pi].frame==2U+4U*pi&&
+                impulseCapacityShape->curvature_peaks.entries[pi].score==2.);
         const std::array<double,3> silenceShape{0.,-0.,0.};
         const auto silenceMeasured=observe_raw_shape_channel(silenceShape);
         QVERIFY(silenceMeasured&&silenceMeasured->peak_run_length==0U&&
-            silenceMeasured->zero_run_length==3U&&silenceMeasured->max_normalized_curvature==0.);
+            silenceMeasured->zero_run_length==3U&&silenceMeasured->max_normalized_curvature==0.&&
+            silenceMeasured->equal_runs.total==0U&&silenceMeasured->curvature_peaks.total==0U);
         const std::array<double,1> singletonShape{.5};
         const auto singletonMeasured=observe_raw_shape_channel(singletonShape);
-        QVERIFY(singletonMeasured&&!singletonMeasured->max_normalized_curvature);
+        QVERIFY(singletonMeasured&&!singletonMeasured->max_normalized_curvature&&
+            singletonMeasured->equal_runs.total==0U&&singletonMeasured->curvature_peaks.total==0U);
         const auto extreme=(std::numeric_limits<double>::max)();
         const std::array<double,3> extremeShape{extreme,-extreme,extreme};
         const auto extremeMeasured=observe_raw_shape_channel(extremeShape);
