@@ -97,6 +97,10 @@ inline bool live_decisions(RpPrivateOfflineRoster& roster,RpPrivateSerialClosure
        roster.current_choice(chain,tap,evidence,key)!=Choice::accept||
        !binding.submitKey(QStringLiteral("undo"),binding.revision_key(),{},true)||
        roster.current_choice(chain,tap,evidence,key))return false;
+    if(key==1&&qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST")&&
+       !live_qml(roster,chain,tap,evidence,key)){
+        qWarning("AH_OFFLINE_LIVE_QML_INPUT_FAIL");return false;
+    }
     qInfo("AH_OFFLINE_GUI_DECISION_PASS family=%d",static_cast<int>(evidence->pin().family()));
     return true;
 }
