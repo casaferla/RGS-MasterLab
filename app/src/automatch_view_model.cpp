@@ -931,12 +931,16 @@ bool AutoMatchViewModel::change_canonical_history(bool redo) {
     if(!can_change_canonical_history(redo))return false;
     const auto now=fanout_.current_owner_snapshot();
     if(!now)return false;
+    // Snapshot while the prior action still owns its exact numerical evidence.
+    // On a redo of the same retired action keep the existing historical report.
+    auto retained=history_context_current()?historyEvidence_:capture_history_evidence();
     publishing_=true;
     auto& project=product_.upstream.project;
     const auto result=project.change_private_canonical_history_for_qualification(redo,now->epoch);
     if(!result){
         publishing_=false;error_=QString::fromStdString(result.error()->message());refresh();return false;
     }
+    historyEvidence_=std::move(retained);
     // A successful explicit history transition supersedes the last search.
     // Retire its numerical evidence before polling, not as an external stale input.
     // Keep canonical selection and the project's independent history authority.
