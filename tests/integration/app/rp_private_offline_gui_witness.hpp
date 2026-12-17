@@ -186,6 +186,11 @@ Window {
             static_cast<long long>(binding.rows().size()));
         return fail("initial-projection");
     }
+    if(panel->property("scopeSummary").toString()!=scope||
+       capture(QStringLiteral("family"),QStringLiteral("Dehum"))||
+       capture(QStringLiteral("family"),QStringLiteral("DC")))
+        return fail("independent-scope-qml");
+    qInfo("AH_OFFLINE_INDEPENDENT_SCOPE_QML_PASS");
     const auto* trash=visual_child(panel,QStringLiteral("offlineRosterTrash"));
     const auto* familyButton=visual_child(panel,QStringLiteral("offlineRosterFamily")+family);
     if(!trash||!trash->isEnabled())return fail("individual-control");
