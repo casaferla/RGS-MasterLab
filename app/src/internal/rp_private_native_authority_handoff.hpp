@@ -22,6 +22,21 @@ public:
     [[nodiscard]] Phase phase()const noexcept{
         return owner(*state_)?state_->phase:Phase::terminal;
     }
+    // Separate explicit decisions; no combined consent button or implicit approval.
+    [[nodiscard]] bool approve_protection(Observation exact,bool explicitChoice){
+        const auto s=state_;
+        if(!owner(*s))return false;
+        if(s->busy){terminate(*s);return false;}
+        if(!explicitChoice||s->phase!=Phase::fresh)return false;
+        Guard guard{s->busy};
+        try{
+            if(!current(*s,exact)||!s->protection.approve(exact,true)||
+                s->phase!=Phase::fresh||!current(*s,exact)){
+                terminate(*s);return false;
+            }
+            s->phase=Phase::protection_approved;return true;
+        }catch(...){terminate(*s);return false;}
+    }
 private:
     struct State final {
         State(Observation e,Weak p,Decision pd,Weak a,Decision ad)
