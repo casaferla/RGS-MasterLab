@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <algorithm>
 
 namespace rgsml::app {
 // Explicit user launch of a descriptive two-stage scan only.
@@ -81,6 +82,17 @@ public:
             }
             if(v.equal_runs.count>2U)lines.push_back(QStringLiteral("  %1 more retained runs not shown")
                 .arg(static_cast<qulonglong>(v.equal_runs.count-2U)));
+            lines.push_back(QStringLiteral("%1: curvature maxima %2 total, %3 retained, %4 omitted")
+                .arg(label).arg(static_cast<qulonglong>(v.curvature_peaks.total))
+                .arg(static_cast<qulonglong>(v.curvature_peaks.count))
+                .arg(static_cast<qulonglong>(v.curvature_peaks.omitted())));
+            for(std::size_t i=0;i<std::min<std::size_t>(v.curvature_peaks.count,2U);++i){
+                const auto& item=v.curvature_peaks.entries[i];
+                lines.push_back(QStringLiteral("  Curvature @ %1, %2 normalized")
+                    .arg(static_cast<qulonglong>(item.frame)).arg(item.score,0,'g',7));
+            }
+            if(v.curvature_peaks.count>2U)lines.push_back(QStringLiteral("  %1 more retained maxima not shown")
+                .arg(static_cast<qulonglong>(v.curvature_peaks.count-2U)));
         }
         return lines.join(QLatin1Char('\n'));
     }
