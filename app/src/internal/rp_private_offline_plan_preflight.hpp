@@ -31,7 +31,7 @@ public:
     };
     struct Derived final {
         Outcome outcome;
-        std::vector<Slot> slots;
+        std::vector<Slot> manifestEntries;
     };
     // Build the manifest from recorded native entries and exact roster
     // provenance, not caller-selected slot identities or matching PCM.
@@ -47,8 +47,8 @@ public:
                !identity(std::weak_ptr<const void>{roster.identity_},token.identity))
                 return {Outcome::revision_mismatch,{}};
             if(!chain.structural_closure_current(pin))return {Outcome::incomplete_or_stale,{}};
-            std::vector<Slot> slots;
-            slots.reserve(pin.count());
+            std::vector<Slot> manifestEntries;
+            manifestEntries.reserve(pin.count());
             for(std::size_t i=0;i<pin.count();++i){
                 if(stopped(cancel))return {Outcome::cancelled,{}};
                 const auto& entry=chain.entries_[i];
@@ -72,11 +72,11 @@ public:
                     }
                     if(!found)return {Outcome::review_not_matched,{}};
                 }else return {Outcome::slot_identity_mismatch,{}};
-                slots.push_back(std::move(slot));
+                manifestEntries.push_back(std::move(slot));
             }
-            const auto checked=structural(roster,chain,pin,token,slots,cancel);
+            const auto checked=structural(roster,chain,pin,token,manifestEntries,cancel);
             if(checked!=Outcome::matched_plan)return {checked,{}};
-            return {checked,std::move(slots)};
+            return {checked,std::move(manifestEntries)};
         }catch(...){return {Outcome::preflight_exception,{}};}
     }
     // The existing Project owner performs all independent admission checks.

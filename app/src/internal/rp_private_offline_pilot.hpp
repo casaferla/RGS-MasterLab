@@ -91,7 +91,7 @@ public:
             if(!prefix)return {stopped(cancel)?Outcome::cancelled:Outcome::incomplete_or_stale};
             const auto derived=Plan::derive(*roster_,chain_,*prefix,stamp,true,cancel);
             if(derived.outcome!=Outcome::matched_plan)return {derived.outcome};
-            const auto checked=Plan::inspect(project,*roster_,chain_,*prefix,stamp,derived.slots,true,cancel);
+            const auto checked=Plan::inspect(project,*roster_,chain_,*prefix,stamp,derived.manifestEntries,true,cancel);
             if(checked!=Outcome::matched_plan)return {checked};
             return {checked,prefix->count(),prefix->digest()};
         }catch(...){return {Outcome::preflight_exception};}
