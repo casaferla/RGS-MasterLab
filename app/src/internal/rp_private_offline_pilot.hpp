@@ -96,6 +96,24 @@ public:
             return {checked,prefix->count(),prefix->digest()};
         }catch(...){return {Outcome::preflight_exception};}
     }
+    [[nodiscard]] bool present(QObject& root,bool explicitChoice){
+        if(!ready()||!explicitChoice)return false;
+        Guard guard{busy_};
+        return binding_.refresh()&&RpPrivateOfflineMainHost::present(root,binding_,true);
+    }
+    [[nodiscard]] bool withdraw(QObject& root,bool explicitChoice){
+        if(!ready()||!explicitChoice)return false;
+        Guard guard{busy_};
+        return RpPrivateOfflineMainHost::release(root,binding_,true);
+    }
+    // Invalidate only the draft; the native owner retains responsibility
+    // for cancelling/draining workers and releasing its own PCM.
+    [[nodiscard]] bool retire(bool explicitChoice){
+        if(!ready()||!explicitChoice)return false;
+        Guard guard{busy_};
+        retired_=true;roster_->invalidate();(void)binding_.refresh();
+        return true;
+    }
 private:
     Chain& chain_;
     const std::weak_ptr<const void> chainLease_;
