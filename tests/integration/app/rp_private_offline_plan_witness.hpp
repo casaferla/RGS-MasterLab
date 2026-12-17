@@ -111,7 +111,10 @@ inline bool complete(ProjectSessionViewModel& project,Fixture& f,Chain& c,const 
     if(!f.roster->reject_row(c,f.manifestSlots[1].row,t->revision,true))return fail("reject");
     const auto rejected=token(f,c);
     if(!rejected||run(f.manifestSlots,*t)!=O::revision_mismatch||
-       run(f.manifestSlots,*rejected)!=O::decision_not_accepted)return fail("rejected-plan");
+       run(f.manifestSlots,*rejected)!=O::decision_not_accepted||
+       f.pilot->finalize(project,*t,true).outcome!=O::revision_mismatch||
+       f.pilot->finalize(project,*rejected,true).outcome!=O::decision_not_accepted)
+        return fail("rejected-plan");
     if(!f.roster->undo(c,rejected->revision,true))return fail("undo");
     const auto restored=token(f,c);
     if(!restored||run(f.manifestSlots,*t)!=O::revision_mismatch||run(f.manifestSlots,*restored)!=O::matched_plan)
