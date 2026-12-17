@@ -72,6 +72,15 @@ if ($SelfTest) {
     $packet.audition_authorized=$false
     $packet.pcm_installed=$true
     Assert-Refused @($observed,('AH_LOCAL_CANDIDATE_EVIDENCE '+($packet | ConvertTo-Json -Compress -Depth 8)),$dry)
+    $identity=@{schema='AH_LOCAL_FIXTURE_IDENTITY_V1';fixture='deterministic_declip_mode_0';
+        family='declip';raw_sha256=$h;prepared_sha256=$h;native_rate_hz=48000;channels=2;frames='256'}
+    $identityLine='AH_LOCAL_FIXTURE_IDENTITY '+($identity | ConvertTo-Json -Compress)
+    if ((Read-FixtureIdentity @($identityLine)).frames -cne '256') { throw 'Fixture parser selftest failed' }
+    foreach ($bad in @(@{rows=@()},@{rows=@($identityLine,$identityLine)},@{rows=@($identityLine.Replace('256','257'))})) {
+        $refused=$false
+        try { $null=Read-FixtureIdentity $bad.rows } catch { $refused=$true }
+        if (!$refused) { throw 'Fixture parser accepted invalid identity' }
+    }
     Write-Host 'AH_LOCAL_REPORT_PARSER_SELFTEST=PASS'
     return
 }
