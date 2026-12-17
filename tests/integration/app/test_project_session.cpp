@@ -17670,7 +17670,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             const auto noisePin=serial->pin_review(*noiseTap,noisePair);
             QVERIFY(checkReviewPin(noisePin,noisePair,*noiseTap,noiseResult,family));
             QVERIFY(serial->review_pin_current(*noiseTap,noisePin)&&!serial->review_pin_current(*tap,noisePin));
-            const auto noiseEvidence=buildPreflight(*serial,*noiseTap,noisePin);
+            auto noiseEvidence=buildPreflight(*serial,*noiseTap,noisePin);
             QVERIFY(noiseEvidence&&!serial->review_preflight_current(*tap,noiseEvidence));
             QVERIFY(qualifyStoppedTransport(*serial,*noiseTap,noiseEvidence,noiseRenderGrant,noisePairGrant));
             QCOMPARE(noisePair->begin(),noisePairSpec.begin);
@@ -17710,7 +17710,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             nr.gates[1]=NoiseSelectionGate::pass;
             QVERIFY(!serial->complete()&&serial->downstream_tap_current(*noiseTap));
             const std::shared_ptr<const void> noiseTransportGrant=std::make_shared<const int>(72);
-            const auto noiseTransportInput=serial->prepare_review_transport(*noiseTap,noiseEvidence,true,
+            auto noiseTransportInput=serial->prepare_review_transport(*noiseTap,noiseEvidence,true,
                 [&](const auto&,const auto&)->std::weak_ptr<const void>{return noiseTransportGrant;});
             QVERIFY(noiseTransportInput&&serial->review_transport_current(*noiseTap,noiseTransportInput));
             QVERIFY(!serial->append_noise(*noiseTap,noiseRequest,noiseResult,[&](const auto& actual)->std::optional<RpPrivateNoiseApproval>{
@@ -17744,6 +17744,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(noiseEvidence->pin().family()));
             }
             if(wholePlan){
+                noiseTransportInput.reset();
+                noiseEvidence.reset();
+                QVERIFY(wholePlan->manifestSlots.back().evidence.expired());
                 if(noiseMode<3){
                     QVERIFY(offline_plan_witness::complete(session.project,*wholePlan,*serial,*three,true));
                     qInfo("AH_OFFLINE_PLAN_MATCH_PASS mode=%d",noiseMode);
