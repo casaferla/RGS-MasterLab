@@ -17454,11 +17454,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return reviewedGrant;
                     });
                 QVERIFY(pairRequest);
-                const auto pair=std::async(std::launch::async,[pairRequest]{return pairRequest->build();}).get();
-                QVERIFY(pair);
-                const auto pin=serial->pin_review(*clipTap,pair);
-                QVERIFY(pin);
-                reviewedClipEvidence=buildPreflight(*serial,*clipTap,pin);
+                const auto clipReviewPair=std::async(std::launch::async,[pairRequest]{return pairRequest->build();}).get();
+                QVERIFY(clipReviewPair);
+                const auto clipReviewPin=serial->pin_review(*clipTap,clipReviewPair);
+                QVERIFY(clipReviewPin);
+                reviewedClipEvidence=buildPreflight(*serial,*clipTap,clipReviewPin);
                 QVERIFY(reviewedClipEvidence&&offline_plan_witness::observe(*reviewedPlan,*serial,
                     *clipTap,reviewedClipEvidence,decisionDispatch));
             }
