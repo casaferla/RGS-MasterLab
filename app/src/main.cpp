@@ -41,6 +41,7 @@
 #include "internal/m18_product_complete_binding.hpp"
 #include "internal/rp_product_raw_session.hpp"
 #include "internal/rp_private_review_main_host.hpp"
+#include "internal/rp_private_offline_main_host.hpp"
 #include "internal/rp_private_review_product_port.hpp"
 #include "internal/rp_dc_reopen_source_dispatch.hpp"
 #include "internal/rp_dc_audition_entry.hpp"
