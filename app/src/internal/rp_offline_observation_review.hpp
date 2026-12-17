@@ -27,6 +27,7 @@ public:
     [[nodiscard]] const std::vector<Row>& rows()const noexcept{return rows_;}
     [[nodiscard]] std::size_t channels()const noexcept{return channels_;}
     [[nodiscard]] std::size_t frames()const noexcept{return frames_;}
+    [[nodiscard]] std::uint64_t sample_rate_hz()const noexcept{return sampleRateHz_;}
     [[nodiscard]] static std::optional<RpOfflineObservationReview> build(
         const RpRestorationObservation& dc,const std::vector<analysis::DehumH1Observation>& hum,
         const RpRawShapeObservation& shape){
@@ -47,6 +48,8 @@ private:
             rows_.push_back({Group::dc,ch,0U,static_cast<std::size_t>(n),*v});
         }
         channels_=count;frames_=static_cast<std::size_t>(n);
+        sampleRateHz_=dc.scope().native_format.sample_rate().value();
+        if(!sampleRateHz_)return false;
         return true;
     }
     [[nodiscard]] bool add_hum(const std::vector<analysis::DehumH1Observation>& hum){
@@ -137,5 +140,6 @@ private:
     std::vector<Row> rows_;
     std::array<std::size_t,2> omitted_{};
     std::size_t channels_{},frames_{};
+    std::uint64_t sampleRateHz_{};
 };
 }
