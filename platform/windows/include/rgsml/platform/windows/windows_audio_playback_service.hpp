@@ -258,11 +258,11 @@ public:
         return NativePairLifetime::independent(protection,audition);
     }
     [[nodiscard]] bool live()const noexcept{
-        return plan_.well_formed()&&!plan_.qualification_only&&external_.independent()&&
+        return plan_.well_formed()&&!plan_.qualification_only&&external_.native_eligible()&&
             lifetime_.live()&&issuerLifetime_.live();
     }
     [[nodiscard]] bool matches_external(const NativeExternalIdentities& external)const noexcept{
-        return live()&&external_.matches(external);
+        return live()&&external.native_eligible()&&external_.matches(external);
     }
     void revoke()noexcept{lifetime_.revoke();}
 private:
