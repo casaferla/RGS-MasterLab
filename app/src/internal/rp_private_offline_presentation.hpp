@@ -72,5 +72,21 @@ public:
             return out;
         }catch(...){return {};}
     }
+    // Both individual trash and completed swipe-out route to the same draft
+    // dismissal. A preview or cancelled gesture supplies no explicit event.
+    [[nodiscard]] static bool reject_row(Roster& roster,Chain& chain,const Token& token,
+        Key key,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return false;
+        const auto view=snapshot(roster,chain,cancel);
+        if(!view||!matches(token,view->token))return false;
+        const auto row=std::find_if(view->rows.begin(),view->rows.end(),
+            [&](const Row& r){return r.key==key&&r.visible();});
+        return row!=view->rows.end()&&roster.reject_row(chain,key,token.revision,true,cancel);
+    }
+private:
+    [[nodiscard]] static bool matches(const Token& a,const Token& b)noexcept{
+        return a.revision==b.revision&&!a.identity.expired()&&!b.identity.expired()&&
+            !a.identity.owner_before(b.identity)&&!b.identity.owner_before(a.identity);
+    }
 };
 }
