@@ -844,6 +844,8 @@ jobs:
           if ($rosterQml.Count -ne 1) { throw 'AH_OFFLINE_ROSTER_QML_MISSING' }
           $scanEntry=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_SCAN_OWNER_PASS dc_full=1 h1_frames=65536 cancel=1 stale=1 native_main=1\s*$')
           if ($scanEntry.Count -ne 1) { throw 'AH_OFFLINE_SCAN_OWNER_WITNESS_MISSING' }
+          $shapeEntry=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_RAW_SHAPE_PASS frames=8640000 channels=2 numerical=1 retirement=1 native_main=1\s*$')
+          if ($shapeEntry.Count -ne 1) { throw 'AH_OFFLINE_RAW_SHAPE_WITNESS_MISSING' }
           $pilotFive=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_FIVE_STAGE_PASS native_main=1\s*$')
           if ($pilotFive.Count -ne 1) { throw 'AH_OFFLINE_PILOT_FIVE_STAGE_MAIN_MISSING' }
           $pilotTrack=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_TRACK_PASS frames=8640000 rate=48000 channels=2 root_ram=([0-9]+) stage_ram=([0-9]+) stage_commit=([0-9]+)\s*$')
