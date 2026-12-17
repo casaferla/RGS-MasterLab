@@ -66,6 +66,16 @@ public:
             return {};
         return Witness{token,key,chainLease,evidence};
     }
+    [[nodiscard]] static Outcome recheck(Roster& roster,Chain& chain,const Tap& tap,
+        const std::shared_ptr<const Evidence>& evidence,const Witness& witness,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return Outcome::explicit_choice_missing;
+        if(stopped(cancel))return Outcome::cancelled;
+        if(!evidence||!same(witness.chain_,chain.review_transport_owner_lifetime())||
+           !same(witness.evidence_,evidence)||witness.evidence_.lock()!=evidence)
+            return Outcome::candidate_not_current;
+        return inspect(roster,chain,tap,evidence,witness.token_,witness.key_,true,cancel);
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     [[nodiscard]] static bool same(const Weak& a,const Weak& b)noexcept{
