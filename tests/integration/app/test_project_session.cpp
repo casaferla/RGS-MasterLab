@@ -17428,6 +17428,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             return proposed;
         }));
         QVERIFY(serial->review_transport_current(*tap,clickTransportInput));
+        const bool verifyclickReconcile=!windowsOwner&&nativeRate==48000&&nativeChannels==2;
+        const auto clickReconcile=verifyclickReconcile?
+            offline_transaction_witness::before_append(*serial,*tap,clickEvidence):std::nullopt;
+        QVERIFY(!verifyclickReconcile||clickReconcile);
         QVERIFY(serial->append_impulse(*tap,request,result,acceptImpulse));
         QVERIFY(!clickTransportInput->structurally_live()&&!serial->review_transport_current(*tap,clickTransportInput));
         QVERIFY(!clickPair->structurally_live()&&!clickPair->channel(false,0));
@@ -17443,6 +17447,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto two=serial->prefix();
         QVERIFY(two&&two->count()==2U+offset&&two->carrier()==result->candidate()&&
             two->digest()==result->digest()&&!serial->downstream_tap_current(*tap));
+        if(verifyclickReconcile){
+            QVERIFY(offline_transaction_witness::after_append(*clickReconcile,*serial,*two,clickEvidence,*intermediate));
+            qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(clickEvidence->pin().family()));
+        }
         if(noiseMode==0)QVERIFY(Commit::preflight_serial_project(session.project,*serial,*two));
         else QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*two));
         QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*intermediate));
