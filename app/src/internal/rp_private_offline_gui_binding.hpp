@@ -28,6 +28,8 @@ public:
     [[nodiscard]] bool can_undo()const noexcept;
     [[nodiscard]] bool can_redo()const noexcept;
     bool refresh();
+    Q_INVOKABLE bool submitKey(const QString& intent,const QString& revisionKey,
+        const QString& target,bool explicitChoice);
 signals:
     void changed();
 private:

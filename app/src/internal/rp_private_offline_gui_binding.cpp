@@ -80,6 +80,32 @@ QVariantList RpPrivateOfflineGuiBinding::families()const{
     }
     return list;
 }
+bool RpPrivateOfflineGuiBinding::submitKey(const QString& intent,const QString& revisionKey,
+    const QString& target,bool explicitChoice){
+    if(!owner()||state_->busy||!explicitChoice||!available()||revisionKey!=revision_key())return false;
+    state_->busy=true;
+    const auto token=state_->view->token;
+    bool ok=false;
+    if(intent==QStringLiteral("trash")||intent==QStringLiteral("swipe")){
+        for(const auto& row:state_->view->rows)if(row.visible()&&decimal(row.key)==target){
+            ok=Presentation::gesture(state_->roster,state_->chain,token,row.key,
+                intent==QStringLiteral("trash")?Presentation::RowGesture::trash:
+                    Presentation::RowGesture::swipe_completed,true);
+            break;
+        }
+    }else if(intent==QStringLiteral("family")){
+        for(const auto& f:state_->view->families)if(f.can_reject()&&family_text(f.family)==target){
+            ok=Presentation::reject_family(state_->roster,state_->chain,token,f.family,true);break;
+        }
+    }else if(target.isEmpty()){
+        if(intent==QStringLiteral("undo"))ok=Presentation::undo(state_->roster,state_->chain,token,true);
+        else if(intent==QStringLiteral("redo"))ok=Presentation::redo(state_->roster,state_->chain,token,true);
+    }
+    state_->view=state_->live()?Presentation::snapshot(state_->roster,state_->chain):std::nullopt;
+    emit changed();
+    state_->busy=false;
+    return ok;
+}
 bool RpPrivateOfflineGuiBinding::refresh(){
     if(!owner()||state_->busy)return false;
     state_->busy=true;
