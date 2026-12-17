@@ -128,6 +128,12 @@ private:
         return e&&!row.owner.expired()&&same(row.owner,chain.review_transport_owner_lifetime())&&
             row.evidence.lock()==e&&same(row.evidence,e);
     }
+    [[nodiscard]] bool save(Decisions next,Chain& chain,const std::atomic<bool>* cancel){
+        if(next==history_[cursor_]||cursor_+1>=historyCapacity_)return false;
+        auto frames=history_;frames.resize(cursor_+1);frames.push_back(std::move(next));
+        if(!scope(chain,cancel))return false;
+        history_.swap(frames);++cursor_;++revision_;return true;
+    }
     struct Guard final{bool& flag;explicit Guard(bool& f):flag(f){flag=true;}~Guard(){flag=false;}};
     [[nodiscard]] static bool same(const Weak& a,const Weak& b)noexcept{
         return !a.owner_before(b)&&!b.owner_before(a);
