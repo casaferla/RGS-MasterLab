@@ -10,6 +10,7 @@
 #include "rp_private_native_handoff_witness.hpp"
 #include "rp_private_native_prepared_product_witness.hpp"
 #include "rp_private_native_candidate_evidence_witness.hpp"
+#include "rp_private_offline_decision_witness.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
 #include "rp_private_full_main_witness.hpp"
@@ -14616,6 +14617,24 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         using Input=RpPrivateReviewTransportInput;
         const auto fail=[](const char* reason){qWarning("AH_PRIVATE_STOPPED_FIXTURE: %s",reason);return false;};
         const auto charges=resources.outstanding();
+        // Exercise the new decision owner on actual five-family typed
+        // candidates, once on the representative isolated 48k stereo row.
+        if(!windowsOwner&&nativeRate==48000&&nativeChannels==2){
+            const auto priorRoute=session.transport.playback_snapshot();
+            const auto priorEpoch=fanout.current_owner_snapshot();
+            if(!priorRoute||!priorEpoch||
+               !offline_decision_witness::sequence(serial,tap,evidence)||
+               !offline_decision_witness::lifecycle(serial,tap,evidence))
+                return fail("offline decision lifecycle");
+            const auto afterRoute=session.transport.playback_snapshot();
+            const auto afterEpoch=fanout.current_owner_snapshot();
+            if(!afterRoute||*afterRoute.value()!=*priorRoute.value()||!afterEpoch||
+               afterEpoch->epoch!=priorEpoch->epoch||afterEpoch->identity!=priorEpoch->identity||
+               resources.outstanding()!=charges||!fanout.can_install_full_product_guards()||
+               !serial.review_preflight_current(tap,evidence))
+                return fail("offline decision mutated owner or route");
+            qInfo("AH_OFFLINE_DECISION_PASS family=%d",static_cast<int>(evidence->pin().family()));
+        }
         auto grant=std::shared_ptr<const void>(std::make_shared<const int>(71));
         bool allowed=true;
         const Input::Authority admit=[&](const auto& exact,const auto& b)->std::weak_ptr<const void>{
@@ -16946,7 +16965,17 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(serial->review_pin_current(*tap,clipPin));
         const auto clipEvidence=buildPreflight(*serial,*tap,clipPin);
         QVERIFY(clipEvidence);
+        auto offlineDraft=RpPrivateOfflineDecision::capture(*serial,*tap,clipEvidence,3,true);
+        QVERIFY(offlineDraft&&offlineDraft->choose(*serial,*tap,1,RpPrivateOfflineDecision::Choice::accept,true));
         const auto clipReplacement=buildPreflight(*serial,*tap,clipPin);
+        QVERIFY(!offlineDraft->snapshot(*serial,*tap)&&
+            !offlineDraft->undo(*serial,*tap,2,true)&&
+            !offlineDraft->choose(*serial,*tap,2,RpPrivateOfflineDecision::Choice::reject,true));
+        const auto freshDraft=RpPrivateOfflineDecision::capture(*serial,*tap,clipReplacement,3,true);
+        QVERIFY(freshDraft&&freshDraft->snapshot(*serial,*tap)&&
+            !freshDraft->snapshot(*serial,*tap)->choice);
+        if(!windowsOwner&&nativeRate==48000&&nativeChannels==2)
+            qInfo("AH_OFFLINE_DECISION_SUPERSEDED_PASS mode=%d",clipMode);
         QVERIFY(clipReplacement&&!clipEvidence->structurally_live()&&
             !serial->review_preflight_current(*tap,clipEvidence));
         QVERIFY(clipEvidence->receipt()==clipReplacement->receipt());
