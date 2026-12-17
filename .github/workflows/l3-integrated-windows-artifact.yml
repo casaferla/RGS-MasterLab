@@ -842,6 +842,10 @@ jobs:
           if ($group.Count -ne 1) { throw 'AH_OFFLINE_ROSTER_GROUP_MISSING' }
           $rosterQml=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_ROSTER_QML_PASS count=15\s*$')
           if ($rosterQml.Count -ne 1) { throw 'AH_OFFLINE_ROSTER_QML_MISSING' }
+          $dehumIdentity=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PLAN_DEHUM_IDENTITY_PASS\s*$')
+          if ($dehumIdentity.Count -ne 8) { throw "AH_OFFLINE_PLAN_DEHUM_IDENTITY_COUNT=$($dehumIdentity.Count)" }
+          $independentScope=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_INDEPENDENT_SCOPE_QML_PASS\s*$')
+          if ($independentScope.Count -ne 1) { throw "AH_OFFLINE_INDEPENDENT_SCOPE_QML_COUNT=$($independentScope.Count)" }
           $liveQml=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_LIVE_QML_INPUT_PASS\s*$')
           if ($liveQml.Count -ne 1) { throw "AH_OFFLINE_LIVE_QML_INPUT_COUNT=$($liveQml.Count)" }
           $guiDecisionRows=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_GUI_DECISION_PASS family=\d+\s*$')
