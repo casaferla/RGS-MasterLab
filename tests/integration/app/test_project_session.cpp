@@ -17914,7 +17914,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 const auto cracklePin=serial->pin_review(*crackleTap,cracklePair);
                 QVERIFY(checkReviewPin(cracklePin,cracklePair,*crackleTap,crackleResult,RpPrivateReviewPin::Family::decrackle));
                 QVERIFY(serial->review_pin_current(*crackleTap,cracklePin));
-                const auto crackleEvidence=buildPreflight(*serial,*crackleTap,cracklePin);
+                auto crackleEvidence=buildPreflight(*serial,*crackleTap,cracklePin);
                 QVERIFY(crackleEvidence&&!serial->review_preflight_current(*noiseTap,crackleEvidence));
                 QVERIFY(qualifyStoppedTransport(*serial,*crackleTap,crackleEvidence,crackleRenderGrant,cracklePairGrant));
                 QVERIFY(!serial->review_pin_current(*noiseTap,cracklePin));
@@ -17957,7 +17957,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 crackleReview.gates[1]=ImpulseSelectionGate::pass;
                 QVERIFY(serial->downstream_tap_current(*crackleTap)&&!serial->complete());
                 const std::shared_ptr<const void> crackleTransportGrant=std::make_shared<const int>(72);
-                const auto crackleTransportInput=serial->prepare_review_transport(*crackleTap,crackleEvidence,true,
+                auto crackleTransportInput=serial->prepare_review_transport(*crackleTap,crackleEvidence,true,
                     [&](const auto&,const auto&)->std::weak_ptr<const void>{return crackleTransportGrant;});
                 QVERIFY(crackleTransportInput&&serial->review_transport_current(*crackleTap,crackleTransportInput));
                 QVERIFY(!serial->append_impulse(*crackleTap,crackleRequest,crackleResult,[&](const auto& actual)->std::optional<RpPrivateImpulseApproval>{
@@ -17991,6 +17991,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(crackleEvidence->pin().family()));
                 }
                 if(wholePlan){
+                    crackleTransportInput.reset();
+                    crackleEvidence.reset();
+                    for(const auto& item:wholePlan->manifestSlots)
+                        if(item.disposition==offline_plan_witness::D::typed_correction)QVERIFY(item.evidence.expired());
                     QVERIFY(offline_plan_witness::complete(session.project,*wholePlan,*serial,*four,!withClip));
                     if(withClip)qInfo("AH_OFFLINE_PLAN_UNREVIEWED_REFUSED_PASS mode=4");
                     else qInfo("AH_OFFLINE_PLAN_MATCH_PASS mode=3");
