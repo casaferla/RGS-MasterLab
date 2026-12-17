@@ -138,4 +138,21 @@ inline bool latch_substitution(const Observation& exact,
     latch->revoke();
     return !changed.independent()&&!ids.matches(changed)&&ids.independent();
 }
+
+inline bool complete_envelope(const Observation& exact,
+    const std::weak_ptr<const void>& protection,const std::weak_ptr<const void>& audition){
+    Session p(Purpose::physical_protection,protection,[](const auto&){return true;});
+    Session a(Purpose::audition_permission,audition,[](const auto&){return true;});
+    if(!p.approve(exact,true)||!a.approve(exact,true))return false;
+    const auto compose=Review::compose_native_admission(p.source(),a.source());
+    const auto pair=compose(exact);
+    if(!pair||!pair->native_eligible_for(exact)||!pair->identities().native_eligible())return false;
+    auto stripped=*pair;
+    stripped.physical_protection.validity.reset();
+    if(!stripped.scoped_for(exact)||stripped.native_eligible_for(exact))return false;
+    stripped=*pair;stripped.audition_permission.validity.reset();
+    if(!stripped.scoped_for(exact)||stripped.native_eligible_for(exact))return false;
+    stripped=*pair;stripped.composition_validity.reset();
+    return stripped.scoped_for(exact)&&!stripped.native_eligible_for(exact);
+}
 }
