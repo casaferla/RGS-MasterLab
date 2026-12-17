@@ -17,6 +17,7 @@ class RpPrivateOfflineGuiBinding final : public QObject {
     Q_PROPERTY(QVariantList families READ families NOTIFY changed)
     Q_PROPERTY(bool canUndo READ can_undo NOTIFY changed)
     Q_PROPERTY(bool canRedo READ can_redo NOTIFY changed)
+    Q_PROPERTY(QString scopeSummary READ scope_summary NOTIFY changed)
 public:
     explicit RpPrivateOfflineGuiBinding(RpPrivateOfflineRoster& roster,
         RpPrivateSerialClosure& chain,bool explicitChoice);
