@@ -829,6 +829,15 @@ jobs:
           }
           if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 180 | Write-Host }
           if ($code -ne 0 -or !(Test-Path -LiteralPath $report) -or !(Select-String -LiteralPath $report -Pattern 'Totals:.* 0 failed,' -Quiet)) { throw "RP_PROJECT_OWNER_FAILED=$code" }
+          $offlineRows=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_DECISION_PASS family=\d+\s*$')
+          if ($offlineRows.Count -ne 15) { throw "AH_OFFLINE_DECISION_COUNT=$($offlineRows.Count)" }
+          foreach ($family in @(0,1,2,3,4)) {
+            if (!(Select-String -LiteralPath $report -Pattern "AH_OFFLINE_DECISION_PASS family=$family\s*$" -Quiet)) { throw "AH_OFFLINE_DECISION_FAMILY_MISSING=$family" }
+          }
+          foreach ($mode in @(0,1,2,3)) {
+            $stale=@(Select-String -LiteralPath $report -Pattern "AH_OFFLINE_DECISION_SUPERSEDED_PASS mode=$mode\s*$")
+            if ($stale.Count -ne 1) { throw "AH_OFFLINE_DECISION_SUPERSEDED_COUNT=$mode/$($stale.Count)" }
+          }
           foreach ($round in @(0,1,2)) {
             $rows=@(Select-String -LiteralPath $report -Pattern "AH_WINDOWS_PRODUCT_PORT_RECOVERY_PASS rate=48000 channels=2 round=$round\s*$")
             if ($rows.Count -ne 1) { throw "AH_WINDOWS_PRODUCT_PORT_RECOVERY_COUNT=$round/$($rows.Count)" }
