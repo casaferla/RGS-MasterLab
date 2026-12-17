@@ -18133,6 +18133,16 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     if(withClip)qInfo("AH_OFFLINE_PLAN_UNREVIEWED_REFUSED_PASS mode=4");
                     else qInfo("AH_OFFLINE_PLAN_MATCH_PASS mode=3");
                 }
+                if(reviewedPlan){
+                    const auto charges=resources.charged_for_owner();
+                    QVERIFY(charges);
+                    QVERIFY(offline_plan_witness::reviewed_end_to_end(session.project,*reviewedPlan,*serial,*four,5));
+                    const auto after=resources.charged_for_owner();
+                    QVERIFY(after&&after->ram==charges->ram&&after->commit==charges->commit);
+                    if(pilotMain)QVERIFY(pilotMain->withdrawOffline(*reviewedPlan->pilot));
+                    QVERIFY(reviewedPlan->pilot->retire(true)&&!reviewedPlan->pilot->binding().available());
+                    qInfo("AH_OFFLINE_PILOT_FIVE_STAGE_PASS native_main=%d",pilotMain?1:0);
+                }
                 QVERIFY(Commit::preflight_serial_project(session.project,*serial,*four));
                 QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*three));
                 QVERIFY(selector.prepared_realization_snapshot()==prepared&&
