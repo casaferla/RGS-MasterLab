@@ -22,6 +22,27 @@ inline QQuickItem* visual_child(QQuickItem* root,const QString& name){
         if(auto* match=visual_child(child,name))return match;
     return nullptr;
 }
+inline bool live_decisions(RpPrivateOfflineRoster& roster,RpPrivateSerialClosure& chain,
+    const RpPrivateOfflineRoster::Tap& tap,const std::shared_ptr<const RpPrivateOfflineRoster::Evidence>& evidence,
+    RpPrivateOfflineRoster::Key key){
+    using Choice=RpPrivateOfflineRoster::Choice;
+    RpPrivateOfflineGuiBinding binding{roster,chain,true};
+    const auto target=QString::number(static_cast<qulonglong>(key));
+    const auto initial=binding.revision_key();
+    if(initial.isEmpty()||binding.submitKey(QStringLiteral("accept"),initial,target,false)||
+       binding.submitKey(QStringLiteral("defer"),initial,QStringLiteral("0"),true)||
+       !binding.submitKey(QStringLiteral("accept"),initial,target,true)||
+       roster.current_choice(chain,tap,evidence,key)!=Choice::accept||
+       binding.submitKey(QStringLiteral("defer"),initial,target,true)||
+       !binding.submitKey(QStringLiteral("defer"),binding.revision_key(),target,true)||
+       roster.current_choice(chain,tap,evidence,key)!=Choice::defer||
+       !binding.submitKey(QStringLiteral("undo"),binding.revision_key(),{},true)||
+       roster.current_choice(chain,tap,evidence,key)!=Choice::accept||
+       !binding.submitKey(QStringLiteral("undo"),binding.revision_key(),{},true)||
+       roster.current_choice(chain,tap,evidence,key))return false;
+    qInfo("AH_OFFLINE_GUI_DECISION_PASS family=%d",static_cast<int>(evidence->pin().family()));
+    return true;
+}
 inline bool sequence(RpPrivateOfflineRoster& roster,RpPrivateSerialClosure& chain){
     using Binding=RpPrivateOfflineGuiBinding;
     const auto fail=[](const char* stage){qWarning("AH_OFFLINE_ROSTER_QML_FAIL stage=%s",stage);return false;};
