@@ -47,10 +47,11 @@ Item {
     }
     function dispatch(gesture) {
         if (!visible || !enabled || !available || !gesture || gesture.owner !== rosterModel
-            || gesture.revision !== rosterModel.revisionKey || !allowed(gesture.intent,gesture.target)) return false
+            || gesture.epoch !== presentationEpoch || gesture.revision !== rosterModel.revisionKey
+            || !allowed(gesture.intent,gesture.target)) return false
         return rosterModel.submitKey(gesture.intent,gesture.revision,gesture.target,true) === true
     }
-    onRosterModelChanged: selectedIndex = 0
+    onRosterModelChanged: { retireGestures(); selectedIndex = 0 }
     onVisibleCountChanged: selectedIndex = Math.max(0,Math.min(selectedIndex,visibleCount-1))
     function completeSwipe(gesture,dx,dy) {
         if (!gesture || gesture.intent !== "swipe" || !Number.isFinite(dx) || !Number.isFinite(dy)
