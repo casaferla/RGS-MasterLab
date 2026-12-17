@@ -34,10 +34,19 @@ inline bool observe(Fixture& f,Chain& c,const Chain::DownstreamTap& tap,
     const std::shared_ptr<const Evidence>& e){
     const auto before=token(f,c);
     if(!before)return fail("observe-token");
-    const auto key=f.roster->observe(c,tap,e,before->revision,true);
+    if(f.pilot->observe(tap,e,*before,false))return fail("observe-explicit");
+    const auto key=f.pilot->observe(tap,e,*before,true);
     const auto pending=token(f,c);
-    if(!key||!pending||!f.roster->choose(c,tap,e,*key,pending->revision,Roster::Choice::accept,true))
+    if(!key||!pending||f.pilot->prepare_stage(tap,e,*pending,*key,true))
+        return fail("observe-pending");
+    auto& binding=f.pilot->binding();
+    const auto target=QString::number(static_cast<qulonglong>(*key));
+    if(!binding.submitKey(QStringLiteral("accept"),binding.revision_key(),target,true))
         return fail("observe-accept");
+    const auto accepted=token(f,c);
+    if(!accepted||f.pilot->prepare_stage(tap,e,*pending,*key,true)||
+       !f.pilot->prepare_stage(tap,e,*accepted,*key,true))
+        return fail("observe-prepare");
     f.manifestSlots.push_back(Slot{tap.ordinal(),D::typed_correction,tap.intent(),*key,e});
     return true;
 }
