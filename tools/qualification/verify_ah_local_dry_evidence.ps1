@@ -58,3 +58,29 @@ if (($fixture | ConvertTo-Json -Compress -Depth 8) -cne
     $fixture.family -cne 'declip' -or $fixture.raw_sha256 -cnotmatch '^[0-9a-f]{64}$' -or
     $fixture.prepared_sha256 -cnotmatch '^[0-9a-f]{64}$' -or $fixture.native_rate_hz -ne 48000 -or
     $fixture.channels -ne 2 -or $fixture.frames -cne '256') { throw 'Fixture log/file identity mismatch' }
+$candidate=$null
+$rows=@($log | Select-String 'AH_LOCAL_CANDIDATE_EVIDENCE\s+(\{.*\})\s*$')
+if ($status -ceq 'OBSERVED') {
+    if ($rows.Count -ne 1) { throw 'Candidate log row missing or duplicated' }
+    $candidate=Read-LocalJson 'candidate.json'
+    if (($candidate | ConvertTo-Json -Compress -Depth 8) -cne
+        (($rows[0].Matches[0].Groups[1].Value | ConvertFrom-Json) | ConvertTo-Json -Compress -Depth 8) -or
+        $candidate.schema -cne 'AH_NATIVE_CANDIDATE_EVIDENCE_V1' -or
+        $candidate.scope -cne 'software_observation_only' -or
+        $candidate.audition_authorized -isnot [bool] -or $candidate.audition_authorized -or
+        $candidate.physical_protection_verified -isnot [bool] -or $candidate.physical_protection_verified -or
+        $candidate.pcm_installed -isnot [bool] -or $candidate.pcm_installed -or
+        $candidate.mode -cne 'finite' -or $candidate.family -ne 0 -or
+        $candidate.native_rate_hz -ne 48000 -or $candidate.channels -ne 2 -or
+        $candidate.last_installation -cne '0' -or $candidate.endpoint_sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+        $candidate.predecessor_sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+        $candidate.candidate_sha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Candidate log/file scope mismatch' }
+    foreach ($arm in @($candidate.A_without_intervention,$candidate.B_with_intervention)) {
+        if ($arm.native_sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+            $arm.projected_sha256 -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid arm hash' }
+    }
+    $equal=$candidate.A_without_intervention.projected_sha256 -ceq $candidate.B_with_intervention.projected_sha256
+    if ($candidate.projected_arms_equal -isnot [bool] -or $candidate.projected_arms_equal -ne $equal) {
+        throw 'Projected arm equality mismatch'
+    }
+} elseif ($rows.Count -ne 0) { throw 'Unexpected candidate row' }
