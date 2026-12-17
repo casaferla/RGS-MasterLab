@@ -23,9 +23,12 @@ inline std::optional<P::Token> token(Fixture& f,Chain& c){
     return P::Token{v->revision,v->identity};
 }
 inline std::optional<Fixture> begin(Chain& chain,const Chain::Intent& dehum){
-    auto r=Roster::capture(chain,8,16,true);
-    if(!r)return {};
-    return Fixture{std::move(r),{{0,D::dehum,dehum,0,{},{},chain.independent_dehum_identity()}}};
+    std::atomic<bool> cancel{true};
+    if(Pilot::capture(chain,8,16,false)||Pilot::capture(chain,8,16,true,&cancel))return {};
+    auto pilot=Pilot::capture(chain,8,16,true);
+    if(!pilot)return {};
+    auto* r=&pilot->roster();
+    return Fixture{std::move(pilot),r,{{0,D::dehum,dehum,0,{},{},chain.independent_dehum_identity()}}};
 }
 inline bool observe(Fixture& f,Chain& c,const Chain::DownstreamTap& tap,
     const std::shared_ptr<const Evidence>& e){
