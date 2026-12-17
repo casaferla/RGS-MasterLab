@@ -298,7 +298,8 @@ Rectangle {
             text: editor.privateRecoveryPending ? "PRIVATE REVIEW · RETIREMENT REQUIRED"
                 : privateReview.visible ? "INTERVENTION A/B · PRIVATE REVIEW"
                 : pairedSelector.valid ? "INTERVENTION A/B · MAIN TRANSPORT"
-                : privateOfflineRoster.visible ? "OFFLINE INTERVENTION DRAFTS · LAB ONLY"
+                : privateOfflineRoster.visible ? (privateOfflineRoster.observationOnly
+                    ? "OFFLINE NUMERICAL OBSERVATIONS · NO REPAIR" : "OFFLINE INTERVENTION DRAFTS · LAB ONLY")
                 : nativeRibbon.nativeDcCurrent ? "VERIFIED APPLIED INTERVENTION · DC"
                 : "No verified intervention regions to display"
             color: editor.secondary

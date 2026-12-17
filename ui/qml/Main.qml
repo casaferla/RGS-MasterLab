@@ -4419,7 +4419,10 @@ ApplicationWindow {
                         h1Model: root.appRpH1Readout
                         privateReviewModel: root.privateAutoHealReviewModel
                         privateOfflineRosterModel: root.privateAutoHealOfflineRosterReady
-                            ? root.privateAutoHealOfflineRosterModel : null
+                            ? root.privateAutoHealOfflineRosterModel
+                            : !root.privateAutoHealOfflineRosterBlocked && root.appRpOfflineScan
+                              && root.appRpOfflineScan.available === true
+                                ? root.appRpOfflineScan : null
                         privateRecoveryKey: root.privateReviewRecoveryKey
                         onPrivateRecoveryCloseRequested: function(key) {
                             root.closePrivateReviewRecovery(key)
