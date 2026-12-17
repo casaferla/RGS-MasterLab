@@ -895,6 +895,19 @@ private:
         },pin.pair_);
         return pairMatches;
     }
+    // A historical row is evidence of the exact reviewed result, never
+    // a live review or grant. Only an independently appended stage can match.
+    [[nodiscard]] bool recorded_historical_matches(const HistoricalReview& value)const{
+        if(value.ordinal>=entries_.size())return false;
+        const auto& entry=entries_[value.ordinal];
+        const auto& trace=entry.reviewTrace;
+        return entry.correction&&entry.disposition==StageDisposition::typed_correction&&
+            recorded_identity(value.intent,entry.intent)&&value.intent.lock()==entry.intent&&
+            entry.input_digest==value.predecessor&&entry.output_digest==value.candidate&&
+            recorded_identity(trace.result,value.result)&&trace.result.lock()==value.result.lock()&&
+            !trace.result.expired()&&recorded_identity(trace.pairGeneration,value.pairGeneration)&&
+            recorded_identity(trace.preflightGeneration,value.preflightGeneration);
+    }
     struct ReviewTrace final {
         std::weak_ptr<const void> result;
         std::weak_ptr<const void> pairGeneration;
