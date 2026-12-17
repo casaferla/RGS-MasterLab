@@ -16996,6 +16996,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
             QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
             QVERIFY(fanout.can_install_full_product_guards());
+            const QJsonObject identityPacket{
+                {"schema","AH_LOCAL_FIXTURE_IDENTITY_V1"},
+                {"raw_sha256",rawDigest},{"prepared_sha256",beforeDigest},
+                {"native_rate_hz",nativeRate},{"channels",nativeChannels},
+                {"frames",QString::number(static_cast<qlonglong>(n))},
+                {"family","declip"},{"fixture","deterministic_declip_mode_0"}
+            };
+            qInfo().noquote()<<"AH_LOCAL_FIXTURE_IDENTITY"<<
+                QString::fromUtf8(QJsonDocument(identityPacket).toJson(QJsonDocument::Compact));
             qInfo("AH_LOCAL_CANDIDATE_DRY_PASS raw_unchanged=1 prepared_unchanged=1 installed=0 played=0");
             return; // No stage acceptance, remaining cases, or publication.
         }
