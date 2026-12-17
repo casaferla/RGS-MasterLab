@@ -17669,6 +17669,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             const auto noiseReconcile=verifynoiseReconcile?
                 offline_transaction_witness::before_append(*serial,*noiseTap,noiseEvidence):std::nullopt;
             QVERIFY(!verifynoiseReconcile||noiseReconcile);
+            if(wholePlan)QVERIFY(offline_plan_witness::observe(*wholePlan,*serial,*noiseTap,noiseEvidence));
             QVERIFY(serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
             QVERIFY(!noiseTransportInput->structurally_live()&&!serial->review_transport_current(*noiseTap,noiseTransportInput));
             QVERIFY(!noisePair->structurally_live()&&!noisePair->channel(false,0));
@@ -17687,6 +17688,13 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             if(verifynoiseReconcile){
                 QVERIFY(offline_transaction_witness::after_append(*noiseReconcile,*serial,*three,noiseEvidence,*two));
                 qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(noiseEvidence->pin().family()));
+            }
+            if(wholePlan){
+                if(noiseMode<3){
+                    QVERIFY(offline_plan_witness::complete(session.project,*wholePlan,*serial,*three,true));
+                    qInfo("AH_OFFLINE_PLAN_MATCH_PASS mode=%d",noiseMode);
+                }else QVERIFY(offline_plan_witness::inspect(session.project,*wholePlan,*serial,*three)==
+                    offline_plan_witness::O::incomplete_or_stale);
             }
             if(noiseMode>=3)QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*three));
             else QVERIFY(Commit::preflight_serial_project(session.project,*serial,*three));
