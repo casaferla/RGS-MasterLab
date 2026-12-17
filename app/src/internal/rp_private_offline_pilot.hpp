@@ -70,6 +70,32 @@ public:
         Guard guard{busy_};
         return Transaction::reconcile(*roster_,chain_,prefix,evidence,witness,true,cancel);
     }
+    struct Report final {
+        Outcome outcome;
+        std::size_t stages=0;
+        std::optional<RpNativePcmDigest> digest{};
+    };
+    // Full offline preflight; the report contains metadata only. In
+    // particular it cannot be consumed by a renderer or Project writer.
+    [[nodiscard]] Report finalize(ProjectSessionViewModel& project,const Token& stamp,
+        bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return {Outcome::explicit_choice_missing};
+        if(stopped(cancel))return {Outcome::cancelled};
+        if(!ready())return {Outcome::roster_unavailable};
+        Guard guard{busy_};
+        try{
+            const auto before=current_token(cancel);
+            if(!before)return {stopped(cancel)?Outcome::cancelled:Outcome::roster_unavailable};
+            if(!same(stamp,*before))return {Outcome::revision_mismatch};
+            const auto prefix=chain_.complete(cancel);
+            if(!prefix)return {stopped(cancel)?Outcome::cancelled:Outcome::incomplete_or_stale};
+            const auto derived=Plan::derive(*roster_,chain_,*prefix,stamp,true,cancel);
+            if(derived.outcome!=Outcome::matched_plan)return {derived.outcome};
+            const auto checked=Plan::inspect(project,*roster_,chain_,*prefix,stamp,derived.slots,true,cancel);
+            if(checked!=Outcome::matched_plan)return {checked};
+            return {checked,prefix->count(),prefix->digest()};
+        }catch(...){return {Outcome::preflight_exception};}
+    }
 private:
     Chain& chain_;
     const std::weak_ptr<const void> chainLease_;
