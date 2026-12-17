@@ -42,7 +42,8 @@ Item {
     }
     function capture(intent,target) {
         if (!visible || !enabled || !allowed(intent,target)) return null
-        return { owner: rosterModel, revision: rosterModel.revisionKey, intent: intent, target: target }
+        return { owner: rosterModel, revision: rosterModel.revisionKey,
+            epoch: presentationEpoch, intent: intent, target: target }
     }
     function dispatch(gesture) {
         if (!visible || !enabled || !available || !gesture || gesture.owner !== rosterModel
