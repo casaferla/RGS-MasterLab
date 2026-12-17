@@ -112,6 +112,14 @@ inline bool sequence(RpPrivateOfflineRoster& roster,RpPrivateSerialClosure& chai
     Binding binding{roster,chain,true};
     if(!binding.available()||binding.rows().size()!=15||binding.families().size()!=5||
        binding.can_undo()||!binding.can_redo())return fail("initial-native");
+    const auto scope=binding.scope_summary();
+    if(scope!=QStringLiteral("DH stage recorded · DC diagnostic only")||
+       chain.independent_dehum_identity().expired())return fail("independent-scope");
+    const auto scopeRevision=binding.revision_key();
+    if(binding.submitKey(QStringLiteral("family"),scopeRevision,QStringLiteral("Dehum"),true)||
+       binding.submitKey(QStringLiteral("family"),scopeRevision,QStringLiteral("DC"),true)||
+       binding.revision_key()!=scopeRevision||binding.scope_summary()!=scope)
+        return fail("independent-scope-no-draft-authority");
     const auto first=binding.rows().front().toMap().value(QStringLiteral("key")).toString();
     const auto family=binding.rows().front().toMap().value(QStringLiteral("family")).toString();
     if(first.isEmpty()||family.isEmpty()||
