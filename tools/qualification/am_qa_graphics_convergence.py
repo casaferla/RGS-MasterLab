@@ -53,4 +53,29 @@ for expected in (
 for unexpected in ('Rimuovi', 'Annulla', 'Conferma'):
     assert unexpected not in chain, unexpected
 
+# The two Review affordances must toggle actual panel visibility, not merely
+# re-request opening. All three copy surfaces must use the same dispatcher.
+toggle = main.split("function toggleResults() {", 1)[1].split("}", 1)[0]
+assert "if (autoMatchResultsPanel.visible) closeResults()" in toggle
+assert "else openResults()" in toggle
+direct_review = main.split('objectName: "autoMatchDirectReview"', 1)[1].split(
+    'objectName: "autoMatchDirectApply"', 1)[0]
+assert "selected: autoMatchResultsPanel.visible" in direct_review
+assert "autoMatchAmounts.toggleResults()" in direct_review
+for name in ("menuCopyAutoMatchVerification", "autoMatchCopyVerificationDiagnostics",
+             "autoMatchReviewCopyVerification"):
+    section = main.split(f'objectName: "{name}"', 1)[1].split("objectName:", 1)[0]
+    assert "root.autoMatchVerificationAvailable" in section
+    assert "root.copyAutoMatchVerification()" in section
+for name in ("menuCopyAutoMatchDiagnostics", "autoMatchCopyFailureDiagnostics",
+             "autoMatchReviewCopyDiagnostics"):
+    section = main.split(f'objectName: "{name}"', 1)[1].split("objectName:", 1)[0]
+    assert "root.autoMatchDiagnosticsAvailable" in section
+    assert "root.copyAutoMatchDiagnostics()" in section
+knob = read("ui/qml/StudioMatchKnob.qml")
+assert "endpointHistorical && endpointMeasured" in knob
+assert "endpointMeasured && !endpointHistorical ? endpointValue : 0" in knob
+assert 'Historical measurement — not current PCM' in main
+print("AM_QA_HISTORY_STATIC_AUDIT_PASS")
+
 print("AM_QA_GRAPHICS_STATIC_AUDIT_PASS")
