@@ -17162,6 +17162,17 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(after&&wholeClipPlan->roster->undo(*serial,after->revision,true));
                 QVERIFY(offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final)==
                     offline_plan_witness::O::matched_plan);
+                const auto savedSlot=wholeClipPlan->slots[1];
+                session.project.set_private_canonical_epoch_probe([&](std::uint64_t epochValue){
+                    wholeClipPlan->slots[1].row=0;
+                    return realProbe(epochValue);
+                });
+                const auto manifestOutcome=offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final);
+                session.project.set_private_canonical_epoch_probe(realProbe);
+                wholeClipPlan->slots[1]=savedSlot;
+                QVERIFY(manifestOutcome==offline_plan_witness::O::manifest_changed);
+                QVERIFY(offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final)==
+                    offline_plan_witness::O::matched_plan);
                 qInfo("AH_OFFLINE_PLAN_PROJECT_REENTRY_PASS");
             }
             qInfo("AH_OFFLINE_PLAN_CLIP_MATCH_PASS mode=%d",clipMode);

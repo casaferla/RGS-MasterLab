@@ -23,7 +23,7 @@ public:
         explicit_choice_missing,cancelled,roster_unavailable,revision_mismatch,
         incomplete_or_stale,slot_count_mismatch,slot_identity_mismatch,
         decision_not_accepted,review_not_matched,extra_accepted_row,
-        project_refused,matched_plan
+        project_refused,manifest_changed,preflight_exception,matched_plan
     };
     // The existing Project owner performs all independent admission checks.
     // The final pass is callback-free; no new authority or publication path.
@@ -32,13 +32,35 @@ public:
         const std::atomic<bool>* cancel=nullptr){
         if(!explicitChoice)return Outcome::explicit_choice_missing;
         if(stopped(cancel))return Outcome::cancelled;
-        const auto before=structural(roster,chain,pin,token,slots,cancel);
-        if(before!=Outcome::matched_plan)return before;
-        if(!RpOrdinaryProjectCommit::preflight_serial_project(project,chain,pin,cancel))
-            return stopped(cancel)?Outcome::cancelled:Outcome::project_refused;
-        return structural(roster,chain,pin,token,slots,cancel);
+        try{
+            const auto stamp=token;
+            const auto captured=slots;
+            const auto prefix=pin;
+            const auto before=structural(roster,chain,prefix,stamp,captured,cancel);
+            if(before!=Outcome::matched_plan)return before;
+            if(!RpOrdinaryProjectCommit::preflight_serial_project(project,chain,prefix,cancel))
+                return stopped(cancel)?Outcome::cancelled:Outcome::project_refused;
+            if(stopped(cancel))return Outcome::cancelled;
+            if(stamp.revision!=token.revision||!identity(stamp.identity,token.identity)||
+               !same_manifest(captured,slots)||!chain.structural_closure_current(pin))
+                return Outcome::manifest_changed;
+            return structural(roster,chain,prefix,stamp,captured,cancel);
+        }catch(...){return Outcome::preflight_exception;}
     }
 private:
+    template<class A,class B>
+    [[nodiscard]] static bool same_owner(const std::weak_ptr<A>& a,const std::weak_ptr<B>& b)noexcept{
+        return !a.owner_before(b)&&!b.owner_before(a);
+    }
+    [[nodiscard]] static bool same_manifest(const std::vector<Slot>& a,const std::vector<Slot>& b)noexcept{
+        if(a.size()!=b.size())return false;
+        for(std::size_t i=0;i<a.size();++i){
+            if(a[i].ordinal!=b[i].ordinal||a[i].disposition!=b[i].disposition||a[i].row!=b[i].row||
+               !same_owner(a[i].intent,b[i].intent)||a[i].intent.lock()!=b[i].intent.lock()||
+               !same_owner(a[i].evidence,b[i].evidence)||a[i].evidence.lock()!=b[i].evidence.lock())return false;
+        }
+        return true;
+    }
     [[nodiscard]] static Outcome structural(Roster& roster,Chain& chain,const Chain::PrefixPin& pin,
         const Token& token,const std::vector<Slot>& slots,const std::atomic<bool>* cancel){
         if(stopped(cancel))return Outcome::cancelled;
