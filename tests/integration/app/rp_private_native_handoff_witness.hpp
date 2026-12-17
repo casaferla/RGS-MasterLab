@@ -29,4 +29,23 @@ inline bool explicit_sequence(const Observation& exact,const Weak& protection,co
     return h.revoke()&&!pair->native_eligible_for(exact)&&!compose(exact)&&
         h.phase()==Handoff::Phase::terminal;
 }
+
+inline bool refusal(const Observation& exact,const Observation& other,const Weak& protection,const Weak& audition){
+    unsigned pCalls=0,aCalls=0;
+    bool allow=true;
+    const auto p=[&](const auto&){++pCalls;return allow;};
+    const auto a=[&](const auto&){++aCalls;return true;};
+    Handoff wrong(exact,protection,p,audition,a);
+    if(wrong.approve_protection(other,true)||pCalls||aCalls||
+        wrong.phase()!=Handoff::Phase::terminal||wrong.approve_protection(exact,true))return false;
+    Handoff alias(exact,protection,p,protection,a);
+    if(alias.approve_protection(exact,true)||pCalls||aCalls)return false;
+    Handoff withdrawn(exact,protection,p,audition,a);
+    if(!withdrawn.approve_protection(exact,true))return false;
+    allow=false;
+    if(withdrawn.approve_audition(exact,true)||pCalls!=2||aCalls||
+        withdrawn.phase()!=Handoff::Phase::terminal)return false;
+    allow=true;
+    return !withdrawn.approve_audition(exact,true)&&!withdrawn.take_sources(exact,true);
+}
 }
