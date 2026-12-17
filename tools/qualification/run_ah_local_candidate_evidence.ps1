@@ -32,3 +32,46 @@ function Read-CandidateReport([string[]]$Lines) {
     }
     return [pscustomobject]@{status=$kind;packet=$packet}
 }
+if (!$SelfTest) {
+    $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+    $exe=Join-Path $root 'benchmark/rgsml_project_session_tests.exe'
+    $qt=Join-Path $root 'bin'
+    $provenance=Join-Path $root 'L3_ARTIFACT_PROVENANCE.txt'
+    foreach ($required in @($exe,(Join-Path $qt 'Qt6Core.dll'),$provenance)) {
+        if (!(Test-Path -LiteralPath $required -PathType Leaf)) { throw "Extract the complete NON-FQ artifact: missing $required" }
+    }
+    if (!$ReportDirectory) { $ReportDirectory=Join-Path $env:TEMP ('RGSML-AH-DRY-'+[guid]::NewGuid().ToString('N')) }
+    if (Test-Path -LiteralPath $ReportDirectory) { throw 'Report directory already exists' }
+    $dir=(New-Item -ItemType Directory -Path $ReportDirectory).FullName
+    Write-Host "Local report directory: $dir"
+    Copy-Item -LiteralPath $provenance -Destination $dir
+    $report=Join-Path $dir 'qt-report.txt'
+    $keys=@('PATH','QT_QPA_PLATFORM','QT_QUICK_BACKEND','RGSML_PLAYBACK_FIR_ROOT','QTEST_FUNCTION_TIMEOUT','RGSML_AH_LOCAL_DRY_ONLY','RGSML_AH_QML_WORKER_TEST')
+    $previous=@{}
+    foreach ($key in $keys) { $previous[$key]=[Environment]::GetEnvironmentVariable($key,'Process') }
+    try {
+        $env:PATH="$(Split-Path -Parent $exe);$qt;$env:PATH"
+        $env:QT_QPA_PLATFORM='offscreen'
+        $env:QT_QUICK_BACKEND='software'
+        $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $qt 'resources/fir'
+        $env:QTEST_FUNCTION_TIMEOUT='600000'
+        $env:RGSML_AH_LOCAL_DRY_ONLY='1'
+        Remove-Item Env:RGSML_AH_QML_WORKER_TEST -ErrorAction SilentlyContinue
+        & $exe 'rpDehumSerialProjectPreflight:48000-2-windows-dry' -maxwarnings 0 -o "$report,txt"
+        $code=$LASTEXITCODE
+        @("exit_code=$code","test_executable_sha256=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)","physical_playback=NOT_RUN") |
+            Set-Content -LiteralPath (Join-Path $dir 'execution.txt') -Encoding utf8
+        if ($code -ne 0 -or !(Test-Path -LiteralPath $report)) { throw "Native dry diagnostic failed: $code" }
+        $lines=Get-Content -LiteralPath $report
+        if (!($lines | Select-String 'PASS\s+:.*::rpDehumSerialProjectPreflight\(48000-2-windows-dry\)') -or
+            !($lines | Select-String 'Totals:.* 0 failed, 0 skipped,')) { throw 'Exact dry test row missing or failed' }
+        $result=Read-CandidateReport $lines
+        $result.status | Set-Content -LiteralPath (Join-Path $dir 'status.txt') -Encoding ascii
+        if ($null -ne $result.packet) {
+            $result.packet | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $dir 'candidate.json') -Encoding utf8
+        }
+        Write-Host "AH_LOCAL_DRY_RESULT=$($result.status); physical_playback=NOT_RUN"
+    } finally {
+        foreach ($key in $keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
+    }
+}
