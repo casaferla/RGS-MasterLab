@@ -64,8 +64,20 @@ public:
                 rows_.push_back({Group::plateau,ch,item.begin,item.length,item.value});
             }
         }
-        return true;
+        for(std::size_t ch=0;ch<channels_;++ch){
+            const auto& list=shape.channel[ch].curvature_peaks;
+            if(list.count>list.entries.size()||list.total<list.count)return false;
+            omitted_[1]+=list.omitted();
+            for(std::size_t i=0;i<list.count;++i){
+                const auto& item=list.entries[i];
+                if(item.frame==0U||item.frame>=frames_-1U||!std::isfinite(item.score)||
+                   item.score<=0.||item.score>4.)return false;
+                rows_.push_back({Group::impulse,ch,item.frame,1U,item.score});
+            }
+        }
+        return rows_.size()<=capacity;
     }
+    [[nodiscard]] std::size_t omitted_impulses()const noexcept{return omitted_[1];}
     [[nodiscard]] std::size_t omitted_plateaus()const noexcept{return omitted_[0];}
 private:
     std::vector<Row> rows_;
