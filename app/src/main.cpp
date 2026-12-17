@@ -48,6 +48,7 @@
 #include "rp_dc_analysis_view_model.hpp"
 #include "internal/rp_dehum_h1_projection.hpp"
 #include "rp_dehum_h1_readout_view_model.hpp"
+#include "rp_offline_scan_view_model.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/offline_playback_admission.hpp"
 #include "terminal_monitor_view_model.hpp"
@@ -1554,6 +1555,7 @@ int main(int argc, char* argv[])
     previewController.bind_rp_intervention_activity(rpDcActivity);
     terminalMonitorViewModel.bind_rp_intervention_activity(rpDcActivity);
     terminalProductActivation.bind_rp_intervention_activity(rpDcActivity);
+    const auto rpOfflineScanActivity=std::make_shared<std::atomic<bool>>(false);
     rgsml::app::internal::M21PrivateProductAnalysisCoordinator
         m21AnalysisCoordinator{
             m18Controllers,m18Fanout,auditionSelector,goldSelection,
@@ -1561,8 +1563,9 @@ int main(int argc, char* argv[])
             [&previewController] {
                 return previewController.published_preview_matches_current_bindings();
             },
-            [&autoMatchViewModel,&rpDcCoordinator,&rpH1Coordinator,rpDcActivity] {
-                return !rpDcActivity->load(std::memory_order_acquire)&&
+            [&autoMatchViewModel,&rpDcCoordinator,&rpH1Coordinator,rpDcActivity,rpOfflineScanActivity] {
+                return !rpOfflineScanActivity->load(std::memory_order_acquire)&&
+                    !rpDcActivity->load(std::memory_order_acquire)&&
                     !autoMatchViewModel.busy()&&!rpDcCoordinator.busy()&&!rpH1Coordinator.busy();}};
     rgsml::app::RpDcAnalysisViewModel rpDcViewModel{rpDcCoordinator,
         [&autoMatchViewModel,&m21AnalysisCoordinator,&playbackTransport,&m18ExportViewModel,&rpH1Coordinator,rpDcActivity]{
@@ -1578,6 +1581,7 @@ int main(int argc, char* argv[])
         projectSession,auditionSelector,sourceSelection,m18Fanout,rpRawSession,playbackTransport,
         [&,rpRawPreview]{
             return rpRawPreview&&!projectSession.degraded()&&
+                !rpOfflineScanActivity->load(std::memory_order_acquire)&&
                 !projectSession.is_committing_project_open()&&
                 !rpDcCoordinator.busy()&&!rpH1Coordinator.busy()&&!m21AnalysisCoordinator.busy()&&
                 !autoMatchViewModel.busy()&&!autoMatchViewModel.adoption_pending()&&
@@ -1623,6 +1627,42 @@ int main(int argc, char* argv[])
             &rgsml::app::RpDehumH1ReadoutViewModel::refresh);
         rpH1ReadoutTimer.start();
     }
+    // Ordinary GUI diagnostic entry. Real transport, project, owner and
+    // resource checks; no synthetic fixture authority or correction path.
+    QPointer<QObject> rpOfflineScanRoot;
+    using OfflineScan=rgsml::app::internal::RpOfflineDiagnosticScan;
+    OfflineScan rpOfflineScan{auditionSelector,sourceSelection,m18Fanout,
+        rpDcCoordinator,rpH1Coordinator,
+        [&]{
+            return rpRawPreview&&!rpRawEvidence&&rpOfflineScanRoot&&
+                rpOfflineScanRoot->property("privateAutoHealOfflineRosterBlocked").isValid()&&
+                !rpOfflineScanRoot->property("privateAutoHealOfflineRosterBlocked").toBool()&&
+                !rpOfflineScanRoot->property("privateAutoHealOfflineRosterReady").toBool()&&
+                !projectSession.degraded()&&!projectSession.is_committing_project_open()&&
+                !rpDcActivity->load(std::memory_order_acquire)&&
+                !m21AnalysisCoordinator.busy()&&!autoMatchViewModel.busy()&&
+                !autoMatchViewModel.adoption_pending()&&!autoMatchViewModel.transfer_ready()&&
+                !autoMatchViewModel.transfer_listening()&&!m18ExportViewModel.export_in_progress()&&
+                !previewController.native_work_outstanding()&&
+                !terminalProductActivation.rp_intervention_conflict()&&
+                !prepareRateAdvisor.native_calibration_work_outstanding()&&
+                !privateTerminalRenderer.native_work_outstanding()&&
+                privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
+                !privateProductSession.monitoring_transaction_active()&&
+                !terminalMonitorViewModel.monitor_preparing()&&!terminalMonitorViewModel.monitor_cancelling()&&
+                !terminalMonitorViewModel.monitor_exclusive()&&
+                rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot());
+        },[&]{
+            return rgsml::app::offline::current_resource_sample_unadjusted(
+                rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot()));
+        },[] {return OfflineScan::Ledger::Clock::now();},rpOfflineScanActivity};
+    rpDcViewModel.set_offline_scan_lock([&rpOfflineScan]{return rpOfflineScan.holds_diagnostics();});
+    rgsml::app::RpOfflineScanViewModel rpOfflineScanViewModel{rpOfflineScan};
+    QTimer rpOfflineScanTimer;
+    rpOfflineScanTimer.setInterval(125);
+    QObject::connect(&rpOfflineScanTimer,&QTimer::timeout,&rpOfflineScanViewModel,
+        &rgsml::app::RpOfflineScanViewModel::refresh);
+    if(rpRawPreview&&!rpRawEvidence)rpOfflineScanTimer.start();
     QTimer m21AnalysisPollTimer;
     m21AnalysisPollTimer.setInterval(250);
     QObject::connect(&m21AnalysisPollTimer,&QTimer::timeout,
@@ -1806,6 +1846,8 @@ int main(int argc, char* argv[])
     engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
     engine.rootContext()->setContextProperty(
         QStringLiteral("rpDcAnalysisViewModel"),&rpDcViewModel);
+    engine.rootContext()->setContextProperty(QStringLiteral("rpOfflineScanViewModel"),
+        static_cast<QObject*>(rpRawPreview&&!rpRawEvidence?&rpOfflineScanViewModel:nullptr));
     engine.rootContext()->setContextProperty(
         QStringLiteral("rpDehumH1ReadoutViewModel"),
         static_cast<QObject*>(rpRawPreview?&rpH1Readout:nullptr));
@@ -1919,6 +1961,7 @@ int main(int argc, char* argv[])
     engine.loadFromModule("Rgsml.Ui", "Main");
     if(!engine.rootObjects().isEmpty()&&!privateReviewPort.set_root(*engine.rootObjects().first()))
         return EXIT_FAILURE;
+    if(!engine.rootObjects().isEmpty())rpOfflineScanRoot=engine.rootObjects().first();
 
     // Explicit, local Windows evidence harness. Requires a usable native
     // output device; never counted as a headless CI or formal audio proof.
