@@ -17,6 +17,29 @@ public:
         explicit_choice_missing,cancelled,roster_unavailable,revision_mismatch,
         candidate_not_current,pending,rejected,deferred,accepted_draft
     };
+    // A positive result is only the exact current draft choice. All
+    // independently required module, stage and Project gates still apply.
+    [[nodiscard]] static Outcome inspect(Roster& roster,Chain& chain,const Tap& tap,
+        const std::shared_ptr<const Evidence>& evidence,const Token& token,Key key,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return Outcome::explicit_choice_missing;
+        if(stopped(cancel))return Outcome::cancelled;
+        const auto snapshot=roster.snapshot(chain,cancel);
+        if(stopped(cancel))return Outcome::cancelled;
+        if(!snapshot)return Outcome::roster_unavailable;
+        if(snapshot->revision!=token.revision||!same(snapshot->identity,token.identity))
+            return Outcome::revision_mismatch;
+        const auto current=roster.current_observation(chain,tap,evidence,key,token.revision,cancel);
+        if(stopped(cancel))return Outcome::cancelled;
+        if(!current)return Outcome::candidate_not_current;
+        if(!current->choice)return Outcome::pending;
+        switch(*current->choice){
+            case Choice::accept:return Outcome::accepted_draft;
+            case Choice::reject:return Outcome::rejected;
+            case Choice::defer:return Outcome::deferred;
+        }
+        return Outcome::candidate_not_current;
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     [[nodiscard]] static bool same(const Weak& a,const Weak& b)noexcept{
