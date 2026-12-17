@@ -53,6 +53,31 @@ inline bool sequence(Chain& chain,const Tap& tap,const std::shared_ptr<const Evi
        P::recheck(*r,chain,tap,e,*witness,false)!=O::explicit_choice_missing||
        P::recheck(*r,chain,tap,e,*witness,true,&cancel)!=O::cancelled)
         return fail("accepted-witness");
-    return true;
+    const auto other=Roster::capture(chain,2,8,true);
+    if(!other)return fail("foreign-roster");
+    const auto foreign=token(*other,chain);
+    if(!foreign||P::inspect(*other,chain,tap,e,*accepted,*key,true)!=O::revision_mismatch||
+       P::recheck(*other,chain,tap,e,*witness,true)!=O::revision_mismatch||
+       P::inspect(*r,chain,tap,e,P::Token{accepted->revision,foreign->identity},*key,true)!=O::revision_mismatch)
+        return fail("foreign-identity");
+    const auto crossThread=std::async(std::launch::async,[&]{
+        return P::inspect(*r,chain,tap,e,*accepted,*key,true)==O::roster_unavailable;
+    }).get();
+    if(!crossThread)return fail("foreign-thread");
+    if(!r->undo(chain,accepted->revision,true))return fail("undo");
+    const auto undone=token(*r,chain);
+    if(!undone||P::inspect(*r,chain,tap,e,*undone,*key,true)!=O::rejected||
+       P::recheck(*r,chain,tap,e,*witness,true)!=O::revision_mismatch||
+       !r->redo(chain,undone->revision,true))return fail("undo-invalidates");
+    const auto redone=token(*r,chain);
+    if(!redone||P::recheck(*r,chain,tap,e,*witness,true)!=O::revision_mismatch||
+       P::inspect(*r,chain,tap,e,*redone,*key,true)!=O::accepted_draft)
+        return fail("redo-does-not-revive");
+    const auto fresh=P::capture(*r,chain,tap,e,*redone,*key,true);
+    if(!fresh||P::recheck(*r,chain,tap,e,*fresh,true)!=O::accepted_draft)return fail("fresh-witness");
+    r->invalidate();
+    if(P::recheck(*r,chain,tap,e,*fresh,true)!=O::roster_unavailable)
+        return fail("invalidated-roster");
+    return chain.review_preflight_current(tap,e);
 }
 }
