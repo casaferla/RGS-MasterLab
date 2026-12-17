@@ -377,6 +377,7 @@ Rectangle {
                 anchors.margins: 5
                 rosterModel: editor.privateOfflineRosterModel
                 presentationDetached: editor.detached
+                dcDiagnosticState: editor.dcInsight
                 accent: editor.accent
                 foreground: editor.foreground
                 secondary: editor.secondary

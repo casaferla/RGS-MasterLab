@@ -9,6 +9,10 @@ Item {
     implicitHeight: 72
     property var rosterModel: null
     property bool presentationDetached: false
+    // Existing independent O1 observation only, never a serial DC stage.
+    property int dcDiagnosticState: 0
+    readonly property string dcDiagnosticDetail: dcDiagnosticState === 1 ? " · RAW scan"
+        : dcDiagnosticState === 2 ? " · RAW measured" : ""
     // Captured gestures must not survive a hidden, disabled, reparented
     // or replaced presentation even when the native revision is unchanged.
     property double presentationEpoch: 0
@@ -70,8 +74,8 @@ Item {
             elide: Text.ElideRight
             color: root.accent; font.pixelSize: 10
             text: "DRAFT ONLY · " + root.visibleCount
-                + (root.scopeSummary.length > 0 ? " · " + root.scopeSummary : " observations")
-            Accessible.description: root.scopeSummary
+                + (root.scopeSummary.length > 0 ? " · " + root.scopeSummary + root.dcDiagnosticDetail : " observations")
+            Accessible.description: root.scopeSummary + root.dcDiagnosticDetail
         }
         Button {
             id: undoButton
