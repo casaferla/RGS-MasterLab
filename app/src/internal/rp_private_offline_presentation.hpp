@@ -72,6 +72,18 @@ public:
             return out;
         }catch(...){return {};}
     }
+    // Accept/defer only the exact live observation, never a historical
+    // alternative or a hidden rejected row. The roster rechecks authority.
+    [[nodiscard]] static bool choose_row(Roster& roster,Chain& chain,const Token& token,
+        Key key,Choice choice,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||(choice!=Choice::accept&&choice!=Choice::defer))return false;
+        const auto view=snapshot(roster,chain,cancel);
+        if(!view||!matches(token,view->token))return false;
+        const auto row=std::find_if(view->rows.begin(),view->rows.end(),
+            [&](const Row& r){return r.key==key&&r.visible()&&r.generation_retained;});
+        return row!=view->rows.end()&&roster.choose_current(chain,key,token.revision,
+            choice,explicitChoice,cancel);
+    }
     // Both individual trash and completed swipe-out route to the same draft
     // dismissal. A preview or cancelled gesture supplies no explicit event.
     [[nodiscard]] static bool reject_row(Roster& roster,Chain& chain,const Token& token,
