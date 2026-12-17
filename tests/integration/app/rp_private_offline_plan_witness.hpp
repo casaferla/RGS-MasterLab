@@ -43,7 +43,8 @@ inline bool observe(Fixture& f,Chain& c,const Chain::DownstreamTap& tap,
         return fail("observe-pending");
     auto& binding=f.pilot->binding();
     const auto target=QString::number(static_cast<qulonglong>(*key));
-    if(!binding.submitKey(QStringLiteral("accept"),binding.revision_key(),target,true))
+    if(dispatch?!dispatch(*f.pilot,*key):
+        !binding.submitKey(QStringLiteral("accept"),binding.revision_key(),target,true))
         return fail("observe-accept");
     const auto accepted=token(f,c);
     if(!accepted||f.pilot->prepare_stage(tap,e,*pending,*key,true))
