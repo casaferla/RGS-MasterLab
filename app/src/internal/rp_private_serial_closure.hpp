@@ -803,7 +803,7 @@ public:
            entry.input_digest!=pin.predecessorDigest_||entry.output_digest!=pin.candidateDigest_||
            !recorded_identity(trace.preflightGeneration,evidence->generation_))return false;
         const bool pairMatches=std::visit([&](const auto& pair){
-            return pair&&recorded_identity(trace.result,pair->result_)&&
+            return pair&&trace.result.lock()==pair->result_&&recorded_identity(trace.result,pair->result_)&&
                 recorded_identity(trace.pairGeneration,pair->generation_);
         },pin.pair_);
         return pairMatches&&!stopped(cancel)&&!revoked_&&matches_prefix(prefixPin)&&root_current();
