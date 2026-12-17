@@ -39,6 +39,7 @@ Item {
         return rosterModel.submitKey(gesture.intent,gesture.revision,gesture.target,true) === true
     }
     onRosterModelChanged: selectedIndex = 0
+    onVisibleCountChanged: selectedIndex = Math.max(0,Math.min(selectedIndex,visibleCount-1))
     function completeSwipe(gesture,dx,dy) {
         if (!gesture || gesture.intent !== "swipe" || !Number.isFinite(dx) || !Number.isFinite(dy)
             || Math.abs(dx) < 36 || Math.abs(dx) <= 1.5*Math.abs(dy)) return false

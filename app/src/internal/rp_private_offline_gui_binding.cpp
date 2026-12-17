@@ -35,6 +35,7 @@ struct RpPrivateOfflineGuiBinding::State final {
     std::weak_ptr<const void> rosterLease;
     std::optional<Presentation::View> view;
     bool busy=false;
+    struct Guard final{bool& flag;explicit Guard(bool& f):flag(f){flag=true;}~Guard(){flag=false;}};
     State(RpPrivateOfflineRoster& r,RpPrivateSerialClosure& c,bool choice)
         :roster(r),chain(c),chainLease(c.review_transport_owner_lifetime()){
         if(choice){view=Presentation::snapshot(roster,chain);if(view)rosterLease=view->token.identity;}
@@ -83,7 +84,7 @@ QVariantList RpPrivateOfflineGuiBinding::families()const{
 bool RpPrivateOfflineGuiBinding::submitKey(const QString& intent,const QString& revisionKey,
     const QString& target,bool explicitChoice){
     if(!owner()||state_->busy||!explicitChoice||!available()||revisionKey!=revision_key())return false;
-    state_->busy=true;
+    State::Guard guard{state_->busy};
     const auto token=state_->view->token;
     bool ok=false;
     if(intent==QStringLiteral("trash")||intent==QStringLiteral("swipe")){
@@ -103,16 +104,14 @@ bool RpPrivateOfflineGuiBinding::submitKey(const QString& intent,const QString& 
     }
     state_->view=state_->live()?Presentation::snapshot(state_->roster,state_->chain):std::nullopt;
     emit changed();
-    state_->busy=false;
     return ok;
 }
 bool RpPrivateOfflineGuiBinding::refresh(){
     if(!owner()||state_->busy)return false;
-    state_->busy=true;
+    State::Guard guard{state_->busy};
     state_->view=state_->live()?Presentation::snapshot(state_->roster,state_->chain):std::nullopt;
     const bool ok=available();
     emit changed();
-    state_->busy=false;
     return ok;
 }
 }
