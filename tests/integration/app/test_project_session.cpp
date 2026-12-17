@@ -17889,6 +17889,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     return proposed;
                 }));
                 QVERIFY(serial->review_transport_current(*crackleTap,crackleTransportInput));
+                const bool verifycrackleReconcile=!windowsOwner&&nativeRate==48000&&nativeChannels==2;
+                const auto crackleReconcile=verifycrackleReconcile?
+                    offline_transaction_witness::before_append(*serial,*crackleTap,crackleEvidence):std::nullopt;
+                QVERIFY(!verifycrackleReconcile||crackleReconcile);
                 QVERIFY(serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
                 QVERIFY(!crackleTransportInput->structurally_live()&&!serial->review_transport_current(*crackleTap,crackleTransportInput));
                 QVERIFY(!cracklePair->structurally_live()&&!cracklePair->channel(false,0));
@@ -17904,6 +17908,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 const auto four=serial->complete();
                 QVERIFY(four&&four->count()==4U+offset&&four->carrier()==crackleResult->candidate()&&
                     four->digest()==crackleResult->digest()&&!serial->downstream_tap_current(*crackleTap));
+                if(verifycrackleReconcile){
+                    QVERIFY(offline_transaction_witness::after_append(*crackleReconcile,*serial,*four,crackleEvidence,*three));
+                    qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(crackleEvidence->pin().family()));
+                }
                 QVERIFY(Commit::preflight_serial_project(session.project,*serial,*four));
                 QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*three));
                 QVERIFY(selector.prepared_realization_snapshot()==prepared&&
