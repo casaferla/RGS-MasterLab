@@ -14733,6 +14733,25 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(scanMain.observationGesture(QStringLiteral("trash"),QStringLiteral("1")));
         QVERIFY(scanMain.matchesObservationReview(&scanVm,6)&&!scanVm.can_redo());
         const auto retiredRevision=scanVm.revision_key();
+        QVERIFY(scanVm.diagnostic_report(initialRevision).isEmpty());
+        const auto finalReport=scanVm.diagnostic_report(retiredRevision);
+        QVERIFY(!finalReport.isEmpty());
+        const auto finalJson=QJsonDocument::fromJson(finalReport.toUtf8()).object();
+        const auto finalRows=finalJson.value(QStringLiteral("rows")).toArray();
+        QCOMPARE(finalRows.size(),qsizetype{23});
+        QCOMPARE(finalJson.value(QStringLiteral("decision_counts")).toObject().value(QStringLiteral("dismissed")).toString(),QStringLiteral("17"));
+        QCOMPARE(finalRows.at(0).toObject().value(QStringLiteral("decision")).toString(),QStringLiteral("dismissed"));
+        auto* reportClipboard=QGuiApplication::clipboard();
+        QVERIFY(reportClipboard);
+        const auto previousClipboard=reportClipboard->text();
+        QVERIFY(!scanVm.submitKey(QStringLiteral("copy-report"),retiredRevision,QString{},false));
+        QVERIFY(!scanVm.submitKey(QStringLiteral("copy-report"),initialRevision,QString{},true));
+        QCOMPARE(reportClipboard->text(),previousClipboard);
+        QVERIFY(scanMain.observationGesture(QStringLiteral("copy-report"),QString{}));
+        QCOMPARE(reportClipboard->text(),finalReport);
+        QCOMPARE(scanVm.revision_key(),retiredRevision);
+        QVERIFY(!scanVm.can_redo());
+        reportClipboard->setText(previousClipboard);
         QCOMPARE(scanHum.current()->stamp().analysis_range.begin().value(),std::int64_t{0});
         QCOMPARE(scanHum.current()->stamp().analysis_range.end().value(),std::int64_t{65536});
         QVERIFY(!diagnostic.cancel(false)&&diagnostic.holds_diagnostics());
@@ -14742,6 +14761,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(scanMain.matchesOfflineShape(QString{})&&scanMain.observationReviewHidden());
         QVERIFY(!scanVm.available()&&scanVm.rows().isEmpty()&&scanVm.raw_digest().isEmpty()&&
             !scanVm.submitKey(QStringLiteral("undo"),retiredRevision,QString{},true));
+        QVERIFY(scanVm.diagnostic_report(retiredRevision).isEmpty()&&
+            !scanVm.submitKey(QStringLiteral("copy-report"),retiredRevision,QString{},true));
         QCOMPARE(resources.outstanding(),scanCharges);
         scanVm.start();
         QVERIFY(diagnostic.holds_diagnostics());
@@ -14759,6 +14780,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto scanAfterRoute=session.transport.playback_snapshot();
         QVERIFY(scanAfterEpoch&&scanAfterEpoch->epoch==scanEpoch->epoch&&scanAfterEpoch->identity==scanEpoch->identity&&
             scanAfterRoute&&*scanAfterRoute.value()==*scanRoute.value());
+        qInfo("AH_OFFLINE_DIAGNOSTIC_REPORT_PASS rows=23 dismissed=17 freshness=1 clipboard=1");
         qInfo("AH_OFFLINE_UNIFIED_REVIEW_PASS rows=23 native_main=1 decisions=1 digest=1 retirement=1");
         qInfo("AH_OFFLINE_RAW_HYPOTHESES_PASS capacity=8 lower_rail=1 curvature=1 omitted=1 native_main=1 retirement=1");
         qInfo("AH_OFFLINE_RAW_SHAPE_PASS frames=8640000 channels=2 numerical=1 retirement=1 native_main=1");
