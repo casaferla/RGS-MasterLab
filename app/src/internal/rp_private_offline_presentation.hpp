@@ -45,5 +45,32 @@ public:
         if(choice==Choice::reject)return DraftState::rejected;
         return DraftState::pending;
     }
+    [[nodiscard]] static std::optional<View> snapshot(Roster& roster,Chain& chain,
+        const std::atomic<bool>* cancel=nullptr){
+        try{
+            const auto source=roster.snapshot(chain,cancel);
+            if(!source||source->identity.expired())return {};
+            View out{Token{source->revision,source->identity},{},
+                {{FamilySummary{Family::declip},FamilySummary{Family::declick},
+                  FamilySummary{Family::decrackle},FamilySummary{Family::denoise},
+                  FamilySummary{Family::dehiss}}},source->can_undo,source->can_redo};
+            out.rows.reserve(source->rows.size());
+            for(const auto& row:source->rows){
+                const auto state=draft_state(row.choice);
+                auto f=std::find_if(out.families.begin(),out.families.end(),
+                    [&](const FamilySummary& s){return s.family==row.family;});
+                if(f==out.families.end())return {};
+                switch(state){
+                    case DraftState::pending:++f->pending;break;
+                    case DraftState::accepted:++f->accepted;break;
+                    case DraftState::deferred:++f->deferred;break;
+                    case DraftState::rejected:++f->rejected;break;
+                }
+                out.rows.push_back(Row{row.key,row.family,row.ordinal,state,row.generation_retained});
+            }
+            if(cancel&&cancel->load(std::memory_order_acquire))return {};
+            return out;
+        }catch(...){return {};}
+    }
 };
 }
