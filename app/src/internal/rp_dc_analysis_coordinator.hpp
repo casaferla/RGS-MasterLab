@@ -35,7 +35,7 @@ public:
     [[nodiscard]] bool available()const noexcept {
         return owner()&&selector_.raw_available()&&source_.has_source();
     }
-    [[nodiscard]] bool start(bool mayStart) {
+    [[nodiscard]] bool start(bool mayStart,bool includeShape=false) {
         if(!owner()||busy())return false;
         clear_result();
         if(!mayStart||revision_==(std::numeric_limits<std::uint64_t>::max)()){
@@ -48,11 +48,11 @@ public:
             job_=std::move(*captured.value());
             auto copy=*job_;
             cancellation_=std::make_shared<std::atomic<bool>>(false);
-            future_=std::async(std::launch::async,[copy=std::move(copy),context,cancellation=cancellation_]{
+            future_=std::async(std::launch::async,[copy=std::move(copy),context,cancellation=cancellation_,includeShape]{
                 offline::ScopedWorkerPriority priority(offline::ProcessingProfile::background);
                 offline::ScopedFloatingPointContext fp(*context);
                 if(!fp.active())return std::optional<Job::Measurement>{};
-                auto value=copy.measure(cancellation.get());
+                auto value=copy.measure(cancellation.get(),includeShape);
                 return value?std::optional<Job::Measurement>{std::move(*value.value())}:
                     std::optional<Job::Measurement>{};
             });
@@ -91,6 +91,10 @@ public:
         if(!owner()||state_!=State::measured||!job_||!measurement_||
            !job_->current_product(selector_,source_,fanout_,revision_,*measurement_))return nullptr;
         return &measurement_->observation().measurement();
+    }
+    [[nodiscard]] const RpRawShapeObservation* current_shape()const {
+        if(!current_measurement()||!measurement_->shape())return nullptr;
+        return &*measurement_->shape();
     }
     // Each projection is reauthenticated against the live owner; cached
     // presentation records alone are never authority to repair or publish.
