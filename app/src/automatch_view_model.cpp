@@ -48,6 +48,7 @@ AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action:
         // openProject's signal emission. A direct observer must not adopt a
         // review belonging to the project that has just been replaced.
         retirePreviousProject_=true;
+        historyEvidence_={};
         QTimer::singleShot(0,this,&AutoMatchViewModel::refresh);
     });
 }
@@ -891,6 +892,7 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     }else if(!action_.begin(std::move(*operation.value()),[] {return new_uuid();})) {
         error_=QStringLiteral("AutoMatch search could not start.");emit changed();return false;
     }
+    historyEvidence_={};
     canonicalSelected_=canonical;
     search_clock_.start();
     finished_search_ms_=-1;
@@ -1107,6 +1109,9 @@ void AutoMatchViewModel::refresh() {
         action_.phase()==Action::Phase::cancelling;
     activity_snapshot_=searching&&candidate_activity_?candidate_activity_->mask():0U;
     poll_transfer();
+    // Never resurrect an archive after a different owner or reference, or
+    // after ordinary edits invalidate the native history journal.
+    if(historyEvidence_.active&&!history_context_current())historyEvidence_={};
     // Freeze search wall time on the first terminal/search-review phase.
     // M13 verification may run later and must not inflate search duration.
     if(search_clock_running_&&!searching&&!cancelling) {
