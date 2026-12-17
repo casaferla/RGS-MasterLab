@@ -55,6 +55,27 @@ inline bool observe(Fixture& f,Chain& c,const Chain::DownstreamTap& tap,
     f.manifestSlots.push_back(Slot{tap.ordinal(),D::typed_correction,tap.intent(),*key,e});
     return true;
 }
+inline bool reconcile_latest(Fixture& f,const Chain::PrefixPin& pin,
+    const std::shared_ptr<const Evidence>& evidence){
+    return f.latestWitness&&f.pilot->reconcile_stage(pin,evidence,*f.latestWitness,true)==
+        Pilot::Transaction::Reconciliation::matched_draft;
+}
+inline bool reviewed_end_to_end(ProjectSessionViewModel& project,Fixture& f,Chain& c,
+    const Chain::PrefixPin& pin,std::size_t expected){
+    const auto t=token(f,c);
+    if(!t||pin.count()!=expected||f.manifestSlots.size()!=expected)return fail("e2e-count");
+    const auto native=rp_native_view_digest(pin.carrier()->view());
+    const auto report=f.pilot->finalize(project,*t,true);
+    if(!native||report.outcome!=O::matched_plan||report.stages!=expected||
+       report.digest!=native||report.digest!=pin.digest())return fail("e2e-native-digest");
+    const auto snapshot=f.roster->snapshot(c);
+    if(!snapshot||snapshot->rows.size()+1U!=expected)return fail("e2e-rows");
+    for(const auto& row:snapshot->rows)
+        if(row.choice!=Roster::Choice::accept||row.generation_retained)return fail("e2e-retired-accepted");
+    for(const auto& entry:f.manifestSlots)
+        if(entry.disposition==D::typed_correction&&!entry.evidence.expired())return fail("e2e-retained-evidence");
+    return true;
+}
 inline O inspect(ProjectSessionViewModel& project,Fixture& f,Chain& c,const Chain::PrefixPin& pin){
     const auto t=token(f,c);
     return t?P::inspect(project,*f.roster,c,pin,*t,f.manifestSlots,true):O::roster_unavailable;
