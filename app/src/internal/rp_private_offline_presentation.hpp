@@ -38,6 +38,9 @@ public:
         std::vector<Row> rows;
         std::array<FamilySummary,5> families;
         bool can_undo,can_redo;
+        // Separate structural readback only: never a sixth typed draft or
+        // a claim of current module authority. DC stays diagnostic-only.
+        bool independent_dehum_recorded=false;
     };
     [[nodiscard]] static DraftState draft_state(std::optional<Choice> choice)noexcept{
         if(choice==Choice::accept)return DraftState::accepted;
