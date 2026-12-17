@@ -14660,6 +14660,27 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             rightShape.zero_frames==frames/50U&&rightShape.zero_run_length==1U);
         QVERIFY(leftShape.max_normalized_curvature&&rightShape.max_normalized_curvature&&
             !scanVm.shape_text().isEmpty()&&scanVm.shape_text().contains(QStringLiteral("Full RAW shape")));
+        // Independently known sub-peak plateau in the imported fixture,
+        // frame 40..42 (PCM16 value 4096), no right-channel equal runs.
+        QVERIFY(leftShape.equal_runs.total==1U&&leftShape.equal_runs.count==1U&&
+            leftShape.equal_runs.entries[0].begin==40U&&
+            leftShape.equal_runs.entries[0].length==3U&&leftShape.equal_runs.entries[0].value==.125&&
+            rightShape.equal_runs.total==0U&&rightShape.equal_runs.count==0U);
+        for(std::size_t shapeCh=0;shapeCh<nativeShape->channels;++shapeCh){
+            const auto& observedShape=nativeShape->channel[shapeCh];
+            const auto& peaks=observedShape.curvature_peaks;
+            QVERIFY(peaks.count==8U&&peaks.total>peaks.count&&peaks.omitted()==peaks.total-peaks.count&&
+                peaks.entries[0].score==*observedShape.max_normalized_curvature&&
+                peaks.entries[0].frame==observedShape.curvature_frame);
+            for(std::size_t rank=0;rank<peaks.count;++rank){
+                const auto& item=peaks.entries[rank];
+                QVERIFY(item.frame>0U&&item.frame<frames-1U&&item.score>0.&&item.score<=4.);
+                if(rank>0U)QVERIFY(!RpCurvatureBetter{}(item,peaks.entries[rank-1U]));
+            }
+        }
+        QVERIFY(scanVm.shape_text().contains(QStringLiteral("Run @ 40, 3 frames, 0.125 FS"))&&
+            scanVm.shape_text().contains(QStringLiteral("curvature maxima"))&&
+            scanVm.shape_text().contains(QStringLiteral("6 more retained maxima not shown")));
         QVERIFY(scanMain.matchesOfflineShape(scanVm.shape_text()));
         QCOMPARE(scanHum.current()->stamp().analysis_range.begin().value(),std::int64_t{0});
         QCOMPARE(scanHum.current()->stamp().analysis_range.end().value(),std::int64_t{65536});
@@ -14685,6 +14706,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto scanAfterRoute=session.transport.playback_snapshot();
         QVERIFY(scanAfterEpoch&&scanAfterEpoch->epoch==scanEpoch->epoch&&scanAfterEpoch->identity==scanEpoch->identity&&
             scanAfterRoute&&*scanAfterRoute.value()==*scanRoute.value());
+        qInfo("AH_OFFLINE_RAW_HYPOTHESES_PASS capacity=8 lower_rail=1 curvature=1 omitted=1 native_main=1 retirement=1");
         qInfo("AH_OFFLINE_RAW_SHAPE_PASS frames=8640000 channels=2 numerical=1 retirement=1 native_main=1");
         qInfo("AH_OFFLINE_SCAN_OWNER_PASS dc_full=1 h1_frames=65536 cancel=1 stale=1 native_main=1");
     }
