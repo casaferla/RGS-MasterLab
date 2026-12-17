@@ -127,6 +127,32 @@ Item {
             onClicked: root.selectedIndex=Math.min(root.selectedIndex+1,root.visibleCount-1)
         }
         Button {
+            id: acceptButton
+            objectName: "offlineRosterAccept"
+            anchors.right: deferButton.left
+            width: 48; height: parent.height
+            text: "Accept"; padding: 2; font.pixelSize: 10
+            enabled: root.selectedRow!==null && root.allowed("accept",root.selectedRow.key)
+            Accessible.name: "Accept selected observation as draft only"
+            property var gesture: null
+            onPressed: gesture=root.selectedRow ? root.capture("accept",root.selectedRow.key) : null
+            onCanceled: gesture=null
+            onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
+        }
+        Button {
+            id: deferButton
+            objectName: "offlineRosterDefer"
+            anchors.right: trash.left
+            width: 46; height: parent.height
+            text: "Defer"; padding: 2; font.pixelSize: 10
+            enabled: root.selectedRow!==null && root.allowed("defer",root.selectedRow.key)
+            Accessible.name: "Defer selected draft observation"
+            property var gesture: null
+            onPressed: gesture=root.selectedRow ? root.capture("defer",root.selectedRow.key) : null
+            onCanceled: gesture=null
+            onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
+        }
+        Button {
             id: trash
             objectName: "offlineRosterTrash"
             anchors.right: parent.right
