@@ -37,6 +37,8 @@ Item {
         ? rows[Math.max(0, Math.min(selectedIndex, visibleCount-1))] : null
     function allowed(intent,target) {
         if (!available || typeof target !== "string") return false
+        if (intent === "copy-report")
+            return observationOnly && target === ""
         if (intent === "undo" || intent === "redo")
             return target === "" && (intent === "undo" ? rosterModel.canUndo === true : rosterModel.canRedo === true)
         const list = intent === "family" ? families
@@ -70,7 +72,7 @@ Item {
         id: header
         width: parent.width; height: 22
         Label {
-            width: Math.max(0,parent.width-undoButton.width-redoButton.width-8)
+            width: Math.max(0,parent.width-undoButton.width-redoButton.width-(copyButton.visible ? copyButton.width : 0)-8)
             height: parent.height
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
@@ -84,6 +86,20 @@ Item {
             ToolTip.visible: summaryDwell.ready
             ToolTip.delay: 0
             StudioTooltipDwell { id: summaryDwell; anchors.fill: parent }
+        }
+        Button {
+            id: copyButton
+            objectName: "offlineRosterCopyReport"
+            anchors.right: undoButton.left
+            width: 52; height: parent.height
+            text: "Copy"; padding: 2; font.pixelSize: 10
+            visible: root.observationOnly
+            enabled: root.allowed("copy-report","")
+            Accessible.name: "Copy complete diagnostic observation report as JSON, no repair"
+            property var gesture: null
+            onPressed: gesture = root.capture("copy-report","")
+            onCanceled: gesture = null
+            onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
         }
         Button {
             id: undoButton
