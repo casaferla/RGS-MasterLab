@@ -144,6 +144,33 @@ public:
                 std::move(protectionDecision),std::move(audition),std::move(auditionDecision)));
         }catch(...){return {};}
     }
+    [[nodiscard]] bool approve_prepared_protection(Prepared prepared,Review::Chain& chain,
+        const Review::Chain::DownstreamTap& tap,const std::shared_ptr<const Review::Input>& input,
+        bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||!prepared_owner(prepared)||
+           prepared->phase()!=Handoff::Phase::fresh)return false;
+        if(!prepared_current(prepared,chain,tap,input,cancel)||
+           !prepared->handoff_.approve_protection(prepared->exact_,true)||
+           !prepared_current(prepared,chain,tap,input,cancel)){
+            (void)prepared->handoff_.revoke();return false;
+        }
+        return true;
+    }
+    [[nodiscard]] bool approve_prepared_audition(Prepared prepared,Review::Chain& chain,
+        const Review::Chain::DownstreamTap& tap,const std::shared_ptr<const Review::Input>& input,
+        bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||!prepared_owner(prepared)||
+           prepared->phase()!=Handoff::Phase::protection_approved)return false;
+        if(!prepared_current(prepared,chain,tap,input,cancel)||
+           !prepared->handoff_.approve_audition(prepared->exact_,true)||
+           !prepared_current(prepared,chain,tap,input,cancel)){
+            (void)prepared->handoff_.revoke();return false;
+        }
+        return true;
+    }
+    [[nodiscard]] bool cancel_prepared(Prepared prepared,bool explicitChoice){
+        return explicitChoice&&prepared_owner(prepared)&&prepared->handoff_.revoke();
+    }
     // Separate external source entry; no issuer is registered here and
     // this is not a QML method. Recheck the exact retained host between
     // issuer queries, not just around the combined callback.
