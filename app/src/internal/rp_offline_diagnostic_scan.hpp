@@ -20,11 +20,14 @@ public:
     enum class State {idle,dc_running,hum_running,observed,cancelling,cancelled,stale,refused,failed};
     RpOfflineDiagnosticScan(const Job::Selector& selector,const SourceSelectionViewModel& source,
         const Job::Fanout& fanout,DC& dc,H1& hum,Check admitted,Sample sample,
-        Clock clock=[] {return Ledger::Clock::now();})
+        Clock clock=[] {return Ledger::Clock::now();},
+        std::shared_ptr<std::atomic<bool>> activity={})
         :selector_(selector),source_(source),fanout_(fanout),dc_(dc),hum_(hum),
-         admitted_(std::move(admitted)),sample_(std::move(sample)),clock_(std::move(clock)){}
+         admitted_(std::move(admitted)),sample_(std::move(sample)),clock_(std::move(clock)),
+         activity_(std::move(activity)){}
     ~RpOfflineDiagnosticScan(){
         if(owner()&&owns_){dc_.discard();hum_.discard();}
+        publish_activity(false);
     }
     RpOfflineDiagnosticScan(const RpOfflineDiagnosticScan&)=delete;
     RpOfflineDiagnosticScan& operator=(const RpOfflineDiagnosticScan&)=delete;
@@ -56,7 +59,7 @@ public:
             stamp_=std::move(captured);scope_=*range.value();
             hum_.discard();
             if(!dc_.start(true)){stamp_.reset();scope_.reset();state_=State::refused;return false;}
-            owns_=true;state_=State::dc_running;return true;
+            owns_=true;state_=State::dc_running;publish_activity(true);return true;
         }catch(...){stamp_.reset();scope_.reset();state_=State::failed;return false;}
     }
     // Only the owning GUI thread polls; native coordinators retain
@@ -69,7 +72,7 @@ public:
             return;
         }
         try{
-            if(!current_owner()||!may_run()){begin_retirement(State::stale);return;}
+            if(!current_owner()||(busy()&&!may_run())){begin_retirement(State::stale);return;}
             if(state_==State::dc_running){
                 (void)dc_.poll();
                 if(dc_.busy())return;
@@ -89,7 +92,7 @@ public:
                 if(!current_owner()||!dc_.current_measurement()||!hum_.current()){
                     begin_retirement(State::failed);return;
                 }
-                state_=State::observed;return;
+                state_=State::observed;publish_activity(false);return;
             }
             if(state_==State::observed&&(!dc_.current_measurement()||!hum_.current()))
                 begin_retirement(State::stale);
@@ -107,6 +110,10 @@ private:
     const Job::Fanout& fanout_;
     DC& dc_;H1& hum_;
     Check admitted_;Sample sample_;Clock clock_;
+    std::shared_ptr<std::atomic<bool>> activity_;
+    void publish_activity(bool active)noexcept{
+        if(activity_)activity_->store(active,std::memory_order_release);
+    }
     const QThread* thread_=QThread::currentThread();
     std::optional<Job> stamp_;
     std::optional<core::FrameRange> scope_;
@@ -121,7 +128,7 @@ private:
     }
     void finish_retirement(){
         dc_.discard();hum_.discard();
-        stamp_.reset();scope_.reset();owns_=false;state_=retirement_;
+        stamp_.reset();scope_.reset();owns_=false;state_=retirement_;publish_activity(false);
     }
     bool owns_=false;
     [[nodiscard]] bool owner()const noexcept {
