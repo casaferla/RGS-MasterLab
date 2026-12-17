@@ -75,7 +75,9 @@ inline bool complete(ProjectSessionViewModel& project,Fixture& f,Chain& c,const 
         return fail("pilot-derived-match");
     std::atomic<bool> cancel{true};
     if(run(f.manifestSlots,*t,false)!=O::explicit_choice_missing||
-       run(f.manifestSlots,*t,true,&cancel)!=O::cancelled)return fail("explicit-cancel");
+       run(f.manifestSlots,*t,true,&cancel)!=O::cancelled||
+       f.pilot->finalize(project,*t,false).outcome!=O::explicit_choice_missing||
+       f.pilot->finalize(project,*t,true,&cancel).outcome!=O::cancelled)return fail("explicit-cancel");
     auto missing=f.manifestSlots;missing.pop_back();
     auto extra=f.manifestSlots;extra.push_back(extra.back());
     if(run(missing,*t)!=O::slot_count_mismatch||run(extra,*t)!=O::slot_count_mismatch)
