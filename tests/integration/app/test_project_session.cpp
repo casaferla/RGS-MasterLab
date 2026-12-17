@@ -14435,6 +14435,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QFETCH(int,nativeChannels);
     QFETCH(bool,windowsOwner);
     QFETCH(bool,controlledOwner);
+    // Local NON-FQ observation only: the exact native dry row, never
+    // controlled playback or a broader matrix. Default CI is unchanged.
+    const auto localEvidenceMode=qEnvironmentVariable("RGSML_AH_LOCAL_DRY_ONLY");
+    const bool localEvidenceOnly=localEvidenceMode==QStringLiteral("1");
+    QVERIFY(localEvidenceMode.isEmpty()||localEvidenceOnly);
+    if(localEvidenceOnly){
+        QVERIFY(windowsOwner&&!controlledOwner&&nativeRate==48000&&nativeChannels==2);
+    }
     const auto fs=static_cast<std::uint32_t>(nativeRate);
     const auto channels=static_cast<std::size_t>(nativeChannels);
     const auto layout=channels==1?audio::ChannelLayout::MONO_C:audio::ChannelLayout::STEREO_LR;
