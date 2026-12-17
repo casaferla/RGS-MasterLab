@@ -764,6 +764,16 @@ public:
             return true;
         }catch(...){return false;}
     }
+    // Diagnostic identity of the already independently admitted Dehum
+    // entry. No stage pin, audio, grant or authority escapes. Structural
+    // observation is not the callback-based complete Project preflight.
+    [[nodiscard]] std::weak_ptr<const void> independent_dehum_identity()const{
+        if(!owner()||checking_||revoked_||!root_current()||entries_.empty())return {};
+        const auto& entry=entries_.front();
+        if(entry.disposition!=StageDisposition::dehum||!entry.correction||
+           !entry.structural||!entry.structural())return {};
+        return entry.generation;
+    }
     // Private qualification of an explicit no-op disposition only.
     // The independently supplied evidence owner and callback must bind
     // the exact prior prefix, actual residual and terminal policy. No
