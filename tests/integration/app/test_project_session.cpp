@@ -17854,6 +17854,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 offline_transaction_witness::before_append(*serial,*noiseTap,noiseEvidence):std::nullopt;
             QVERIFY(!verifynoiseReconcile||noiseReconcile);
             if(wholePlan)QVERIFY(offline_plan_witness::observe(*wholePlan,*serial,*noiseTap,noiseEvidence));
+            if(reviewedPlan)QVERIFY(offline_plan_witness::observe(*reviewedPlan,*serial,*noiseTap,noiseEvidence,decisionDispatch));
             QVERIFY(serial->append_noise(*noiseTap,noiseRequest,noiseResult,acceptNoise));
             QVERIFY(!noiseTransportInput->structurally_live()&&!serial->review_transport_current(*noiseTap,noiseTransportInput));
             QVERIFY(!noisePair->structurally_live()&&!noisePair->channel(false,0));
