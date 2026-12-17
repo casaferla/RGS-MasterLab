@@ -12,7 +12,7 @@ using Roster=P::Roster;
 using Evidence=P::Evidence;
 struct Fixture final {
     std::unique_ptr<Roster> roster;
-    std::vector<Slot> slots;
+    std::vector<Slot> manifestSlots;
 };
 inline bool fail(const char* stage){qWarning("AH_OFFLINE_PLAN_FAIL stage=%s",stage);return false;}
 inline std::optional<P::Token> token(Fixture& f,Chain& c){
@@ -33,12 +33,12 @@ inline bool observe(Fixture& f,Chain& c,const Chain::DownstreamTap& tap,
     const auto pending=token(f,c);
     if(!key||!pending||!f.roster->choose(c,tap,e,*key,pending->revision,Roster::Choice::accept,true))
         return fail("observe-accept");
-    f.slots.push_back(Slot{tap.ordinal(),D::typed_correction,tap.intent(),*key,e});
+    f.manifestSlots.push_back(Slot{tap.ordinal(),D::typed_correction,tap.intent(),*key,e});
     return true;
 }
 inline O inspect(ProjectSessionViewModel& project,Fixture& f,Chain& c,const Chain::PrefixPin& pin){
     const auto t=token(f,c);
-    return t?P::inspect(project,*f.roster,c,pin,*t,f.slots,true):O::roster_unavailable;
+    return t?P::inspect(project,*f.roster,c,pin,*t,f.manifestSlots,true):O::roster_unavailable;
 }
 // Positive complete plans must match all slots and native Project gates.
 // Refuse stale tokens, missing/extra/reordered slots and wrong disposition.
@@ -50,35 +50,35 @@ inline bool complete(ProjectSessionViewModel& project,Fixture& f,Chain& c,const 
         const std::atomic<bool>* cancel=nullptr){
         return P::inspect(project,*f.roster,c,pin,stamp,s,explicitChoice,cancel);
     };
-    if(!expectMatch)return run(f.slots,*t)==O::slot_count_mismatch;
-    if(run(f.slots,*t)!=O::matched_plan)return fail("complete-match");
+    if(!expectMatch)return run(f.manifestSlots,*t)==O::slot_count_mismatch;
+    if(run(f.manifestSlots,*t)!=O::matched_plan)return fail("complete-match");
     std::atomic<bool> cancel{true};
-    if(run(f.slots,*t,false)!=O::explicit_choice_missing||
-       run(f.slots,*t,true,&cancel)!=O::cancelled)return fail("explicit-cancel");
-    auto missing=f.slots;missing.pop_back();
-    auto extra=f.slots;extra.push_back(extra.back());
+    if(run(f.manifestSlots,*t,false)!=O::explicit_choice_missing||
+       run(f.manifestSlots,*t,true,&cancel)!=O::cancelled)return fail("explicit-cancel");
+    auto missing=f.manifestSlots;missing.pop_back();
+    auto extra=f.manifestSlots;extra.push_back(extra.back());
     if(run(missing,*t)!=O::slot_count_mismatch||run(extra,*t)!=O::slot_count_mismatch)
         return fail("count");
-    auto reordered=f.slots;std::swap(reordered[0],reordered[1]);
-    auto wrong=f.slots;wrong[1].disposition=D::explicit_noop;
+    auto reordered=f.manifestSlots;std::swap(reordered[0],reordered[1]);
+    auto wrong=f.manifestSlots;wrong[1].disposition=D::explicit_noop;
     if(run(reordered,*t)!=O::slot_identity_mismatch||run(wrong,*t)!=O::slot_identity_mismatch)
         return fail("order-kind");
-    wrong=f.slots;wrong[1].intent=wrong[0].intent;
+    wrong=f.manifestSlots;wrong[1].intent=wrong[0].intent;
     if(run(wrong,*t)!=O::slot_identity_mismatch)return fail("intent");
-    wrong=f.slots;wrong[1].evidence.reset();
+    wrong=f.manifestSlots;wrong[1].evidence.reset();
     if(run(wrong,*t)!=O::review_not_matched)return fail("missing-review");
-    wrong=f.slots;wrong[1].row=0;
+    wrong=f.manifestSlots;wrong[1].row=0;
     if(run(wrong,*t)!=O::review_not_matched)return fail("missing-row");
     auto foreign=Roster::capture(c,8,16,true);
-    if(!foreign||P::inspect(project,*foreign,c,pin,*t,f.slots,true)!=O::revision_mismatch)
+    if(!foreign||P::inspect(project,*foreign,c,pin,*t,f.manifestSlots,true)!=O::revision_mismatch)
         return fail("foreign-roster");
-    if(!f.roster->reject_row(c,f.slots[1].row,t->revision,true))return fail("reject");
+    if(!f.roster->reject_row(c,f.manifestSlots[1].row,t->revision,true))return fail("reject");
     const auto rejected=token(f,c);
-    if(!rejected||run(f.slots,*t)!=O::revision_mismatch||
-       run(f.slots,*rejected)!=O::decision_not_accepted)return fail("rejected-plan");
+    if(!rejected||run(f.manifestSlots,*t)!=O::revision_mismatch||
+       run(f.manifestSlots,*rejected)!=O::decision_not_accepted)return fail("rejected-plan");
     if(!f.roster->undo(c,rejected->revision,true))return fail("undo");
     const auto restored=token(f,c);
-    if(!restored||run(f.slots,*t)!=O::revision_mismatch||run(f.slots,*restored)!=O::matched_plan)
+    if(!restored||run(f.manifestSlots,*t)!=O::revision_mismatch||run(f.manifestSlots,*restored)!=O::matched_plan)
         return fail("restored-new-revision");
     return true;
 }

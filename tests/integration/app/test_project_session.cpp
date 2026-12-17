@@ -16987,7 +16987,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         if(wholeClipPlan){
             QVERIFY(offline_plan_witness::observe(*wholeClipPlan,*serial,*tap,clipEvidence));
             // Keep the earlier acceptance in the same roster, not as a plan slot.
-            wholeClipPlan->slots.pop_back();
+            wholeClipPlan->manifestSlots.pop_back();
         }
         const auto clipReplacement=buildPreflight(*serial,*tap,clipPin);
         if(verifyTransactionReplacement){
@@ -17151,7 +17151,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 const auto realProbe=fanout.canonical_epoch_probe();
                 bool mutated=false;
                 session.project.set_private_canonical_epoch_probe([&](std::uint64_t epochValue){
-                    mutated=wholeClipPlan->roster->reject_row(*serial,wholeClipPlan->slots[1].row,
+                    mutated=wholeClipPlan->roster->reject_row(*serial,wholeClipPlan->manifestSlots[1].row,
                         before->revision,true);
                     return realProbe(epochValue);
                 });
@@ -17162,14 +17162,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(after&&wholeClipPlan->roster->undo(*serial,after->revision,true));
                 QVERIFY(offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final)==
                     offline_plan_witness::O::matched_plan);
-                const auto savedSlot=wholeClipPlan->slots[1];
+                const auto savedSlot=wholeClipPlan->manifestSlots[1];
                 session.project.set_private_canonical_epoch_probe([&](std::uint64_t epochValue){
-                    wholeClipPlan->slots[1].row=0;
+                    wholeClipPlan->manifestSlots[1].row=0;
                     return realProbe(epochValue);
                 });
                 const auto manifestOutcome=offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final);
                 session.project.set_private_canonical_epoch_probe(realProbe);
-                wholeClipPlan->slots[1]=savedSlot;
+                wholeClipPlan->manifestSlots[1]=savedSlot;
                 QVERIFY(manifestOutcome==offline_plan_witness::O::manifest_changed);
                 QVERIFY(offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final)==
                     offline_plan_witness::O::matched_plan);

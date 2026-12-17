@@ -1,0 +1,2 @@
+# CI632 recovery — AH-F4c
+CI631 failed Product compilation, step 16, before runtime qualification. MSVC diagnostics originate in the new plan header and witness; the identifier `slots` collides with Qt's keyword macro. Rename the C++ manifest identifiers to `manifestSlots` in the header, fixture and ProjectSession references, preserving Qt `private slots:` and the existing diagnostics. No policy, algorithm, test assertion or CI gate change. CI qualification pending; all HOLDs and Single-Writer 162 preserved, O2-P1 frozen, physical listening not authorized.

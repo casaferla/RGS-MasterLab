@@ -28,13 +28,13 @@ public:
     // The existing Project owner performs all independent admission checks.
     // The final pass is callback-free; no new authority or publication path.
     [[nodiscard]] static Outcome inspect(ProjectSessionViewModel& project,Roster& roster,Chain& chain,
-        const Chain::PrefixPin& pin,const Token& token,const std::vector<Slot>& slots,bool explicitChoice,
+        const Chain::PrefixPin& pin,const Token& token,const std::vector<Slot>& manifestSlots,bool explicitChoice,
         const std::atomic<bool>* cancel=nullptr){
         if(!explicitChoice)return Outcome::explicit_choice_missing;
         if(stopped(cancel))return Outcome::cancelled;
         try{
             const auto stamp=token;
-            const auto captured=slots;
+            const auto captured=manifestSlots;
             const auto prefix=pin;
             const auto before=structural(roster,chain,prefix,stamp,captured,cancel);
             if(before!=Outcome::matched_plan)return before;
@@ -42,7 +42,7 @@ public:
                 return stopped(cancel)?Outcome::cancelled:Outcome::project_refused;
             if(stopped(cancel))return Outcome::cancelled;
             if(stamp.revision!=token.revision||!identity(stamp.identity,token.identity)||
-               !same_manifest(captured,slots)||!chain.structural_closure_current(pin))
+               !same_manifest(captured,manifestSlots)||!chain.structural_closure_current(pin))
                 return Outcome::manifest_changed;
             return structural(roster,chain,prefix,stamp,captured,cancel);
         }catch(...){return Outcome::preflight_exception;}
@@ -62,7 +62,7 @@ private:
         return true;
     }
     [[nodiscard]] static Outcome structural(Roster& roster,Chain& chain,const Chain::PrefixPin& pin,
-        const Token& token,const std::vector<Slot>& slots,const std::atomic<bool>* cancel){
+        const Token& token,const std::vector<Slot>& manifestSlots,const std::atomic<bool>* cancel){
         if(stopped(cancel))return Outcome::cancelled;
         if(!roster.owner()||roster.busy_||roster.invalid_||!roster.scope(chain,cancel))
             return Outcome::roster_unavailable;
@@ -70,10 +70,10 @@ private:
            !identity(std::weak_ptr<const void>{roster.identity_},token.identity))
             return Outcome::revision_mismatch;
         if(!chain.structural_closure_current(pin))return Outcome::incomplete_or_stale;
-        if(slots.size()!=pin.count())return Outcome::slot_count_mismatch;
-        for(std::size_t i=0;i<slots.size();++i){
+        if(manifestSlots.size()!=pin.count())return Outcome::slot_count_mismatch;
+        for(std::size_t i=0;i<manifestSlots.size();++i){
             if(stopped(cancel))return Outcome::cancelled;
-            const auto& s=slots[i];
+            const auto& s=manifestSlots[i];
             const auto& entry=chain.entries_[i];
             if(s.ordinal!=i||s.disposition!=entry.disposition||
                !identity(s.intent,std::weak_ptr<const void>{entry.intent})||s.intent.lock()!=entry.intent)
@@ -97,7 +97,7 @@ private:
         for(std::size_t i=0;i<roster.rows_.size();++i){
             if(roster.history_[roster.cursor_][i]!=Roster::Choice::accept)continue;
             const auto key=roster.rows_[i].row.key;
-            if(std::none_of(slots.begin(),slots.end(),[&](const Slot& s){return s.row==key;}))
+            if(std::none_of(manifestSlots.begin(),manifestSlots.end(),[&](const Slot& s){return s.row==key;}))
                 return Outcome::extra_accepted_row;
         }
         return stopped(cancel)?Outcome::cancelled:Outcome::matched_plan;
