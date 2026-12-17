@@ -105,6 +105,16 @@ public:
                 if(rows_[i].group==group)next[i]=Choice::dismissed;
         });
     }
+    [[nodiscard]] std::size_t count_choice(Choice choice)const noexcept{
+        std::size_t count=0;
+        for(const auto& row:rows_)if(row.choice==choice)++count;
+        return count;
+    }
+    [[nodiscard]] std::size_t count_group(Group group)const noexcept{
+        std::size_t count=0;
+        for(const auto& row:rows_)if(row.group==group)++count;
+        return count;
+    }
     [[nodiscard]] bool can_undo()const noexcept{return cursor_>0U;}
     [[nodiscard]] bool can_redo()const noexcept{return cursor_+1U<history_.size();}
     [[nodiscard]] bool undo()noexcept{
