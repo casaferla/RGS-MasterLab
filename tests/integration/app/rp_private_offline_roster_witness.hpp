@@ -3,6 +3,7 @@
 #include <future>
 #include "rp_private_offline_presentation_witness.hpp"
 #include "rp_private_offline_gui_witness.hpp"
+#include "rp_private_offline_transaction_witness.hpp"
 
 namespace rgsml::app::internal::offline_roster_witness {
 using Roster=RpPrivateOfflineRoster;
@@ -30,7 +31,10 @@ inline bool observe(Roster& r,Chain& chain,const Tap& tap,const std::shared_ptr<
        r.current_choice(chain,tap,e,*key)!=Choice::accept||
        !offline_presentation_witness::projection(r,chain)||
        !r.undo(chain,now->revision+1,true)||r.current_choice(chain,tap,e,*key))return false;
-    return offline_presentation_witness::projection(r,chain)&&chain.review_preflight_current(tap,e);
+    if(!offline_presentation_witness::projection(r,chain)||
+       !offline_transaction_witness::sequence(chain,tap,e))return false;
+    qInfo("AH_OFFLINE_TRANSACTION_PASS family=%d",static_cast<int>(e->pin().family()));
+    return chain.review_preflight_current(tap,e);
 }
 inline bool group(Roster& r,Chain& chain){
     const auto initial=r.snapshot(chain);
