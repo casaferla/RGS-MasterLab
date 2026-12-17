@@ -602,6 +602,72 @@ bool AutoMatchViewModel::copyVerificationDiagnostics()const {
     clipboard->setText(report);
     return true;
 }
+bool AutoMatchViewModel::history_context_current()const {
+    if(!owner()||retirePreviousProject_||!canonical_selected()||!historyEvidence_.active||
+       busy()||can_adopt()||transfer_ready())return false;
+    const auto prepared=historyEvidence_.prepared.lock();
+    if(!prepared||selector_.prepared_realization_snapshot()!=prepared||
+       gold_.selection_revision()!=historyEvidence_.referenceRevision)return false;
+    const auto& project=product_.upstream.project;
+    // Rendering a history transition does not turn its archive into current evidence.
+    return project.private_m12_audition_publication()==ProjectSessionViewModel::M12AuditionPublication::pending||
+        can_undo()||can_redo();
+}
+AutoMatchViewModel::HistoryEvidence AutoMatchViewModel::capture_history_evidence()const {
+    HistoryEvidence next;
+    next.prepared=selector_.prepared_realization_snapshot();
+    next.referenceRevision=gold_.selection_revision();
+    next.active=!next.prepared.expired();
+    if(!next.active)return next;
+    if(const auto report=verification_diagnostics_text();!report.isEmpty()){
+        next.verification=QStringLiteral("HISTORICAL AUTOMATCH VERIFICATION — NOT CURRENT PCM\n"
+            "Previously measured result before Undo/Redo; no current verification or Apply authority.\n\n")+report;
+        next.global=global_actual_match();
+    }
+    if(const auto* diagnostic=canonicalAction_->diagnostic_for_qualification()){
+        const auto ledger=can::search_ledger_text(*diagnostic);
+        if(!ledger.isEmpty())next.diagnostics=QStringLiteral("HISTORICAL AUTOMATCH SEARCH DIAGNOSTICS — NOT CURRENT PCM\n"
+            "Search ledger retained from before Undo/Redo; no current verification or Apply authority.\n\n")+ledger;
+    }
+    return next;
+}
+bool AutoMatchViewModel::history_evidence_available()const {return history_context_current();}
+bool AutoMatchViewModel::can_copy_history_verification()const {
+    return history_context_current()&&!historyEvidence_.verification.isEmpty();
+}
+bool AutoMatchViewModel::can_copy_history_diagnostics()const {
+    return history_context_current()&&!historyEvidence_.diagnostics.isEmpty();
+}
+QString AutoMatchViewModel::history_verification_text()const {
+    return can_copy_history_verification()?historyEvidence_.verification:QString{};
+}
+QString AutoMatchViewModel::history_diagnostics_text()const {
+    return can_copy_history_diagnostics()?historyEvidence_.diagnostics:QString{};
+}
+QVariantList AutoMatchViewModel::history_global_match()const {
+    return history_context_current()?historyEvidence_.global:QVariantList{};
+}
+QString AutoMatchViewModel::history_status_text()const {
+    if(!history_context_current())return {};
+    return product_.upstream.project.private_m12_audition_publication()==
+        ProjectSessionViewModel::M12AuditionPublication::pending?
+        QStringLiteral("History restored: rendering current DSP chain"):
+        QStringLiteral("History restored: current match not remeasured");
+}
+bool AutoMatchViewModel::copyHistoryVerification()const {
+    if(!qobject_cast<QGuiApplication*>(QCoreApplication::instance()))return false;
+    const auto text=history_verification_text();
+    auto* clipboard=QGuiApplication::clipboard();
+    if(text.isEmpty()||!clipboard)return false;
+    clipboard->setText(text);return true;
+}
+bool AutoMatchViewModel::copyHistoryDiagnostics()const {
+    if(!qobject_cast<QGuiApplication*>(QCoreApplication::instance()))return false;
+    const auto text=history_diagnostics_text();
+    auto* clipboard=QGuiApplication::clipboard();
+    if(text.isEmpty()||!clipboard)return false;
+    clipboard->setText(text);return true;
+}
 QString AutoMatchViewModel::elapsed_time_text()const {
     if(!owner()||retirePreviousProject_||!search_clock_.isValid())return {};
     const auto elapsed=search_clock_running_
