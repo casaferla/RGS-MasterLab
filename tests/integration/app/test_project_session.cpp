@@ -17913,6 +17913,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 const auto crackleReconcile=verifycrackleReconcile?
                     offline_transaction_witness::before_append(*serial,*crackleTap,crackleEvidence):std::nullopt;
                 QVERIFY(!verifycrackleReconcile||crackleReconcile);
+                if(wholePlan)QVERIFY(offline_plan_witness::observe(*wholePlan,*serial,*crackleTap,crackleEvidence));
                 QVERIFY(serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
                 QVERIFY(!crackleTransportInput->structurally_live()&&!serial->review_transport_current(*crackleTap,crackleTransportInput));
                 QVERIFY(!cracklePair->structurally_live()&&!cracklePair->channel(false,0));
@@ -17931,6 +17932,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(verifycrackleReconcile){
                     QVERIFY(offline_transaction_witness::after_append(*crackleReconcile,*serial,*four,crackleEvidence,*three));
                     qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(crackleEvidence->pin().family()));
+                }
+                if(wholePlan){
+                    QVERIFY(offline_plan_witness::complete(session.project,*wholePlan,*serial,*four,!withClip));
+                    if(withClip)qInfo("AH_OFFLINE_PLAN_UNREVIEWED_REFUSED_PASS mode=4");
+                    else qInfo("AH_OFFLINE_PLAN_MATCH_PASS mode=3");
                 }
                 QVERIFY(Commit::preflight_serial_project(session.project,*serial,*four));
                 QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*three));
