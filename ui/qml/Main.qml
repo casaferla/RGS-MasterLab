@@ -3931,11 +3931,21 @@ ApplicationWindow {
                                 anchors.margins: 7
                                 spacing: 4
                                 Label {
-                                    text: "DIAGNOSTICS"
+                                    text: root.appRpOfflineScan ? root.appRpOfflineScan.statusText : "DIAGNOSTICS"
                                     color: workspaceAccentTheme.rpPrimary
                                     font.pixelSize: 10
                                     font.weight: Font.DemiBold
                                     Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    Layout.preferredWidth: 0
+                                    elide: Text.ElideRight
+                                    ToolTip.text: text
+                                    ToolTip.visible: rpOfflineScanStatusDwell.ready
+                                    ToolTip.delay: 0
+                                    StudioTooltipDwell {
+                                        id: rpOfflineScanStatusDwell
+                                        anchors.fill: parent
+                                    }
                                 }
                                 Label {
                                     text: root.appRpDcModel ? root.appRpDcModel.statusText : "DC analysis unavailable"
@@ -3974,38 +3984,28 @@ ApplicationWindow {
                                         Accessible.name: "Discard DC measurement"
                                     }
                                 }
-                                RowLayout {
-                                    Layout.fillWidth: true
+                                StudioButton {
+                                    id: rpOfflineScanButton
+                                    objectName: "rpOfflineScanButton"
                                     visible: !!root.appRpOfflineScan
-                                    spacing: 4
-                                    StudioButton {
-                                        id: rpOfflineScanButton
-                                        objectName: "rpOfflineScanButton"
-                                        text: root.appRpOfflineScan && root.appRpOfflineScan.canCancel
-                                            ? (root.appRpOfflineScan.busy ? "Cancel scan" : "Clear scan") : "Scan AH"
-                                        accentColor: workspaceAccentTheme.rpPrimary
-                                        enabled: !!root.appRpOfflineScan && (root.appRpOfflineScan.canStart || root.appRpOfflineScan.canCancel)
-                                        onClicked: {
-                                            if (!root.appRpOfflineScan) return
-                                            if (root.appRpOfflineScan.canCancel) root.appRpOfflineScan.cancel()
-                                            else if (root.appRpOfflineScan.canStart) root.appRpOfflineScan.start()
-                                        }
-                                        Accessible.name: "Offline descriptive AutoHeal scan, no correction"
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    Layout.preferredWidth: 0
+                                    // Stable row allocation across all command states.
+                                    Layout.minimumHeight: 32
+                                    Layout.preferredHeight: 32
+                                    Layout.maximumHeight: 32
+                                    text: root.appRpOfflineScan && root.appRpOfflineScan.canCancel
+                                        ? (root.appRpOfflineScan.busy ? "Cancel scan" : "Clear scan") : "Scan AH"
+                                    accentColor: workspaceAccentTheme.rpPrimary
+                                    enabled: !!root.appRpOfflineScan && (root.appRpOfflineScan.canStart || root.appRpOfflineScan.canCancel)
+                                    onClicked: {
+                                        if (!root.appRpOfflineScan) return
+                                        if (root.appRpOfflineScan.canCancel) root.appRpOfflineScan.cancel()
+                                        else if (root.appRpOfflineScan.canStart) root.appRpOfflineScan.start()
                                     }
-                                    Label {
-                                        Layout.fillWidth: true
-                                        text: root.appRpOfflineScan ? root.appRpOfflineScan.statusText : ""
-                                        color: root.textSecondary
-                                        font.pixelSize: 10
-                                        elide: Text.ElideRight
-                                        ToolTip.text: text
-                                        ToolTip.visible: rpOfflineScanDwell.ready
-                                        ToolTip.delay: 0
-                                        StudioTooltipDwell {
-                                            id: rpOfflineScanDwell
-                                            anchors.fill: parent
-                                        }
-                                    }
+                                    Accessible.name: "Offline descriptive AutoHeal scan, no correction"
+                                    Accessible.description: root.appRpOfflineScan ? root.appRpOfflineScan.statusText : ""
                                 }
                                 Label {
                                     id: rpDehumH1Status
