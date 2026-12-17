@@ -75,4 +75,24 @@ inline bool changed_owner(const Context& c,QObject& root){
     std::atomic<bool> cancelled{true};
     return !c.approve_p(q,true,&cancelled)&&q->phase()==Handoff::Phase::terminal&&calls==1&&c.quiet();
 }
+
+inline bool denied_installation(const Context& c){
+    unsigned pCalls=0,aCalls=0,parkCalls=0,endpointCalls=0,deviceCalls=0,commandCalls=0;
+    auto p=c.prepare([&](const auto&){++pCalls;return true;},[&](const auto&){++aCalls;return true;});
+    if(bool(p)!=c.native)return false;
+    if(!p)return c.quiet()&&!pCalls&&!aCalls;
+    const auto park=[&](const auto&){++parkCalls;return false;};
+    const auto endpoint=[&](const auto&,const auto&){++endpointCalls;return false;};
+    const auto protection=[&](const auto&,const auto&){++deviceCalls;return false;};
+    const auto command=[&](const auto&,const auto&,const auto&){++commandCalls;return false;};
+    const auto open=[&](bool choice){return c.port.open_prepared_native(p,c.chain,c.tap,c.input,
+        choice,park,protection,endpoint,command);};
+    if(open(true)||!c.approve_p(p)||!c.approve_a(p)||open(false)||parkCalls||
+       endpointCalls||deviceCalls||commandCalls)return false;
+    // Explicit opening is deliberately refused at the parked policy,
+    // before native grants are queried or any candidate can be installed.
+    if(open(true)||parkCalls!=1||endpointCalls||deviceCalls||commandCalls||
+       p->phase()!=Handoff::Phase::terminal||!c.quiet()||open(true))return false;
+    return parkCalls==1;
+}
 }
