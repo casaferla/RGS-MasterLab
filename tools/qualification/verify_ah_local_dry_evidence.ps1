@@ -29,3 +29,32 @@ foreach ($entry in $m.files) {
 if ($m.status -ceq 'UNAVAILABLE' -and (Test-Path -LiteralPath (Join-Path $root 'candidate.json'))) {
     throw 'Unavailable endpoint has stray candidate'
 }
+function Require-One([string[]]$Lines,[string]$Pattern) {
+    $rows=@($Lines | Select-String -CaseSensitive -Pattern $Pattern)
+    if ($rows.Count -ne 1) { throw "Missing or duplicate evidence: $Pattern" }
+    return $rows[0]
+}
+$prov=Get-Content -LiteralPath (Join-Path $root 'L3_ARTIFACT_PROVENANCE.txt')
+$null=Require-One $prov ('^commit='+$ExpectedCommit+'$')
+$null=Require-One $prov ('^run='+$ExpectedRun+'$')
+$null=Require-One $prov '^qualification=NONFQ$'
+$null=Require-One $prov '^physical_playback=NOT_RUN$'
+$execution=Get-Content -LiteralPath (Join-Path $root 'execution.txt')
+$null=Require-One $execution '^exit_code=0$'
+$null=Require-One $execution '^physical_playback=NOT_RUN$'
+$exeHash=(Require-One $execution '^test_executable_sha256=([A-Fa-f0-9]{64})$').Matches[0].Groups[1].Value
+$status=(Get-Content -LiteralPath (Join-Path $root 'status.txt') -Raw).Trim()
+if ($status -cne $m.status) { throw 'Status disagreement' }
+$log=Get-Content -LiteralPath (Join-Path $root 'qt-report.txt')
+$null=Require-One $log 'PASS\s+:.*::rpDehumSerialProjectPreflight\(48000-2-windows-dry\)'
+$null=Require-One $log 'Totals:.* 0 failed, 0 skipped,'
+$null=Require-One $log 'AH_LOCAL_CANDIDATE_DRY_PASS raw_unchanged=1 prepared_unchanged=1 installed=0 played=0\s*$'
+$null=Require-One $log ('AH_LOCAL_CANDIDATE_STATUS='+$status+'\s*$')
+$fixtureLine=(Require-One $log 'AH_LOCAL_FIXTURE_IDENTITY\s+(\{.*\})\s*$').Matches[0].Groups[1].Value
+$fixture=Read-LocalJson 'fixture.json'
+if (($fixture | ConvertTo-Json -Compress -Depth 8) -cne
+    (($fixtureLine | ConvertFrom-Json) | ConvertTo-Json -Compress -Depth 8) -or
+    $fixture.schema -cne 'AH_LOCAL_FIXTURE_IDENTITY_V1' -or $fixture.fixture -cne 'deterministic_declip_mode_0' -or
+    $fixture.family -cne 'declip' -or $fixture.raw_sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+    $fixture.prepared_sha256 -cnotmatch '^[0-9a-f]{64}$' -or $fixture.native_rate_hz -ne 48000 -or
+    $fixture.channels -ne 2 -or $fixture.frames -cne '256') { throw 'Fixture log/file identity mismatch' }
