@@ -37,6 +37,29 @@ struct RpPrivateNativeCandidateEvidence final {
         }
         return stop()?std::nullopt:std::optional<Arm>{out};
     }
+    [[nodiscard]] static std::optional<RpPrivateNativeCandidateEvidence> capture(
+        const Observation& exact,const std::shared_ptr<const Probe::Input>& input,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!input||cancelled(cancel)||!Probe::exact_native_observation(exact,exact)||
+           exact.input_identity.lock()!=input||exact.input_identity.owner_before(input)||
+           input.owner_before(exact.input_identity)||
+           !Probe::exact_receipt(exact.parked,Probe::Receipt{input->binding(),exact.parked.mode,exact.parked.worker})||
+           (exact.parked.mode!=Probe::Mode::finite&&exact.parked.mode!=Probe::Mode::protected_loop)||
+           !exact.endpoint.well_formed()||exact.endpoint.qualification_only||
+           exact.endpoint.parked!=exact.parked.worker)return {};
+        const auto views=input->views();
+        if(!views)return {};
+        const auto& receipt=exact.parked.binding.receipt;
+        const auto geometry=RpPrivateReviewPreflightGeometry::make(*views,(std::numeric_limits<std::size_t>::max)());
+        if(!geometry||*geometry!=receipt.geometry||exact.endpoint.common_gain!=geometry->common_gain||
+           exact.endpoint.native_rate_hz!=static_cast<int>(geometry->format.sample_rate().value())||
+           exact.endpoint.channels!=static_cast<int>(geometry->format.channel_count()))return {};
+        const auto a=measure(views->without_intervention,geometry->common_gain,receipt.a_native,receipt.a_projected,cancel);
+        const auto b=measure(views->with_intervention,geometry->common_gain,receipt.b_native,receipt.b_projected,cancel);
+        if(!a||!b||cancelled(cancel)||!input->structurally_live()||
+           !Probe::exact_native_observation(exact,exact))return {};
+        return RpPrivateNativeCandidateEvidence{exact,*a,*b};
+    }
 private:
     [[nodiscard]] static bool cancelled(const std::atomic<bool>* flag)noexcept{
         return flag&&flag->load(std::memory_order_acquire);
