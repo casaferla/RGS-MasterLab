@@ -63,6 +63,14 @@ inline bool complete(ProjectSessionViewModel& project,Fixture& f,Chain& c,const 
     auto wrong=f.manifestSlots;wrong[1].disposition=D::explicit_noop;
     if(run(reordered,*t)!=O::slot_identity_mismatch||run(wrong,*t)!=O::slot_identity_mismatch)
         return fail("order-kind");
+    wrong=f.manifestSlots;wrong[0].dehumStage.reset();
+    if(run(wrong,*t)!=O::slot_identity_mismatch)return fail("missing-dehum-stage");
+    wrong=f.manifestSlots;
+    const auto unrelated=std::make_shared<const int>(0);
+    wrong[0].dehumStage=unrelated;
+    if(run(wrong,*t)!=O::slot_identity_mismatch)return fail("foreign-dehum-stage");
+    wrong=f.manifestSlots;wrong[1].dehumStage=wrong[0].dehumStage;
+    if(run(wrong,*t)!=O::slot_identity_mismatch)return fail("dehum-stage-on-typed-slot");
     wrong=f.manifestSlots;wrong[1].intent=wrong[0].intent;
     if(run(wrong,*t)!=O::slot_identity_mismatch)return fail("intent");
     wrong=f.manifestSlots;wrong[1].evidence.reset();
