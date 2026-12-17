@@ -844,6 +844,11 @@ jobs:
           if ($rosterQml.Count -ne 1) { throw 'AH_OFFLINE_ROSTER_QML_MISSING' }
           $transactionRows=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_TRANSACTION_PASS family=\d+\s*$')
           if ($transactionRows.Count -ne 15) { throw "AH_OFFLINE_TRANSACTION_COUNT=$($transactionRows.Count)" }
+          $serialReconcile=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_SERIAL_RECONCILE_PASS family=\d+\s*$')
+          if ($serialReconcile.Count -ne 15) { throw "AH_OFFLINE_SERIAL_RECONCILE_COUNT=$($serialReconcile.Count)" }
+          foreach ($family in @(0,1,2,3,4)) {
+            if (!(Select-String -LiteralPath $report -Pattern "AH_OFFLINE_SERIAL_RECONCILE_PASS family=$family\s*$" -Quiet)) { throw "AH_OFFLINE_SERIAL_RECONCILE_FAMILY_MISSING=$family" }
+          }
           foreach ($family in @(0,1,2,3,4)) {
             if (!(Select-String -LiteralPath $report -Pattern "AH_OFFLINE_TRANSACTION_PASS family=$family\s*$" -Quiet)) { throw "AH_OFFLINE_TRANSACTION_FAMILY_MISSING=$family" }
           }
