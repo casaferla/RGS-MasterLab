@@ -56,6 +56,16 @@ public:
         }
         return Outcome::candidate_not_current;
     }
+    [[nodiscard]] static std::optional<Witness> capture(Roster& roster,Chain& chain,const Tap& tap,
+        const std::shared_ptr<const Evidence>& evidence,const Token& token,Key key,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(inspect(roster,chain,tap,evidence,token,key,explicitChoice,cancel)!=Outcome::accepted_draft)
+            return {};
+        const auto chainLease=chain.review_transport_owner_lifetime();
+        if(chainLease.expired()||token.identity.expired()||!evidence||!evidence->structurally_live()||stopped(cancel))
+            return {};
+        return Witness{token,key,chainLease,evidence};
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     [[nodiscard]] static bool same(const Weak& a,const Weak& b)noexcept{
