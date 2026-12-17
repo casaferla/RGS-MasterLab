@@ -123,6 +123,27 @@ public:
             return *observed.value();
         }catch(...){return {};}
     }
+    // Only a freshly observed actual native endpoint can create this
+    // transaction. The supplied decisions remain external to Product.
+    [[nodiscard]] Prepared prepare_native_handoff(Review::Chain& chain,const Review::Chain::DownstreamTap& tap,
+        const std::shared_ptr<const Review::Input>& input,Review::Mode mode,bool explicitChoice,
+        Handoff::Weak protection,Handoff::Decision protectionDecision,
+        Handoff::Weak audition,Handoff::Decision auditionDecision,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||!ready()||!protectionDecision||!auditionDecision||
+           !Review::NativePermit::independent(protection,audition))return {};
+        const auto sequence=retentionSequence_;
+        const QPointer<QObject> root(root_);
+        try{
+            const auto observed=observe_native_candidate(chain,tap,input,mode,true,cancel);
+            if(!observed||!root||root_!=root||sequence!=retentionSequence_||!ready())return {};
+            const Handoff::Weak inputIdentity=observed->input_identity;
+            for(const auto& issuer:{protection,audition})
+                if(!Review::NativePermit::independent(issuer,inputIdentity)||
+                   !Review::NativePermit::independent(issuer,observed->owner_identity))return {};
+            return Prepared(new PreparedNative(*this,*root,sequence,*observed,std::move(protection),
+                std::move(protectionDecision),std::move(audition),std::move(auditionDecision)));
+        }catch(...){return {};}
+    }
     // Separate external source entry; no issuer is registered here and
     // this is not a QML method. Recheck the exact retained host between
     // issuer queries, not just around the combined callback.
