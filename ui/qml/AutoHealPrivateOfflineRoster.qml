@@ -23,6 +23,8 @@ Item {
         && typeof rosterModel.revisionKey === "string" && rosterModel.revisionKey.length > 0
     readonly property var rows: available ? rosterModel.rows : []
     readonly property var families: available ? rosterModel.families : []
+    readonly property string scopeSummary: available && typeof rosterModel.scopeSummary === "string"
+        ? rosterModel.scopeSummary : ""
     readonly property int visibleCount: rows.length
     property int selectedIndex: 0
     readonly property var selectedRow: visibleCount > 0
