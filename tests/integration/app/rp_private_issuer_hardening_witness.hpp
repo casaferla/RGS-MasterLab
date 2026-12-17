@@ -194,4 +194,18 @@ inline bool aliased_envelope(const Observation& exact,
     }
     return ids.native_eligible();
 }
+
+inline bool revoked_envelope(const Observation& exact,
+    const std::weak_ptr<const void>& protection,const std::weak_ptr<const void>& audition){
+    Session p(Purpose::physical_protection,protection,[](const auto&){return true;});
+    Session a(Purpose::audition_permission,audition,[](const auto&){return true;});
+    if(!p.approve(exact,true)||!a.approve(exact,true))return false;
+    auto compose=Review::compose_native_admission(p.source(),a.source());
+    const auto pair=compose(exact);
+    if(!pair||!pair->native_eligible_for(exact))return false;
+    const auto held=pair->audition_permission.lifetime.lock();
+    if(!held||!a.revoke()||pair->audition_permission.lifetime.expired())return false;
+    return !pair->native_eligible_for(exact)&&!pair->identities().complete_validity()&&
+        !compose(exact);
+}
 }
