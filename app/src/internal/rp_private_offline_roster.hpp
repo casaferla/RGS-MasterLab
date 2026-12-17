@@ -59,6 +59,26 @@ public:
             return !invalid_&&!stopped(cancel)?std::optional<Snapshot>{std::move(out)}:std::nullopt;
         }catch(...){return {};}
     }
+    [[nodiscard]] std::optional<Key> observe(Chain& chain,const Tap& tap,
+        const std::shared_ptr<const Evidence>& e,std::uint64_t rev,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!editable(rev,explicitChoice)||!e||rows_.size()>=rowCapacity_)return {};
+        Guard guard{busy_};
+        try{
+            if(!scope(chain,cancel)||!chain.review_preflight_current(tap,e,cancel)||!scope(chain,cancel))return {};
+            for(const auto& row:rows_)if(exact(row,chain,e))return {};
+            const auto& pin=e->pin();
+            const auto key=static_cast<Key>(rows_.size()+1);
+            auto nextRows=rows_;auto nextHistory=history_;
+            nextRows.push_back(Entry{Row{key,pin.family(),pin.ordinal(),pin.predecessor_digest(),
+                pin.candidate_digest(),e->receipt(),{},false},chain.review_transport_owner_lifetime(),e});
+            // Existing Undo/Redo actions never change a subsequently
+            // observed candidate; every old history frame gets pending.
+            for(auto& frame:nextHistory)frame.push_back(std::nullopt);
+            if(!scope(chain,cancel)||!e->structurally_live())return {};
+            rows_.swap(nextRows);history_.swap(nextHistory);++revision_;return key;
+        }catch(...){return {};}
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     using Decisions=std::vector<std::optional<Choice>>;
