@@ -98,6 +98,20 @@ public:
             [&](const FamilySummary& s){return s.family==family&&s.can_reject();});
         return f!=view->families.end()&&roster.reject_family(chain,family,token.revision,true,cancel);
     }
+    [[nodiscard]] static bool undo(Roster& roster,Chain& chain,const Token& token,
+        bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return false;
+        const auto view=snapshot(roster,chain,cancel);
+        return view&&matches(token,view->token)&&view->can_undo&&
+            roster.undo(chain,token.revision,true,cancel);
+    }
+    [[nodiscard]] static bool redo(Roster& roster,Chain& chain,const Token& token,
+        bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return false;
+        const auto view=snapshot(roster,chain,cancel);
+        return view&&matches(token,view->token)&&view->can_redo&&
+            roster.redo(chain,token.revision,true,cancel);
+    }
 private:
     [[nodiscard]] static bool matches(const Token& a,const Token& b)noexcept{
         return a.revision==b.revision&&!a.identity.expired()&&!b.identity.expired()&&
