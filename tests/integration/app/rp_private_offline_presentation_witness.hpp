@@ -41,4 +41,46 @@ inline bool projection(Roster& roster,Chain& chain){
     }
     return sum==source->rows.size();
 }
+inline bool sequence(Roster& roster,Chain& chain){
+    const auto initial=P::snapshot(roster,chain);
+    if(!initial||initial->rows.size()!=15||initial->can_undo||!projection(roster,chain))return false;
+    const auto first=std::find_if(initial->rows.begin(),initial->rows.end(),
+        [](const P::Row& r){return r.family==P::Family::declip;});
+    if(first==initial->rows.end())return false;
+    const auto key=first->key;
+    std::atomic<bool> cancel{true};
+    if(P::snapshot(roster,chain,&cancel)||
+       P::gesture(roster,chain,initial->token,key,Gesture::trash,false)||
+       P::gesture(roster,chain,initial->token,key,Gesture::swipe_preview,true)||
+       P::gesture(roster,chain,initial->token,key,Gesture::swipe_cancelled,true)||
+       P::gesture(roster,chain,initial->token,key,static_cast<Gesture>(99),true)||
+       P::gesture(roster,chain,initial->token,key,Gesture::trash,true,&cancel)||
+       P::gesture(roster,chain,initial->token,0,Gesture::trash,true)||
+       P::undo(roster,chain,initial->token,true))return false;
+    auto foreign=Roster::capture(chain,32,8,true);
+    if(!foreign)return false;
+    const auto foreignView=P::snapshot(*foreign,chain);
+    if(!foreignView)return false;
+    const P::Token wrong{initial->token.revision,foreignView->token.identity};
+    if(P::gesture(roster,chain,wrong,key,Gesture::trash,true))return false;
+    const auto unchanged=P::snapshot(roster,chain);
+    if(!unchanged||unchanged->token.revision!=initial->token.revision||
+       !P::gesture(roster,chain,initial->token,key,Gesture::swipe_completed,true))return false;
+    const auto single=P::snapshot(roster,chain);
+    if(!single||single->token.revision!=initial->token.revision+1||
+       !single->can_undo||single->can_redo||!projection(roster,chain))return false;
+    for(const auto& row:single->rows)if(row.visible()!=(row.key!=key))return false;
+    if(P::gesture(roster,chain,initial->token,key,Gesture::trash,true)||
+       P::gesture(roster,chain,single->token,key,Gesture::trash,true)||
+       P::undo(roster,chain,single->token,false)||
+       !P::undo(roster,chain,single->token,true))return false;
+    const auto undone=P::snapshot(roster,chain);
+    if(!undone||undone->can_undo||!undone->can_redo)return false;
+    for(const auto& row:undone->rows)if(!row.visible())return false;
+    if(!P::redo(roster,chain,undone->token,true))return false;
+    const auto redone=P::snapshot(roster,chain);
+    if(!redone||!redone->can_undo||redone->can_redo||!projection(roster,chain))return false;
+    for(const auto& row:redone->rows)if(row.visible()!=(row.key!=key))return false;
+    return true;
+}
 }
