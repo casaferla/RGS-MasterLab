@@ -3324,6 +3324,25 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.verification_diagnostics_text().isEmpty());
         QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==initialBindings);
         QVERIFY(vm.global_actual_match().isEmpty()&&vm.global_review_match().isEmpty()&&vm.global_unchanged_match().isEmpty());
+        QVERIFY(vm.history_evidence_available()&&vm.can_copy_history_verification()&&vm.can_copy_history_diagnostics());
+        QCOMPARE(vm.history_global_match(),globalAchieved);
+        QVERIFY(vm.history_status_text().contains(QStringLiteral("not remeasured")));
+        const auto historyVerification=vm.history_verification_text();
+        const auto historyDiagnostics=vm.history_diagnostics_text();
+        QVERIFY(historyVerification.startsWith(QStringLiteral("HISTORICAL AUTOMATCH VERIFICATION — NOT CURRENT PCM")));
+        QVERIFY(historyVerification.contains(QStringLiteral("PROCESSED native PCM SHA256:")));
+        QVERIFY(historyDiagnostics.startsWith(QStringLiteral("HISTORICAL AUTOMATCH SEARCH DIAGNOSTICS — NOT CURRENT PCM")));
+        QVERIFY(historyDiagnostics.contains(QStringLiteral("Diagnostic:")));
+        if(qobject_cast<QGuiApplication*>(QCoreApplication::instance())){
+            auto* clipboard=QGuiApplication::clipboard();
+            QVERIFY(clipboard);
+            const auto priorClipboard=clipboard->text();
+            QVERIFY(vm.copyHistoryVerification());
+            QCOMPARE(clipboard->text(),historyVerification);
+            QVERIFY(vm.copyHistoryDiagnostics());
+            QCOMPARE(clipboard->text(),historyDiagnostics);
+            clipboard->setText(priorClipboard);
+        }
         const auto undone=session.selector.processed_realization_snapshot();
         QVERIFY(undone);
         const auto undoParity=can::compare_pcm(initialPcm->view(),undone->view());
@@ -3357,7 +3376,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.achieved_match().isEmpty());
         QVERIFY(session.project.private_canonical_clean_route_available());
         QVERIFY(vm.verification_diagnostics_text().isEmpty());
-        qInfo("Canonical ViewModel history: Undo Redo bit-identical; Achieved retired");
+        QCOMPARE(vm.history_verification_text(),historyVerification);
+        QCOMPARE(vm.history_diagnostics_text(),historyDiagnostics);
+        QCOMPARE(vm.history_global_match(),globalAchieved);
+        qInfo("Canonical ViewModel history: Undo Redo bit-identical; current Achieved retired; historical copy retained");
         const auto redoAnalysis=CanonicalAnalysis::capture_on_owner(controllers,fanout,
             session.selector,session.gold,AnalysisColumn::processed);
         QVERIFY(redoAnalysis&&redoAnalysis.value()->render&&redoAnalysis.value()->render->processed==redone);
@@ -3385,6 +3407,9 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.verification_diagnostics_text().isEmpty());
         QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
             app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+        QVERIFY(!vm.history_evidence_available()&&!vm.can_copy_history_verification()&&!vm.can_copy_history_diagnostics());
+        QVERIFY(vm.history_global_match().isEmpty()&&vm.history_verification_text().isEmpty()&&vm.history_diagnostics_text().isEmpty());
+        qInfo("AM_QA_HISTORY_ARCHIVE_PASS current_authority=0 undo_redo=1 manual_edit_retired=1");
         const auto edited=session.selector.processed_realization_snapshot();
         QVERIFY(edited&&edited!=redone);
         const auto editedParity=can::compare_pcm(redone->view(),edited->view());
