@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
 #include <algorithm>
 
 namespace rgsml::app {
@@ -14,10 +16,41 @@ class RpOfflineScanViewModel final : public QObject {
     Q_PROPERTY(bool canCancel READ can_cancel NOTIFY changed)
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
     Q_PROPERTY(QString shapeText READ shape_text NOTIFY changed)
+    Q_PROPERTY(bool available READ available NOTIFY changed)
+    Q_PROPERTY(QString revisionKey READ revision_key NOTIFY changed)
+    Q_PROPERTY(QString scopeSummary READ scope_summary NOTIFY changed)
+    Q_PROPERTY(QString rawDigest READ raw_digest NOTIFY changed)
+    Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
+    Q_PROPERTY(QVariantList families READ families NOTIFY changed)
+    Q_PROPERTY(bool canUndo READ can_undo NOTIFY changed)
+    Q_PROPERTY(bool canRedo READ can_redo NOTIFY changed)
+    Q_PROPERTY(bool observationOnly READ observation_only CONSTANT)
 public:
     using Scan=internal::RpOfflineDiagnosticScan;
+    using Review=internal::RpOfflineObservationReview;
+    using Group=Review::Group;
+    using Choice=Review::Choice;
     explicit RpOfflineScanViewModel(Scan& scan,QObject* parent=nullptr)
         :QObject(parent),scan_(scan){}
+    [[nodiscard]] const Review* review()const {
+        return QThread::currentThread()==thread()?scan_.current_review():nullptr;
+    }
+    [[nodiscard]] bool available()const{return review()!=nullptr;}
+    [[nodiscard]] bool observation_only()const noexcept{return true;}
+    [[nodiscard]] QString revision_key()const{
+        return available()?decimal(scan_.review_revision()):QString{};
+    }
+    [[nodiscard]] QString raw_digest()const{
+        return available()?scan_.current_digest():QString{};
+    }
+    [[nodiscard]] QString scope_summary()const{
+        const auto* r=review();
+        if(!r)return {};
+        return QStringLiteral("RAW + initial PREPARED H1; omitted plateau %1, curvature %2; Noise/Hiss not measured")
+            .arg(decimal(r->omitted_plateaus())).arg(decimal(r->omitted_impulses()));
+    }
+    [[nodiscard]] bool can_undo()const{const auto* r=review();return r&&r->can_undo();}
+    [[nodiscard]] bool can_redo()const{const auto* r=review();return r&&r->can_redo();}
     [[nodiscard]] bool busy()const {
         return QThread::currentThread()==thread()&&scan_.busy();
     }
@@ -115,6 +148,7 @@ public:
 signals:
     void changed();
 private:
+    static QString decimal(std::uint64_t n){return QString::number(static_cast<qulonglong>(n));}
     Scan& scan_;
     QString lastStatus_,lastShape_;
     bool lastBusy_{},lastStart_{},lastCancel_{};
