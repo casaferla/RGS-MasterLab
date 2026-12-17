@@ -17212,13 +17212,23 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(renewedClipEvidence->pin().family()));
         }
         if(wholeClipPlan){
+            QVERIFY(wholeClipPlan->latestWitness);
+            using PilotTx=offline_plan_witness::Pilot::Transaction;
+            QVERIFY(wholeClipPlan->pilot->reconcile_stage(*final,renewedClipEvidence,
+                *wholeClipPlan->latestWitness,false)==PilotTx::Reconciliation::explicit_choice_missing);
+            QVERIFY(wholeClipPlan->pilot->reconcile_stage(*final,renewedClipEvidence,
+                *wholeClipPlan->latestWitness,true)==PilotTx::Reconciliation::matched_draft);
             clipTransportInput.reset();
             renewedClipEvidence.reset();
             QVERIFY(wholeClipPlan->manifestSlots.back().evidence.expired());
             QVERIFY(offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final)==
                 offline_plan_witness::O::extra_accepted_row);
             const auto draftToken=offline_plan_witness::token(*wholeClipPlan,*serial);
-            QVERIFY(draftToken&&wholeClipPlan->roster->reject_row(*serial,1,draftToken->revision,true));
+            QVERIFY(draftToken);
+            const auto ambiguousReport=wholeClipPlan->pilot->finalize(session.project,*draftToken,true);
+            QVERIFY(ambiguousReport.outcome==offline_plan_witness::O::extra_accepted_row&&
+                !ambiguousReport.digest&&!ambiguousReport.stages);
+            QVERIFY(wholeClipPlan->roster->reject_row(*serial,1,draftToken->revision,true));
             QVERIFY(offline_plan_witness::complete(session.project,*wholeClipPlan,*serial,*final,true));
             if(clipMode==0){
                 const auto before=offline_plan_witness::token(*wholeClipPlan,*serial);

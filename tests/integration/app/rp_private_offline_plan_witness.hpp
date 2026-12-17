@@ -15,6 +15,7 @@ struct Fixture final {
     std::unique_ptr<Pilot> pilot;
     Roster* roster;
     std::vector<Slot> manifestSlots;
+    std::optional<Pilot::Transaction::Witness> latestWitness{};
 };
 inline bool fail(const char* stage){qWarning("AH_OFFLINE_PLAN_FAIL stage=%s",stage);return false;}
 inline std::optional<P::Token> token(Fixture& f,Chain& c){
@@ -44,9 +45,11 @@ inline bool observe(Fixture& f,Chain& c,const Chain::DownstreamTap& tap,
     if(!binding.submitKey(QStringLiteral("accept"),binding.revision_key(),target,true))
         return fail("observe-accept");
     const auto accepted=token(f,c);
-    if(!accepted||f.pilot->prepare_stage(tap,e,*pending,*key,true)||
-       !f.pilot->prepare_stage(tap,e,*accepted,*key,true))
+    if(!accepted||f.pilot->prepare_stage(tap,e,*pending,*key,true))
         return fail("observe-prepare");
+    const auto witness=f.pilot->prepare_stage(tap,e,*accepted,*key,true);
+    if(!witness)return fail("observe-witness");
+    f.latestWitness.emplace(*witness);
     f.manifestSlots.push_back(Slot{tap.ordinal(),D::typed_correction,tap.intent(),*key,e});
     return true;
 }
