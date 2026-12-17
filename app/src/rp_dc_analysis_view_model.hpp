@@ -13,6 +13,7 @@ class RpDcAnalysisViewModel final : public QObject {
     Q_PROPERTY(int insightState READ insight_state NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool canAnalyze READ can_analyze NOTIFY changed)
+    Q_PROPERTY(bool canDiscard READ can_discard NOTIFY changed)
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
     Q_PROPERTY(QString measurementText READ measurement_text NOTIFY changed)
 public:
@@ -28,8 +29,12 @@ public:
         return coordinator_.current_measurement()?2:0;
     }
     [[nodiscard]] bool busy()const {return coordinator_.busy();}
+    void set_offline_scan_lock(std::function<bool()> locked){scanLocked_=std::move(locked);}
+    [[nodiscard]] bool can_discard()const {
+        return QThread::currentThread()==thread()&&(!scanLocked_||!scanLocked_());
+    }
     [[nodiscard]] bool can_analyze()const {
-        return !busy()&&coordinator_.available()&&mayStart_&&mayStart_();
+        return can_discard()&&!busy()&&coordinator_.available()&&mayStart_&&mayStart_();
     }
     [[nodiscard]] QString status_text()const {
         using State=Coordinator::State;
@@ -65,25 +70,25 @@ public:
         (void)coordinator_.start(true);refresh();
     }
     Q_INVOKABLE void discard(){
-        if(QThread::currentThread()!=thread())return;
+        if(QThread::currentThread()!=thread()||!can_discard())return;
         coordinator_.discard();refresh();
     }
     void refresh(){
         if(QThread::currentThread()!=thread())return;
         (void)coordinator_.poll();
         const auto s=status_text(),m=measurement_text();
-        const auto can=can_analyze(),b=busy();
+        const auto can=can_analyze(),b=busy(),discardable=can_discard();
         const auto insight=insight_state();
-        if(s==lastStatus_&&m==lastMeasurement_&&can==lastCan_&&b==lastBusy_&&insight==lastInsight_)return;
-        lastStatus_=s;lastMeasurement_=m;lastCan_=can;lastBusy_=b;lastInsight_=insight;emit changed();
+        if(s==lastStatus_&&m==lastMeasurement_&&can==lastCan_&&b==lastBusy_&&insight==lastInsight_&&discardable==lastDiscard_)return;
+        lastStatus_=s;lastMeasurement_=m;lastCan_=can;lastBusy_=b;lastInsight_=insight;lastDiscard_=discardable;emit changed();
     }
 signals:
     void changed();
 private:
     Coordinator& coordinator_;
-    std::function<bool()> mayStart_;
+    std::function<bool()> mayStart_,scanLocked_;
     QString lastStatus_,lastMeasurement_;
-    bool lastCan_{},lastBusy_{};
+    bool lastCan_{},lastBusy_{},lastDiscard_{};
     int lastInsight_{};
 };
 } // namespace rgsml::app
