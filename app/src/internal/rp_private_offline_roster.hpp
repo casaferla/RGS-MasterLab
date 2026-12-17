@@ -127,6 +127,25 @@ public:
             return result;
         }catch(...){return {};}
     }
+    // Resolve only the current native slot, from weak observation evidence.
+    // No tap or PCM is retained by the GUI; choose revalidates the exact
+    // evidence and revision after the native prefix/intent checks.
+    [[nodiscard]] bool choose_current(Chain& chain,Key key,std::uint64_t rev,
+        Choice choice,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!editable(rev,explicitChoice)||(choice!=Choice::accept&&choice!=Choice::defer))return false;
+        try{
+            const auto i=index(key);
+            if(!i||!scope(chain,cancel))return false;
+            const auto e=rows_[*i].evidence.lock();
+            if(!exact(rows_[*i],chain,e)||!e->structurally_live())return false;
+            const auto prefix=chain.prefix(cancel);
+            if(!prefix||prefix->count()!=e->pin().ordinal()||!prefix->plan())return false;
+            const auto* intent=prefix->plan()->at(prefix->count());
+            if(!intent)return false;
+            const auto tap=chain.capture_downstream_tap(*prefix,*intent,cancel);
+            return tap&&choose(chain,*tap,e,key,rev,choice,explicitChoice,cancel);
+        }catch(...){return false;}
+    }
     // Explicit dismissals operate on this observed roster, including
     // historical alternatives. They cannot skip a serial plan slot.
     [[nodiscard]] bool reject_row(Chain& chain,Key key,std::uint64_t rev,bool explicitChoice,
