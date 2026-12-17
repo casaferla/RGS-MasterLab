@@ -15209,6 +15209,37 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 qInfo("AH_WINDOWS_NATIVE_GRANT_REVOCATION_SUBSTITUTION_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
                     static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
                     nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::complete_envelope(observed,protectionIssuer,auditionIssuer))
+                    return fail("Windows native strict envelope COMPLETE");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_STRICT_COMPLETE_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::distinct_envelope(observed,protectionIssuer,auditionIssuer))
+                    return fail("Windows native strict envelope DISTINCT");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_STRICT_DISTINCT_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::aliased_envelope(observed,protectionIssuer,auditionIssuer))
+                    return fail("Windows native strict envelope ALIASED");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_STRICT_ALIASED_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                if(!rgsml::app::internal::issuer_witness::revoked_envelope(observed,protectionIssuer,auditionIssuer))
+                    return fail("Windows native strict envelope REVOKED");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_STRICT_REVOKED_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                unsigned rawEnvelopeCalls=0;
+                if(!scopeOnly.scoped_for(observed)||scopeOnly.native_eligible_for(observed)||
+                   tryNative(observed,true,[&](const auto&)->std::optional<WindowsStopped::NativeGrants>{
+                       ++rawEnvelopeCalls;return scopeOnly;
+                   },nativeCommandPolicy)||rawEnvelopeCalls!=(native?1U:0U)||windowsStopped.active()||
+                   nativeProtectionCalls||nativeCommandCalls||!fanout.can_install_full_product_guards()||
+                   resources.outstanding()!=nativeCharges)
+                    return fail("Windows native raw envelope crossed strict installation boundary");
+                qInfo("AH_WINDOWS_NATIVE_GRANT_STRICT_RAW_ENTRY_PASS rate=%d channels=%d family=%d loop=%d kind=%s",
+                    static_cast<int>(fs),static_cast<int>(channels),static_cast<int>(evidence->pin().family()),
+                    nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                 // Exercise the real Product entry, not only the underlying
                 // review adapter. These deliberately denying policies cannot
                 // grant native installation or audition, even on real hardware.
@@ -15402,6 +15433,17 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return fail("Windows native Product retired session crossed installation boundary");
                     parkCalls=endpointCalls=grantCalls=protectCalls=commandCalls=0;
                     qInfo("AH_WINDOWS_NATIVE_PORT_SESSION_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    const WindowsStopped::NativeAdmission rawEnvelope=[&](const auto&)
+                        ->std::optional<WindowsStopped::NativeGrants>{++grantCalls;return scopeOnly;};
+                    if(port.open_native(serial,tap,input,nativeMode,true,observed,parkPolicy,
+                        protectPolicy,endpointPolicy,rawEnvelope,commandPolicy)||
+                        parkCalls!=1U||endpointCalls!=(native?1U:0U)||grantCalls!=(native?1U:0U)||
+                        protectCalls||commandCalls||port.retained()||!port.ready()||
+                        !port.recovery_key().isEmpty())
+                        return fail("Windows native Product raw envelope crossed strict boundary");
+                    parkCalls=endpointCalls=grantCalls=protectCalls=commandCalls=0;
+                    qInfo("AH_WINDOWS_NATIVE_PORT_STRICT_RAW_PASS family=%d loop=%d kind=%s",
                         static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
                     const auto afterPort=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
                     if(!afterPort||afterPort.value()->worker!=originalReceipt.worker||
