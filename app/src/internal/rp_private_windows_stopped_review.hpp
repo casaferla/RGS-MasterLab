@@ -54,6 +54,9 @@ public:
                 Probe::exact_native_observation(physical_protection.observation,exact)&&
                 Probe::exact_native_observation(audition_permission.observation,exact);
         }
+        [[nodiscard]] bool native_eligible_for(const Probe::NativeEndpointReceipt& exact)const{
+            return scoped_for(exact)&&identities().native_eligible();
+        }
     };
     using NativeAdmission=std::function<std::optional<NativeGrants>(const Probe::NativeEndpointReceipt&)>;
     // Two separately supplied external query channels. The collector does
@@ -253,7 +256,7 @@ private:
                 const Probe::NativeEndpointReceipt exactObservation{
                     receipt,*planned.value(),input_,chainLifetime_};
                 const auto grants=nativeAdmission(exactObservation);
-                if(!grants||!grants->scoped_for(exactObservation)||
+                if(!grants||!grants->native_eligible_for(exactObservation)||
                    !independent_native_grants(*grants)||!parked_current(cancel))
                     return reject("AH_WINDOWS_NATIVE_ACTIVE_EXTERNAL_GRANT_REFUSED");
                 const auto prerequisites=chain_->native_review_prerequisites(*input_);
@@ -536,7 +539,7 @@ private:
            !structural_current()||!nativePermit_->live()||
            !nativeObservation_->current_for(*chain_,input_))return false;
         const auto grants=nativeAdmission_(*nativeObservation_);
-        return grants&&grants->scoped_for(*nativeObservation_)&&
+        return grants&&grants->native_eligible_for(*nativeObservation_)&&
             nativePermit_->matches_external(grants->identities())&&
             structural_current();
     }
