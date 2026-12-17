@@ -17104,6 +17104,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             return proposed;
         }));
         QVERIFY(serial->review_transport_current(*tap,clipTransportInput));
+        const bool verifyclipReconcile=!windowsOwner&&nativeRate==48000&&nativeChannels==2;
+        const auto clipReconcile=verifyclipReconcile?
+            offline_transaction_witness::before_append(*serial,*tap,renewedClipEvidence):std::nullopt;
+        QVERIFY(!verifyclipReconcile||clipReconcile);
         QVERIFY(serial->append_declip(*tap,request,result,accept));
         QVERIFY(!clipTransportInput->structurally_live()&&!serial->review_transport_current(*tap,clipTransportInput));
         QVERIFY(!clipPairRenewed->channel(true,0)&&!serial->declip_review_current(*tap,clipPairRenewed));
@@ -17117,6 +17121,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         qInfo("AH_DECLIP_PRIVATE_REVIEW_PAIR_PASS rate=%d channels=%d mode=%d",nativeRate,nativeChannels,clipMode);
         const auto final=serial->complete();
         QVERIFY(final&&final->count()==2U&&final->carrier()==result->candidate());
+        if(verifyclipReconcile){
+            QVERIFY(offline_transaction_witness::after_append(*clipReconcile,*serial,*final,renewedClipEvidence,*prior,clipReplacement));
+            qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(renewedClipEvidence->pin().family()));
+        }
         QVERIFY(!serial->downstream_tap_current(*tap));
         QVERIFY(Commit::preflight_serial_project(session.project,*serial,*final));
         QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*prior));
