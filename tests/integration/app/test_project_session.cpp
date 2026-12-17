@@ -16982,6 +16982,13 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto transactionReplacement=verifyTransactionReplacement?
             offline_transaction_witness::capture_replacement(*serial,*tap,clipEvidence):std::nullopt;
         QVERIFY(!verifyTransactionReplacement||transactionReplacement);
+        auto wholeClipPlan=verifyTransactionReplacement?offline_plan_witness::begin(*serial,intent):std::nullopt;
+        QVERIFY(!verifyTransactionReplacement||wholeClipPlan);
+        if(wholeClipPlan){
+            QVERIFY(offline_plan_witness::observe(*wholeClipPlan,*serial,*tap,clipEvidence));
+            // Keep the earlier acceptance in the same roster, not as a plan slot.
+            wholeClipPlan->slots.pop_back();
+        }
         const auto clipReplacement=buildPreflight(*serial,*tap,clipPin);
         if(verifyTransactionReplacement){
             QVERIFY(offline_transaction_witness::superseded(*transactionReplacement,*serial,*tap,clipEvidence,clipReplacement));
@@ -17109,6 +17116,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto clipReconcile=verifyclipReconcile?
             offline_transaction_witness::before_append(*serial,*tap,renewedClipEvidence):std::nullopt;
         QVERIFY(!verifyclipReconcile||clipReconcile);
+        if(wholeClipPlan)QVERIFY(offline_plan_witness::observe(*wholeClipPlan,*serial,*tap,renewedClipEvidence));
         QVERIFY(serial->append_declip(*tap,request,result,accept));
         QVERIFY(!clipTransportInput->structurally_live()&&!serial->review_transport_current(*tap,clipTransportInput));
         QVERIFY(!clipPairRenewed->channel(true,0)&&!serial->declip_review_current(*tap,clipPairRenewed));
@@ -17125,6 +17133,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         if(verifyclipReconcile){
             QVERIFY(offline_transaction_witness::after_append(*clipReconcile,*serial,*final,renewedClipEvidence,*prior,clipReplacement));
             qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(renewedClipEvidence->pin().family()));
+        }
+        if(wholeClipPlan){
+            QVERIFY(offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final)==
+                offline_plan_witness::O::extra_accepted_row);
+            const auto draftToken=offline_plan_witness::token(*wholeClipPlan,*serial);
+            QVERIFY(draftToken&&wholeClipPlan->roster->reject_row(*serial,1,draftToken->revision,true));
+            QVERIFY(offline_plan_witness::complete(session.project,*wholeClipPlan,*serial,*final,true));
+            qInfo("AH_OFFLINE_PLAN_CLIP_MATCH_PASS mode=%d",clipMode);
         }
         QVERIFY(!serial->downstream_tap_current(*tap));
         QVERIFY(Commit::preflight_serial_project(session.project,*serial,*final));
