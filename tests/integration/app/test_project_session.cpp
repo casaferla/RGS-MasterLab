@@ -588,6 +588,13 @@ ApplicationWindow {
         endpointHistorical: true
         endpointStage: "Historical measurement — not current PCM"
     }
+    StudioSegmentButton {
+        objectName: "amQaDirectApply"
+        x: 310; y: 30; width: 76; height: 28
+        text: "Apply"
+        tone: "primary"
+        illuminatedAction: true
+    }
     DspChainSelector {
         objectName: "amQaDialogSelector"
         width: 164
@@ -674,6 +681,20 @@ ApplicationWindow {
     QTRY_COMPARE(historyKnob->property("endpointDisplayText").toString(),QStringLiteral("37%"));
     QTRY_VERIFY(std::abs(historyKnob->property("fraction").toDouble()-.37)<1e-8);
     qInfo("AM_QA_HISTORY_KNOB_QML_PASS");
+    auto* directApply=root->findChild<QQuickItem*>(QStringLiteral("amQaDirectApply"));
+    QVERIFY(directApply);
+    auto* directGlow=directApply->findChild<QQuickItem*>(QStringLiteral("studioSegmentActionGlow"));
+    QVERIFY(directGlow);
+    QTRY_VERIFY(directGlow->isVisible());
+    const auto directBounds=directGlow->mapRectToItem(directApply,directGlow->boundingRect());
+    QVERIFY(directBounds.width()>0&&directBounds.height()>0);
+    QVERIFY(directBounds.left()>=0&&directBounds.top()>=0&&
+        directBounds.right()<=directApply->width()&&directBounds.bottom()<=directApply->height());
+    directApply->setEnabled(false);
+    QTRY_VERIFY(!directGlow->isVisible());
+    directApply->setEnabled(true);
+    QTRY_VERIFY(directGlow->isVisible());
+    qInfo("AM_QA_DIRECT_APPLY_GLOW_QML_PASS");
     qInfo("AM_QA_GRAPHICS_CONVERGENCE_QML_PASS");
 }
 
