@@ -13,6 +13,15 @@
 #include <QVariantMap>
 
 namespace rgsml::app::internal::offline_gui_witness {
+// Repeater delegates belong to the visual sibling tree; their QObject
+// ownership is an implementation detail, not a control identity contract.
+inline QQuickItem* visual_child(QQuickItem* root,const QString& name){
+    if(!root)return nullptr;
+    if(root->objectName()==name)return root;
+    for(auto* child:root->childItems())
+        if(auto* match=visual_child(child,name))return match;
+    return nullptr;
+}
 inline bool sequence(RpPrivateOfflineRoster& roster,RpPrivateSerialClosure& chain){
     using Binding=RpPrivateOfflineGuiBinding;
     Binding denied{roster,chain,false};
@@ -55,7 +64,7 @@ Window {
     std::unique_ptr<QObject> root{component.create()};
     if(!root){qWarning().noquote()<<component.errorString();return false;}
     auto* window=qobject_cast<QQuickWindow*>(root.get());
-    auto* panel=root->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateOfflineRoster"));
+    auto* panel=window?visual_child(window->contentItem(),QStringLiteral("autoHealPrivateOfflineRoster")):nullptr;
     if(!window||!panel||!root->setProperty("panel",QVariant::fromValue(static_cast<QObject*>(panel))))return false;
     window->show();QCoreApplication::processEvents();
     if(panel->isVisible())return false;
@@ -71,14 +80,14 @@ Window {
         return QMetaObject::invokeMethod(root.get(),"replay",Q_RETURN_ARG(QVariant,result))&&result.toBool();
     };
     const auto count=[&]{return panel->property("visibleCount").toInt();};
-    const auto send=[&](const QString& intent,const QString& target=QString{}){
+    const auto send=[&](const QString& intent,const QString& target=QStringLiteral("")){
         return call("send",QVariant{intent},QVariant{target});
     };
     const auto capture=[&](const QString& intent,const QString& target){
         return call("capture",QVariant{intent},QVariant{target});
     };
-    if(!panel->isVisible()||count()!=15||!panel->findChild<QQuickItem*>(QStringLiteral("offlineRosterTrash"))||
-       !panel->findChild<QQuickItem*>(QStringLiteral("offlineRosterFamily")+family))return false;
+    if(!panel->isVisible()||count()!=15||!visual_child(panel,QStringLiteral("offlineRosterTrash"))||
+       !visual_child(panel,QStringLiteral("offlineRosterFamily")+family))return false;
     if(!capture(QStringLiteral("swipe"),first)||
        call("swipe",QVariant{12},QVariant{0})||call("swipe",QVariant{50},QVariant{45})||count()!=15||
        !call("swipe",QVariant{50},QVariant{1})||count()!=14||replay())return false;
