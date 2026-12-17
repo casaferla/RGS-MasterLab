@@ -1,6 +1,7 @@
 #pragma once
 #include "internal/rp_private_offline_roster.hpp"
 #include <future>
+#include "rp_private_offline_presentation_witness.hpp"
 
 namespace rgsml::app::internal::offline_roster_witness {
 using Roster=RpPrivateOfflineRoster;
@@ -26,8 +27,9 @@ inline bool observe(Roster& r,Chain& chain,const Tap& tap,const std::shared_ptr<
        r.observe(chain,tap,e,now->revision,true)||r.choose(chain,tap,e,*key,rev,Choice::accept,true)||
        !r.choose(chain,tap,e,*key,now->revision,Choice::accept,true)||
        r.current_choice(chain,tap,e,*key)!=Choice::accept||
+       !offline_presentation_witness::projection(r,chain)||
        !r.undo(chain,now->revision+1,true)||r.current_choice(chain,tap,e,*key))return false;
-    return chain.review_preflight_current(tap,e);
+    return offline_presentation_witness::projection(r,chain)&&chain.review_preflight_current(tap,e);
 }
 inline bool group(Roster& r,Chain& chain){
     const auto initial=r.snapshot(chain);
