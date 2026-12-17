@@ -14601,19 +14601,31 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!scanActivity->load(std::memory_order_acquire)&&!scanVm.busy()&&
             !scanVm.can_start()&&scanVm.can_cancel()&&scanChanges.count()>0);
         QVERIFY(scanDc.current_measurement()&&scanHum.current()&&scanHum.current()->channels().size()==channels);
+        const auto* nativeShape=diagnostic.current_shape();
+        QVERIFY(nativeShape&&nativeShape==scanDc.current_shape()&&nativeShape->channels==2U&&
+            nativeShape->frames==frames);
+        const auto& leftShape=nativeShape->channel[0];
+        const auto& rightShape=nativeShape->channel[1];
+        // Independent expected coordinates from the imported PCM16 fixture.
+        QVERIFY(leftShape.peak_fs==.5&&leftShape.peak_frame==39U&&leftShape.peak_run_length==1U&&
+            leftShape.zero_frames==0U&&rightShape.peak_fs==98./32768.&&rightShape.peak_frame==48U&&
+            rightShape.zero_frames==frames/50U&&rightShape.zero_run_length==1U);
+        QVERIFY(leftShape.max_normalized_curvature&&rightShape.max_normalized_curvature&&
+            !scanVm.shape_text().isEmpty()&&scanVm.shape_text().contains(QStringLiteral("Full RAW shape")));
         QCOMPARE(scanHum.current()->stamp().analysis_range.begin().value(),std::int64_t{0});
         QCOMPARE(scanHum.current()->stamp().analysis_range.end().value(),std::int64_t{65536});
         QVERIFY(!diagnostic.cancel(false)&&diagnostic.holds_diagnostics());
         QVERIFY(scanMain.dispatchOfflineScan(QStringLiteral("Clear scan")));
         QVERIFY(diagnostic.state()==Scan::State::cancelled&&!diagnostic.holds_diagnostics()&&
-            !scanDc.current_measurement()&&!scanHum.current());
+            !scanDc.current_measurement()&&!scanHum.current()&&!diagnostic.current_shape()&&scanVm.shape_text().isEmpty());
         QCOMPARE(resources.outstanding(),scanCharges);
         scanVm.start();
         QVERIFY(diagnostic.holds_diagnostics());
         scanAdmitted=false;
         QTRY_VERIFY_WITH_TIMEOUT((scanVm.refresh(),!diagnostic.holds_diagnostics()),60000);
         QVERIFY(diagnostic.state()==Scan::State::stale&&!scanActivity->load(std::memory_order_acquire));
-        QVERIFY(!scanDc.current_measurement()&&!scanHum.current()&&!scanVm.can_start());
+        QVERIFY(!scanDc.current_measurement()&&!scanHum.current()&&!scanVm.can_start()&&
+            !diagnostic.current_shape()&&scanVm.shape_text().isEmpty());
         QCOMPARE(resources.outstanding(),scanCharges);
         QVERIFY(selector.prepared_realization_snapshot()==prepared&&selector.raw_source_snapshot()->pcm==raw->pcm&&
             selector.processed_realization_snapshot()==processed);
@@ -14623,6 +14635,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto scanAfterRoute=session.transport.playback_snapshot();
         QVERIFY(scanAfterEpoch&&scanAfterEpoch->epoch==scanEpoch->epoch&&scanAfterEpoch->identity==scanEpoch->identity&&
             scanAfterRoute&&*scanAfterRoute.value()==*scanRoute.value());
+        qInfo("AH_OFFLINE_RAW_SHAPE_PASS frames=8640000 channels=2 numerical=1 retirement=1");
         qInfo("AH_OFFLINE_SCAN_OWNER_PASS dc_full=1 h1_frames=65536 cancel=1 stale=1 native_main=1");
     }
     // Actual partial T1 geometry, not an independently chosen playback crop.
