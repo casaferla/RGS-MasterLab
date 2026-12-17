@@ -17,6 +17,22 @@ public:
         explicit_choice_missing,cancelled,roster_unavailable,revision_mismatch,
         candidate_not_current,pending,rejected,deferred,accepted_draft
     };
+    // A diagnostic stamp does not keep a roster, chain or evidence alive.
+    // It is not accepted by any stage/transport/publisher API.
+    class Witness final {
+    public:
+        [[nodiscard]] Key key()const noexcept{return key_;}
+        [[nodiscard]] std::uint64_t revision()const noexcept{return token_.revision;}
+    private:
+        friend class RpPrivateOfflineTransactionPreflight;
+        Witness(Token token,Key key,std::weak_ptr<const void> chain,
+            const std::shared_ptr<const Evidence>& evidence)
+            :token_(std::move(token)),key_(key),chain_(std::move(chain)),evidence_(evidence){}
+        const Token token_;
+        const Key key_;
+        const std::weak_ptr<const void> chain_;
+        const std::weak_ptr<const Evidence> evidence_;
+    };
     // A positive result is only the exact current draft choice. All
     // independently required module, stage and Project gates still apply.
     [[nodiscard]] static Outcome inspect(Roster& roster,Chain& chain,const Tap& tap,
