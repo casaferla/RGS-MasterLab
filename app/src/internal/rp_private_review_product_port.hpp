@@ -250,6 +250,21 @@ private:
             !observed.endpoint.qualification_only&&observed.parked.mode==mode&&
             observed.endpoint.parked==observed.parked.worker;
     }
+    // A preparation is not a reservation. Reprobe before and after each
+    // explicit decision; a competing retention or changed endpoint voids it.
+    [[nodiscard]] bool prepared_owner(const Prepared& prepared)const{
+        return owner()&&prepared&&prepared->port_==this;
+    }
+    [[nodiscard]] bool prepared_current(const Prepared& prepared,Review::Chain& chain,
+        const Review::Chain::DownstreamTap& tap,const std::shared_ptr<const Review::Input>& input,
+        const std::atomic<bool>* cancel){
+        if(!prepared_owner(prepared)||!prepared->root_||root_!=prepared->root_||
+           prepared->sequence_!=retentionSequence_||!ready())return false;
+        const auto observed=observe_native_candidate(chain,tap,input,prepared->exact_.parked.mode,true,cancel);
+        return observed&&prepared_owner(prepared)&&prepared->root_&&root_==prepared->root_&&
+            prepared->sequence_==retentionSequence_&&ready()&&
+            Review::Probe::exact_native_observation(prepared->exact_,*observed);
+    }
     bool retire_retained(){
         if(!review_||!binding_)return false;
         if(binding_->attached()){
