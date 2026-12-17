@@ -1,6 +1,18 @@
 [CmdletBinding()]
 param([string]$ReportDirectory,[switch]$SelfTest)
 $ErrorActionPreference='Stop'
+function Read-FixtureIdentity([string[]]$Lines) {
+    $rows=@($Lines | Select-String 'AH_LOCAL_FIXTURE_IDENTITY\s+(\{.*\})\s*$')
+    if ($rows.Count -ne 1) { throw 'Missing or duplicate fixture identity' }
+    $identity=$rows[0].Matches[0].Groups[1].Value | ConvertFrom-Json
+    if ($identity.schema -cne 'AH_LOCAL_FIXTURE_IDENTITY_V1' -or
+        $identity.fixture -cne 'deterministic_declip_mode_0' -or $identity.family -cne 'declip' -or
+        $identity.raw_sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+        $identity.prepared_sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+        $identity.native_rate_hz -ne 48000 -or $identity.channels -ne 2 -or
+        $identity.frames -cne '256') { throw 'Fixture identity mismatch' }
+    return $identity
+}
 function Read-CandidateReport([string[]]$Lines) {
     $status=@($Lines | Select-String 'AH_LOCAL_CANDIDATE_STATUS=(OBSERVED|UNAVAILABLE)\s*$')
     $dry=@($Lines | Select-String 'AH_LOCAL_CANDIDATE_DRY_PASS raw_unchanged=1 prepared_unchanged=1 installed=0 played=0\s*$')
