@@ -1,0 +1,47 @@
+#pragma once
+#include "rp_private_serial_closure.hpp"
+#include <limits>
+
+namespace rgsml::app::internal {
+// Development-only decision draft, not a module approval or stage grant.
+// A single exact live candidate; no transport, renderer, publish or PCM ownership.
+class RpPrivateOfflineDecision final {
+public:
+    using Chain=RpPrivateSerialClosure;
+    using Tap=Chain::DownstreamTap;
+    using Evidence=RpPrivateReviewPreflightResult;
+    using Family=RpPrivateReviewPin::Family;
+    using Choice=dsp::internal::ca_study::Decision;
+    struct Snapshot final {
+        Family family;
+        std::size_t ordinal;
+        RpNativePcmDigest predecessor,candidate;
+        RpPrivateReviewPreflightReceipt receipt;
+        std::uint64_t revision;
+        std::optional<Choice> choice;
+        bool can_undo,can_redo;
+    };
+    RpPrivateOfflineDecision(const RpPrivateOfflineDecision&)=delete;
+    RpPrivateOfflineDecision& operator=(const RpPrivateOfflineDecision&)=delete;
+private:
+    using Weak=std::weak_ptr<const void>;
+    const QThread* thread_=QThread::currentThread();
+    const Weak owner_;
+    const std::weak_ptr<const Evidence> evidence_;
+    const std::size_t capacity_;
+    std::vector<std::optional<Choice>> history_{std::nullopt};
+    std::size_t cursor_=0;
+    std::uint64_t revision_=1;
+    bool busy_=false,invalid_=false;
+    RpPrivateOfflineDecision(Weak owner,const std::shared_ptr<const Evidence>& e,std::size_t capacity)
+        :owner_(std::move(owner)),evidence_(e),capacity_(capacity){}
+    [[nodiscard]] bool on_owner()const noexcept{return QThread::currentThread()==thread_;}
+    [[nodiscard]] static bool same_owner(const Weak& a,const Weak& b)noexcept{
+        return !a.expired()&&!b.expired()&&!a.owner_before(b)&&!b.owner_before(a);
+    }
+    struct Guard final{bool& busy;explicit Guard(bool& b):busy(b){busy=true;}~Guard(){busy=false;}};
+    [[nodiscard]] static bool valid_choice(Choice choice)noexcept{
+        return choice==Choice::accept||choice==Choice::reject||choice==Choice::defer;
+    }
+};
+}
