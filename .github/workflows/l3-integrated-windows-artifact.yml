@@ -1236,7 +1236,9 @@ jobs:
           Copy-Item -LiteralPath 'docs/architecture/L4_RP_RAW_PHYSICAL_TEST_20261209.md' -Destination (Join-Path $stage 'RP_RAW_PHYSICAL_TEST.md')
           Copy-Item -LiteralPath 'tools/qualification/Start-RGSMasterLab-RP-H1-Test.cmd' -Destination $stage
           Copy-Item -LiteralPath 'docs/architecture/L4_AUTOHEAL_H1_PHYSICAL_TEST_20261210.md' -Destination (Join-Path $stage 'RP_H1_PHYSICAL_TEST.md')
-          foreach ($relative in @('Start-RGSMasterLab-AM-PAR-Test.cmd','AM_PAR_PHYSICAL_TEST.md','Start-RGSMasterLab-AutoMatch-Endpoints-Test.cmd','AUTOMATCH_ENDPOINTS_PHYSICAL_TEST.md','Start-RGSMasterLab-RP-RAW-Test.cmd','RP_RAW_PHYSICAL_TEST.md','Start-RGSMasterLab-RP-H1-Test.cmd','RP_H1_PHYSICAL_TEST.md')) {
+          Copy-Item -LiteralPath 'tools/qualification/Start-RGSMasterLab-AH-Dry-Test.cmd' -Destination $stage
+          Copy-Item -LiteralPath 'docs/architecture/AUTOHEAL_LOCAL_DRY_TEST_622_20261217.md' -Destination (Join-Path $stage 'AH_LOCAL_DRY_TEST.md')
+          foreach ($relative in @('Start-RGSMasterLab-AM-PAR-Test.cmd','AM_PAR_PHYSICAL_TEST.md','Start-RGSMasterLab-AutoMatch-Endpoints-Test.cmd','AUTOMATCH_ENDPOINTS_PHYSICAL_TEST.md','Start-RGSMasterLab-RP-RAW-Test.cmd','RP_RAW_PHYSICAL_TEST.md','Start-RGSMasterLab-RP-H1-Test.cmd','RP_H1_PHYSICAL_TEST.md','Start-RGSMasterLab-AH-Dry-Test.cmd','AH_LOCAL_DRY_TEST.md')) {
             if (!(Test-Path -LiteralPath (Join-Path $stage $relative))) { throw "AM_PAR_ARTIFACT_MISSING=$relative" }
           }
       - name: Stage independent optional local music benchmark
@@ -1250,6 +1252,7 @@ jobs:
           Copy-Item -LiteralPath $test[0].FullName -Destination $bench.FullName
           Copy-Item -LiteralPath (Join-Path $qt 'bin/Qt6Test.dll') -Destination $bench.FullName
           Copy-Item -LiteralPath 'tools/qualification/run_l3_local_music_benchmark.ps1' -Destination $bench.FullName
+          Copy-Item -LiteralPath 'tools/qualification/run_ah_local_candidate_evidence.ps1' -Destination $bench.FullName
           Copy-Item -LiteralPath 'tools/qualification/compare_l3_am_parallel_replays.ps1' -Destination $bench.FullName
           Copy-Item -LiteralPath 'docs/architecture/L3_NATIVE_SEARCH_PERFORMANCE_EVIDENCE_20261126.md' -Destination $bench.FullName
           $env:PATH="$($bench.FullName);$stage/bin;$env:PATH"
