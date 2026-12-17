@@ -115,6 +115,15 @@ if (!$SelfTest) {
         if ($null -ne $result.packet) {
             $result.packet | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $dir 'candidate.json') -Encoding utf8
         }
+        $names=@('qt-report.txt','execution.txt','status.txt','L3_ARTIFACT_PROVENANCE.txt','fixture.json')
+        if ($result.status -eq 'OBSERVED') { $names+= 'candidate.json' }
+        $files=@(foreach ($name in $names) {
+            $file=Get-Item -LiteralPath (Join-Path $dir $name)
+            [ordered]@{name=$name;bytes=$file.Length;sha256=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()}
+        })
+        [ordered]@{schema='AH_LOCAL_DRY_MANIFEST_V1';scope='software_observation_only';
+            status=$result.status;physical_playback='NOT_RUN';audition_authorized=$false;files=$files} |
+            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $dir 'manifest.json') -Encoding utf8
         Write-Host "AH_LOCAL_DRY_RESULT=$($result.status); physical_playback=NOT_RUN"
     } finally {
         foreach ($key in $keys) { [Environment]::SetEnvironmentVariable($key,$previous[$key],'Process') }
