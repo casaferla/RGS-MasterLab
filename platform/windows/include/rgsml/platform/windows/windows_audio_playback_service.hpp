@@ -167,6 +167,11 @@ struct NativeExternalIdentities final {
             (!audition_validity||audition_validity->live())&&
             (!composition_validity||composition_validity->live());
     }
+    // Raw envelopes remain useful for software diagnostics, but a native
+    // installation requires all three independently revocable decisions.
+    [[nodiscard]] bool complete_validity()const noexcept{
+        return protection_validity&&audition_validity&&composition_validity&&decisions_live();
+    }
     [[nodiscard]] std::array<Weak,4> leases()const noexcept{
         return {protection,audition,protection_issuer,audition_issuer};
     }
