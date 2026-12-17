@@ -2,6 +2,7 @@
 #include "rp_private_review_main_host.hpp"
 #include "rp_private_windows_stopped_review.hpp"
 #include "rp_private_native_authority_handoff.hpp"
+#include "rp_private_native_candidate_evidence.hpp"
 #include <QPointer>
 #include <limits>
 
@@ -121,6 +122,27 @@ public:
             const auto observed=Review::Probe::inspect_native_endpoint(chain,tap,input,mode,true,cancel);
             if(!observed||!ready()||!native_receipt_ready(chain,input,mode,*observed.value(),cancel))return {};
             return *observed.value();
+        }catch(...){return {};}
+    }
+    // Produce a read-only evidence packet from a fresh Product observation.
+    // The final reprobe is mandatory after PCM inspection. No issuer or
+    // installation callback is invoked, even when the packet is complete.
+    [[nodiscard]] std::optional<QJsonObject> inspect_native_candidate_evidence(
+        Review::Chain& chain,const Review::Chain::DownstreamTap& tap,
+        const std::shared_ptr<const Review::Input>& input,Review::Mode mode,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||!ready()||!input)return {};
+        const QPointer<QObject> root(root_);
+        const auto sequence=retentionSequence_;
+        try{
+            const auto first=observe_native_candidate(chain,tap,input,mode,true,cancel);
+            if(!first||!root||root_!=root||sequence!=retentionSequence_)return {};
+            const auto evidence=RpPrivateNativeCandidateEvidence::capture(*first,input,cancel);
+            if(!evidence)return {};
+            const auto after=observe_native_candidate(chain,tap,input,mode,true,cancel);
+            if(!after||!root||root_!=root||sequence!=retentionSequence_||
+               !Review::Probe::exact_native_observation(*first,*after))return {};
+            return evidence->report();
         }catch(...){return {};}
     }
     // Only a freshly observed actual native endpoint can create this
