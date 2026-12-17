@@ -60,6 +60,40 @@ struct RpPrivateNativeCandidateEvidence final {
            !Probe::exact_native_observation(exact,exact))return {};
         return RpPrivateNativeCandidateEvidence{exact,*a,*b};
     }
+    // Portable evidence data only. Do not serialize resource paths or raw
+    // endpoint IDs. A copied report is never an admission capability.
+    [[nodiscard]] QJsonObject report()const{
+        const auto& binding=observation.parked.binding;
+        const auto& receipt=binding.receipt;
+        const auto& g=receipt.geometry;
+        const auto& endpoint=observation.endpoint;
+        const auto digest=[](const RpNativePcmDigest& d){
+            return QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(d.data()),
+                static_cast<qsizetype>(d.size())).toHex());
+        };
+        const auto frame=[](auto value){return QString::number(static_cast<qlonglong>(value.value()));};
+        const auto arm=[&](const Arm& x,const RpNativePcmDigest& n,const RpNativePcmDigest& p){
+            return QJsonObject{{"native_sha256",digest(n)},{"projected_sha256",digest(p)},
+                {"native_sample_peak",x.native_sample_peak},{"projected_sample_peak",x.projected_sample_peak}};
+        };
+        return QJsonObject{
+            {"schema","AH_NATIVE_CANDIDATE_EVIDENCE_V1"},{"scope","software_observation_only"},
+            {"physical_protection_verified",false},{"audition_authorized",false},{"pcm_installed",false},
+            {"family",static_cast<int>(binding.family)},{"ordinal",QString::number(static_cast<qulonglong>(binding.ordinal))},
+            {"predecessor_sha256",digest(binding.predecessor)},{"candidate_sha256",digest(binding.candidate)},
+            {"source_begin",frame(g.source.begin())},{"source_end",frame(g.source.end())},
+            {"crop_begin",frame(g.crop.begin())},{"crop_end",frame(g.crop.end())},
+            {"mode",observation.parked.mode==Probe::Mode::finite?"finite":"protected_loop"},
+            {"native_rate_hz",endpoint.native_rate_hz},{"preferred_rate_hz",endpoint.preferred_rate_hz},
+            {"channels",endpoint.channels},{"encoding",endpoint.encoding==platform::windows::InterventionDeviceEncoding::ieee_f32?"ieee_f32":"pcm_s16"},
+            {"endpoint_sha256",QString::fromLatin1(QCryptographicHash::hash(
+                QByteArray::fromStdString(endpoint.opaque_endpoint_id),QCryptographicHash::Sha256).toHex())},
+            {"last_installation",QString::number(static_cast<qulonglong>(observation.parked.worker.last_installation))},
+            {"common_gain",g.common_gain},{"projected_arms_equal",receipt.a_projected==receipt.b_projected},
+            {"A_without_intervention",arm(a,receipt.a_native,receipt.a_projected)},
+            {"B_with_intervention",arm(b,receipt.b_native,receipt.b_projected)}
+        };
+    }
 private:
     [[nodiscard]] static bool cancelled(const std::atomic<bool>* flag)noexcept{
         return flag&&flag->load(std::memory_order_acquire);
