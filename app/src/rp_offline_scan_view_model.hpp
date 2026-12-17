@@ -2,6 +2,7 @@
 #include "internal/rp_offline_diagnostic_scan.hpp"
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 namespace rgsml::app {
 // Explicit user launch of a descriptive two-stage scan only.
@@ -11,6 +12,7 @@ class RpOfflineScanViewModel final : public QObject {
     Q_PROPERTY(bool canStart READ can_start NOTIFY changed)
     Q_PROPERTY(bool canCancel READ can_cancel NOTIFY changed)
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
+    Q_PROPERTY(QString shapeText READ shape_text NOTIFY changed)
 public:
     using Scan=internal::RpOfflineDiagnosticScan;
     explicit RpOfflineScanViewModel(Scan& scan,QObject* parent=nullptr)
@@ -41,6 +43,32 @@ public:
         }
         return {};
     }
+    [[nodiscard]] QString shape_text()const {
+        if(QThread::currentThread()!=thread())return {};
+        const auto* shape=scan_.current_shape();
+        if(!shape)return {};
+        QStringList lines;
+        lines.push_back(QStringLiteral("Full RAW shape, %1 frames/channel - observation only")
+            .arg(static_cast<qulonglong>(shape->frames)));
+        for(std::size_t ch=0;ch<shape->channels;++ch){
+            const auto& v=shape->channel[ch];
+            const auto label=shape->channels==1?QStringLiteral("C"):
+                ch==0?QStringLiteral("L"):QStringLiteral("R");
+            lines.push_back(QStringLiteral("%1: peak %2 FS @ %3; equal peak run %4 frames @ %5; zeros %6, longest %7 @ %8")
+                .arg(label).arg(v.peak_fs,0,'g',7)
+                .arg(static_cast<qulonglong>(v.peak_frame))
+                .arg(static_cast<qulonglong>(v.peak_run_length))
+                .arg(static_cast<qulonglong>(v.peak_run_begin))
+                .arg(static_cast<qulonglong>(v.zero_frames))
+                .arg(static_cast<qulonglong>(v.zero_run_length))
+                .arg(static_cast<qulonglong>(v.zero_run_begin)));
+            if(v.max_normalized_curvature)lines.push_back(
+                QStringLiteral("%1: max normalized curvature %2 @ %3")
+                    .arg(label).arg(*v.max_normalized_curvature,0,'g',7)
+                    .arg(static_cast<qulonglong>(v.curvature_frame)));
+        }
+        return lines.join(QLatin1Char('\n'));
+    }
     Q_INVOKABLE void start(){
         if(QThread::currentThread()!=thread())return;
         (void)scan_.start(true);refresh();
@@ -52,16 +80,16 @@ public:
     void refresh(){
         if(QThread::currentThread()!=thread())return;
         scan_.tick();
-        const auto status=status_text();
+        const auto status=status_text(),shape=shape_text();
         const bool b=busy(),startable=can_start(),cancellable=can_cancel();
-        if(status==lastStatus_&&b==lastBusy_&&startable==lastStart_&&cancellable==lastCancel_)return;
-        lastStatus_=status;lastBusy_=b;lastStart_=startable;lastCancel_=cancellable;emit changed();
+        if(status==lastStatus_&&shape==lastShape_&&b==lastBusy_&&startable==lastStart_&&cancellable==lastCancel_)return;
+        lastStatus_=status;lastShape_=shape;lastBusy_=b;lastStart_=startable;lastCancel_=cancellable;emit changed();
     }
 signals:
     void changed();
 private:
     Scan& scan_;
-    QString lastStatus_;
+    QString lastStatus_,lastShape_;
     bool lastBusy_{},lastStart_{},lastCancel_{};
 };
 }
