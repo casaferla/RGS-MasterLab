@@ -82,6 +82,7 @@ Item {
                     ? " · RAW SHA256 " + root.rosterModel.rawDigest : "")
             ToolTip.text: Accessible.description
             ToolTip.visible: summaryDwell.ready
+            ToolTip.delay: 0
             StudioTooltipDwell { id: summaryDwell; anchors.fill: parent }
         }
         Button {
@@ -225,6 +226,7 @@ Item {
                     ? root.selectedRow.detail : ""
                 ToolTip.text: Accessible.description
                 ToolTip.visible: detailDwell.ready && ToolTip.text.length>0
+                ToolTip.delay: 0
                 StudioTooltipDwell { id: detailDwell; anchors.fill: parent }
             }
         }
