@@ -17874,6 +17874,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 QVERIFY(offline_transaction_witness::after_append(*noiseReconcile,*serial,*three,noiseEvidence,*two));
                 qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(noiseEvidence->pin().family()));
             }
+            if(reviewedPlan)QVERIFY(offline_plan_witness::reconcile_latest(*reviewedPlan,*three,noiseEvidence));
             if(wholePlan){
                 noiseTransportInput.reset();
                 noiseEvidence.reset();
