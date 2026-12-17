@@ -1,5 +1,6 @@
 #pragma once
 #include "internal/rp_offline_diagnostic_scan.hpp"
+#include "internal/rp_offline_observation_report.hpp"
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -42,6 +43,14 @@ public:
     }
     [[nodiscard]] QString raw_digest()const{
         return available()?scan_.current_digest():QString{};
+    }
+    // Only the current owner/revision can produce a fresh report snapshot.
+    [[nodiscard]] QString diagnostic_report(const QString& revision)const{
+        const auto* r=review();
+        if(!r||revision.isEmpty()||revision!=revision_key())return {};
+        const auto digest=raw_digest();
+        const auto report=internal::rp_offline_observation_report(*r,digest,revision);
+        return revision==revision_key()&&digest==raw_digest()?report:QString{};
     }
     [[nodiscard]] QString scope_summary()const{
         const auto* r=review();
