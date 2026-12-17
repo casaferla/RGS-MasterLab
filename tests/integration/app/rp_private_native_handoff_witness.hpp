@@ -68,4 +68,19 @@ inline bool reentry(const Observation& exact,const Weak& protection,const Weak& 
         !duringAudition.approve_audition(exact,true)&&aCalls==1&&
         duringAudition.phase()==Handoff::Phase::terminal&&!duringAudition.take_sources(exact,true);
 }
+
+inline bool owner_lifetime(const Observation& exact,const Weak& protection,const Weak& audition){
+    auto h=std::make_unique<Handoff>(exact,protection,[](const auto&){return true;},
+        audition,[](const auto&){return true;});
+    if(!h->approve_protection(exact,true)||!h->approve_audition(exact,true))return false;
+    const auto sources=h->take_sources(exact,true);
+    if(!sources)return false;
+    const auto composed=Review::compose_native_admission(sources->protection,sources->audition);
+    const auto pair=composed(exact);
+    if(!pair||!pair->native_eligible_for(exact))return false;
+    const auto held=pair->physical_protection.lifetime.lock();
+    if(!held)return false;
+    h.reset();
+    return !pair->physical_protection.lifetime.expired()&&!pair->native_eligible_for(exact)&&!composed(exact);
+}
 }
