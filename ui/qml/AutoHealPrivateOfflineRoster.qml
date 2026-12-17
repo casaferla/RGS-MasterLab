@@ -138,8 +138,11 @@ Item {
                 width: Math.max(0,(familyRow.width-Math.max(0,root.families.length-1)*familyRow.spacing)/Math.max(1,root.families.length))
                 height: familyRow.height
                 padding: 1; font.pixelSize: 9
-                text: modelData.unmeasured === true ? modelData.key+" —" : modelData.key+" "+modelData.visibleCount+" ×"
-                Accessible.name: modelData.unmeasured === true ? modelData.key+" not measured" : "Dismiss draft family "+modelData.key
+                readonly property string displayFamily: root.observationOnly && modelData.key === "Clip" ? "Runs"
+                    : root.observationOnly && modelData.key === "Impulse" ? "Curve" : modelData.key
+                text: modelData.unmeasured === true ? displayFamily+" —" : displayFamily+" "+modelData.visibleCount+" ×"
+                Accessible.name: modelData.unmeasured === true ? displayFamily+" not measured"
+                    : root.observationOnly ? "Dismiss numerical observation group "+displayFamily : "Dismiss draft family "+displayFamily
                 enabled: root.allowed("family",modelData.key)
                 property var gesture: null
                 onPressed: gesture=root.capture("family",modelData.key)
@@ -219,7 +222,7 @@ Item {
                 text: root.selectedRow ? root.selectedRow.family+" #"+root.selectedRow.key
                     +" · "+root.selectedRow.draft
                     +(root.observationOnly && typeof root.selectedRow.detail === "string"
-                        ? " · "+root.selectedRow.detail : "") : "No visible draft observations"
+                        ? " · "+root.selectedRow.detail : "") : (root.observationOnly ? "No visible numerical observations" : "No visible draft observations")
             }
             MouseArea {
                 objectName: "offlineRosterSwipe"
