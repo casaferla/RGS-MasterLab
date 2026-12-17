@@ -185,6 +185,18 @@ struct NativeExternalIdentities final {
         }
         return decisions_live();
     }
+    [[nodiscard]] bool native_eligible()const noexcept{
+        if(!complete_validity()||!independent())return false;
+        const std::array<Weak,3> validity{protection_validity,audition_validity,composition_validity};
+        const auto all=leases();
+        for(std::size_t i=0;i<validity.size();++i){
+            for(const auto& lease:all)
+                if(NativePairPrerequisites::same_owner(validity[i],lease))return false;
+            for(std::size_t j=0;j<i;++j)
+                if(NativePairPrerequisites::same_owner(validity[i],validity[j]))return false;
+        }
+        return decisions_live();
+    }
     [[nodiscard]] bool matches(const NativeExternalIdentities& other)const noexcept{
         if(!independent()||!other.independent())return false;
         const auto same_latch=[](const Latch& a,const Latch& b){
