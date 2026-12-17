@@ -16804,6 +16804,14 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(onlyFinal&&onlyLedger&&onlyFinal->carrier()==prepared);
         onlyLedger->manifestSlots={{0,PlanCheck::Disposition::explicit_noop,unchanged,0,{},residual}};
         QVERIFY(offline_plan_witness::inspect(session.project,*onlyLedger,*only,*onlyFinal)==PlanCheck::Outcome::project_refused);
+        const auto onlyStamp=onlyLedger->pilot->token();
+        QVERIFY(onlyStamp);
+        const auto onlyReport=onlyLedger->pilot->finalize(session.project,*onlyStamp,true);
+        QVERIFY(onlyReport.outcome==PlanCheck::Outcome::project_refused&&!onlyReport.digest&&!onlyReport.stages);
+        QVERIFY(!onlyLedger->pilot->retire(false)&&onlyLedger->pilot->retire(true)&&
+            !onlyLedger->pilot->token()&&!onlyLedger->pilot->binding().available()&&
+            onlyLedger->pilot->finalize(session.project,*onlyStamp,true).outcome==PlanCheck::Outcome::roster_unavailable);
+        qInfo("AH_OFFLINE_PILOT_NOOP_RETIRE_PASS");
         QCOMPARE(resources.outstanding(),liveCharges);
         QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
         QCOMPARE(projectSignals.count(),0);
