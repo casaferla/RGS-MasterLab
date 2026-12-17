@@ -1253,6 +1253,8 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $qt 'bin/Qt6Test.dll') -Destination $bench.FullName
           Copy-Item -LiteralPath 'tools/qualification/run_l3_local_music_benchmark.ps1' -Destination $bench.FullName
           Copy-Item -LiteralPath 'tools/qualification/run_ah_local_candidate_evidence.ps1' -Destination $bench.FullName
+          Copy-Item -LiteralPath 'tools/qualification/verify_ah_local_dry_evidence.ps1' -Destination $bench.FullName
+          Copy-Item -LiteralPath 'docs/architecture/AUTOHEAL_FIRST_SESSION_GATE_623_20261217.md' -Destination (Join-Path $stage 'AH_FIRST_SESSION_GATE.md')
           Copy-Item -LiteralPath 'tools/qualification/compare_l3_am_parallel_replays.ps1' -Destination $bench.FullName
           Copy-Item -LiteralPath 'docs/architecture/L3_NATIVE_SEARCH_PERFORMANCE_EVIDENCE_20261126.md' -Destination $bench.FullName
           $env:PATH="$($bench.FullName);$stage/bin;$env:PATH"
@@ -1308,12 +1310,26 @@ jobs:
           # SelfTest reports through Write-Host; a thrown refusal fails this step.
           $dir=Join-Path $env:RUNNER_TEMP 'ah-local-dry-smoke'
           & $runner -ReportDirectory $dir
-          foreach ($file in @('qt-report.txt','execution.txt','status.txt','L3_ARTIFACT_PROVENANCE.txt')) {
+          foreach ($file in @('qt-report.txt','execution.txt','status.txt','L3_ARTIFACT_PROVENANCE.txt','fixture.json','manifest.json')) {
             if (!(Test-Path -LiteralPath (Join-Path $dir $file))) { throw "AH_LOCAL_SMOKE_MISSING=$file" }
           }
           $status=(Get-Content -LiteralPath (Join-Path $dir 'status.txt') -Raw).Trim()
           if ($status -notin @('OBSERVED','UNAVAILABLE')) { throw 'AH_LOCAL_SMOKE_STATUS_INVALID' }
           if (($status -eq 'OBSERVED') -ne (Test-Path -LiteralPath (Join-Path $dir 'candidate.json'))) { throw 'AH_LOCAL_SMOKE_PACKET_MISMATCH' }
+          $verify=Join-Path $stage 'benchmark/verify_ah_local_dry_evidence.ps1'
+          $review=& $verify -ReportDirectory $dir -ExpectedCommit $env:GITHUB_SHA -ExpectedRun $env:GITHUB_RUN_ID
+          $parsed=$review | ConvertFrom-Json
+          if (!$parsed.report_consistent -or $parsed.audition_authorized -or $parsed.physical_readiness -ne 'NOT_ESTABLISHED') { throw 'AH_LOCAL_REVIEW_SCOPE_FAILED' }
+          $review | Set-Content -LiteralPath (Join-Path $dir 'review.json') -Encoding utf8
+          $tampered=Join-Path $env:RUNNER_TEMP 'ah-local-dry-tampered'
+          Copy-Item -LiteralPath $dir -Destination $tampered -Recurse
+          Add-Content -LiteralPath (Join-Path $tampered 'status.txt') -Value 'tampered'
+          $refused=$false
+          try { $null=& $verify -ReportDirectory $tampered -ExpectedCommit $env:GITHUB_SHA -ExpectedRun $env:GITHUB_RUN_ID } catch { $refused=$true }
+          if (!$refused) { throw 'AH_LOCAL_REVIEW_ACCEPTED_TAMPER' }
+          $refused=$false
+          try { $null=& $verify -ReportDirectory $dir -ExpectedCommit ('0'*40) -ExpectedRun $env:GITHUB_RUN_ID } catch { $refused=$true }
+          if (!$refused) { throw 'AH_LOCAL_REVIEW_ACCEPTED_WRONG_COMMIT' }
           Copy-Item -LiteralPath $dir -Destination (Join-Path $stage 'benchmark/ah-local-dry-ci-evidence') -Recurse
           Write-Host "AH_PACKAGED_LOCAL_DRY_PASS status=$status physical_playback=NOT_RUN"
       - name: Qualify legacy project migration and atomic compatibility
