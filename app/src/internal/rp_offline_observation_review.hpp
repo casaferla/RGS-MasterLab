@@ -25,6 +25,17 @@ public:
     using Row=RpObservationRow;
     static constexpr std::size_t capacity=2U*(1U+2U+2U*rp_shape_shortlist_capacity);
     [[nodiscard]] const std::vector<Row>& rows()const noexcept{return rows_;}
+    [[nodiscard]] std::size_t channels()const noexcept{return channels_;}
+    [[nodiscard]] std::size_t frames()const noexcept{return frames_;}
+    [[nodiscard]] static std::optional<RpOfflineObservationReview> build(
+        const RpRestorationObservation& dc,const std::vector<analysis::DehumH1Observation>& hum,
+        const RpRawShapeObservation& shape){
+        RpOfflineObservationReview out;
+        out.rows_.reserve(capacity);
+        if(!out.add_dc(dc)||!out.add_hum(hum)||!out.add_shape(shape))return {};
+        return out;
+    }
+private:
     [[nodiscard]] bool add_dc(const RpRestorationObservation& dc){
         const auto count=dc.scope().native_format.channel_count();
         const auto n=dc.scope().source_range.end().value();
@@ -77,6 +88,7 @@ public:
         }
         return rows_.size()<=capacity;
     }
+public:
     [[nodiscard]] std::size_t omitted_impulses()const noexcept{return omitted_[1];}
     [[nodiscard]] std::size_t omitted_plateaus()const noexcept{return omitted_[0];}
 private:
