@@ -96,6 +96,22 @@ public:
            choice==Choice::pending||rows_[index].choice==choice)return false;
         return edit([&](auto& next){next[index]=choice;});
     }
+    [[nodiscard]] bool dismiss_group(Group group){
+        return edit([&](auto& next){
+            for(std::size_t i=0;i<rows_.size();++i)
+                if(rows_[i].group==group)next[i]=Choice::dismissed;
+        });
+    }
+    [[nodiscard]] bool can_undo()const noexcept{return cursor_>0U;}
+    [[nodiscard]] bool can_redo()const noexcept{return cursor_+1U<history_.size();}
+    [[nodiscard]] bool undo()noexcept{
+        if(!can_undo())return false;
+        --cursor_;apply();return true;
+    }
+    [[nodiscard]] bool redo()noexcept{
+        if(!can_redo())return false;
+        ++cursor_;apply();return true;
+    }
 private:
     using Choices=std::array<Choice,capacity>;
     std::vector<Choices> history_{Choices{}};
