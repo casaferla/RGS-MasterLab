@@ -119,6 +119,10 @@ inline bool complete(ProjectSessionViewModel& project,Fixture& f,Chain& c,const 
     const auto restored=token(f,c);
     if(!restored||run(f.manifestSlots,*t)!=O::revision_mismatch||run(f.manifestSlots,*restored)!=O::matched_plan)
         return fail("restored-new-revision");
+    const auto restoredReport=f.pilot->finalize(project,*restored,true);
+    if(restoredReport.outcome!=O::matched_plan||restoredReport.stages!=pin.count()||
+       restoredReport.digest!=pin.digest())return fail("pilot-restored");
+    qInfo("AH_OFFLINE_PILOT_DERIVED_PASS");
     qInfo("AH_OFFLINE_PLAN_DEHUM_IDENTITY_PASS");
     return true;
 }
