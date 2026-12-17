@@ -842,6 +842,15 @@ jobs:
           if ($group.Count -ne 1) { throw 'AH_OFFLINE_ROSTER_GROUP_MISSING' }
           $rosterQml=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_ROSTER_QML_PASS count=15\s*$')
           if ($rosterQml.Count -ne 1) { throw 'AH_OFFLINE_ROSTER_QML_MISSING' }
+          $transactionRows=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_TRANSACTION_PASS family=\d+\s*$')
+          if ($transactionRows.Count -ne 15) { throw "AH_OFFLINE_TRANSACTION_COUNT=$($transactionRows.Count)" }
+          foreach ($family in @(0,1,2,3,4)) {
+            if (!(Select-String -LiteralPath $report -Pattern "AH_OFFLINE_TRANSACTION_PASS family=$family\s*$" -Quiet)) { throw "AH_OFFLINE_TRANSACTION_FAMILY_MISSING=$family" }
+          }
+          foreach ($mode in @(0,1,2,3)) {
+            $stale=@(Select-String -LiteralPath $report -Pattern "AH_OFFLINE_TRANSACTION_SUPERSEDED_PASS mode=$mode\s*$")
+            if ($stale.Count -ne 1) { throw "AH_OFFLINE_TRANSACTION_SUPERSEDED_COUNT=$mode/$($stale.Count)" }
+          }
           $offlineRows=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_DECISION_PASS family=\d+\s*$')
           if ($offlineRows.Count -ne 15) { throw "AH_OFFLINE_DECISION_COUNT=$($offlineRows.Count)" }
           foreach ($family in @(0,1,2,3,4)) {
