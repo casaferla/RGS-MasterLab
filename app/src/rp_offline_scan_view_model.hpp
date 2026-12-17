@@ -51,6 +51,33 @@ public:
     }
     [[nodiscard]] bool can_undo()const{const auto* r=review();return r&&r->can_undo();}
     [[nodiscard]] bool can_redo()const{const auto* r=review();return r&&r->can_redo();}
+    [[nodiscard]] QVariantList rows()const{
+        QVariantList result;
+        const auto* r=review();
+        if(!r)return result;
+        const auto& all=r->rows();
+        for(std::size_t i=0;i<all.size();++i){
+            const auto& row=all[i];
+            if(row.choice==Choice::dismissed)continue;
+            const auto label=r->channels()==1U?QStringLiteral("C"):row.channel==0U?QStringLiteral("L"):QStringLiteral("R");
+            const auto scope=QStringLiteral("%1 [%2, %3)").arg(label,decimal(row.begin),decimal(row.begin+row.length));
+            QString detail;
+            switch(row.group){
+                case Group::dc:detail=QStringLiteral("RAW DC mean %1 FS").arg(row.value,0,'g',7);break;
+                case Group::hum:detail=QStringLiteral("PREPARED H1 %1 -> %2 Hz; PSD %3 FS²/Hz")
+                    .arg(row.requested_hz,0,'g',6).arg(row.measured_hz,0,'g',6).arg(row.value,0,'g',7);break;
+                case Group::plateau:detail=QStringLiteral("RAW equal run %1 FS; %2 frames").arg(row.value,0,'g',7).arg(decimal(row.length));break;
+                case Group::impulse:detail=QStringLiteral("RAW curvature %1 normalized; not a repair mask").arg(row.value,0,'g',7);break;
+                default:break;
+            }
+            result.push_back(QVariantMap{
+                {QStringLiteral("key"),decimal(i+1U)},{QStringLiteral("family"),group_text(row.group)},
+                {QStringLiteral("draft"),choice_text(row.choice)},{QStringLiteral("detail"),scope+QStringLiteral(" · ")+detail},
+                {QStringLiteral("canAccept"),row.choice!=Choice::reviewed},
+                {QStringLiteral("canDefer"),row.choice!=Choice::deferred}});
+        }
+        return result;
+    }
     [[nodiscard]] bool busy()const {
         return QThread::currentThread()==thread()&&scan_.busy();
     }
@@ -148,6 +175,26 @@ public:
 signals:
     void changed();
 private:
+    static QString group_text(Group group){
+        switch(group){
+            case Group::dc:return QStringLiteral("DC");
+            case Group::hum:return QStringLiteral("Hum");
+            case Group::plateau:return QStringLiteral("Clip");
+            case Group::impulse:return QStringLiteral("Impulse");
+            case Group::noise:return QStringLiteral("Noise");
+            case Group::hiss:return QStringLiteral("Hiss");
+        }
+        return {};
+    }
+    static QString choice_text(Choice choice){
+        switch(choice){
+            case Choice::pending:return QStringLiteral("Pending");
+            case Choice::reviewed:return QStringLiteral("Reviewed");
+            case Choice::deferred:return QStringLiteral("Deferred");
+            case Choice::dismissed:return QStringLiteral("Dismissed");
+        }
+        return {};
+    }
     static QString decimal(std::uint64_t n){return QString::number(static_cast<qulonglong>(n));}
     Scan& scan_;
     QString lastStatus_,lastShape_;
