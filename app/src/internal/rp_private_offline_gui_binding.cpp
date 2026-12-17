@@ -65,7 +65,9 @@ QVariantList RpPrivateOfflineGuiBinding::rows()const{
             {QStringLiteral("family"),family_text(row.family)},
             {QStringLiteral("ordinal"),decimal(row.ordinal)},
             {QStringLiteral("draft"),draft_text(row.draft)},
-            {QStringLiteral("retained"),row.generation_retained}});
+            {QStringLiteral("retained"),row.generation_retained},
+            {QStringLiteral("canAccept"),row.generation_retained&&row.draft!=Presentation::DraftState::accepted},
+            {QStringLiteral("canDefer"),row.generation_retained&&row.draft!=Presentation::DraftState::deferred}});
     }
     return list;
 }
