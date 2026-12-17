@@ -17419,6 +17419,11 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(serial->append_declip(*clipTap,clipRequest,clipResult,clipAccept));
             const auto clipPrefix=serial->prefix();
             QVERIFY(clipPrefix&&clipPrefix->count()==2U&&clipPrefix->carrier()==clipResult->candidate());
+            if(reviewedPlan){
+                QVERIFY(offline_plan_witness::reconcile_latest(*reviewedPlan,*clipPrefix,reviewedClipEvidence));
+                reviewedClipEvidence.reset();
+                QVERIFY(reviewedPlan->manifestSlots.back().evidence.expired());
+            }
             QVERIFY(!serial->complete()&&!serial->downstream_tap_current(*clipTap));
             QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*clipPrefix));
         }
