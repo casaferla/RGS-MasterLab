@@ -42,4 +42,21 @@ inline bool sequence(Chain& chain,const Tap& tap,const std::shared_ptr<const Evi
     return s&&s->revision==11&&!s->choice&&!s->can_undo&&s->can_redo&&
         chain.review_preflight_current(tap,e);
 }
+inline bool lifecycle(Chain& chain,const Tap& tap,const std::shared_ptr<const Evidence>& e){
+    auto d=Draft::capture(chain,tap,e,3,true);
+    if(!d)return false;
+    const auto foreign=std::async(std::launch::async,[&]{
+        d->invalidate();
+        return !d->snapshot(chain,tap)&&!d->choose(chain,tap,1,Choice::accept,true)&&
+            !d->undo(chain,tap,1,true)&&!d->redo(chain,tap,1,true);
+    }).get();
+    if(!foreign||!d->choose(chain,tap,1,Choice::reject,true))return false;
+    std::atomic<bool> cancel{true};
+    if(d->undo(chain,tap,2,true,&cancel)||d->snapshot(chain,tap,&cancel))return false;
+    auto s=d->snapshot(chain,tap);
+    if(!s||s->choice!=Choice::reject||s->revision!=2)return false;
+    d->invalidate();
+    return !d->snapshot(chain,tap)&&!d->undo(chain,tap,2,true)&&
+        !d->choose(chain,tap,2,Choice::accept,true)&&chain.review_preflight_current(tap,e);
+}
 }
