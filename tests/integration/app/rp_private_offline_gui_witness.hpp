@@ -23,6 +23,62 @@ inline QQuickItem* visual_child(QQuickItem* root,const QString& name){
         if(auto* match=visual_child(child,name))return match;
     return nullptr;
 }
+// Use the actual shared editor with the exact native binding. No mock
+// decision model and no physical transport. Mouse events target the
+// visible QQuick controls, not a direct submitKey invocation.
+inline bool live_qml(RpPrivateOfflineRoster& roster,RpPrivateSerialClosure& chain,
+    const RpPrivateOfflineRoster::Tap& tap,const std::shared_ptr<const RpPrivateOfflineRoster::Evidence>& evidence,
+    RpPrivateOfflineRoster::Key key){
+    using Choice=RpPrivateOfflineRoster::Choice;
+    RpPrivateOfflineGuiBinding binding{roster,chain,true};
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlEngine::setObjectOwnership(&binding,QQmlEngine::CppOwnership);
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 511; height: 340; visible: false
+    property var injected: null
+    AutoHealEditor {
+        anchors.fill: parent
+        privateOfflineRosterModel: win.injected
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/private-offline-live.qml")});
+    std::unique_ptr<QObject> root{component.create()};
+    if(!root){qWarning().noquote()<<component.errorString();return false;}
+    auto* window=qobject_cast<QQuickWindow*>(root.get());
+    auto* panel=window?visual_child(window->contentItem(),QStringLiteral("autoHealPrivateOfflineRoster")):nullptr;
+    if(!window||!panel||!root->setProperty("injected",QVariant::fromValue(static_cast<QObject*>(&binding))))return false;
+    window->show();QCoreApplication::processEvents();
+    if(!panel->isVisible()||panel->property("visibleCount").toInt()<1)return false;
+    const auto target=QString::number(static_cast<qulonglong>(key));
+    const auto selected=panel->property("selectedRow").toMap().value(QStringLiteral("key")).toString();
+    // selectedRow may be a QJSValue on some Qt builds; the native first
+    // row is independently checked rather than relying on conversion.
+    if(binding.rows().front().toMap().value(QStringLiteral("key")).toString()!=target||
+       (!selected.isEmpty()&&selected!=target))return false;
+    const auto click=[&](const char* name){
+        auto* button=visual_child(panel,QString::fromLatin1(name));
+        if(!button||!button->isVisible()||!button->isEnabled()||button->width()<=0||button->height()<=0)return false;
+        const auto pos=button->mapToScene(QPointF(button->width()/2,button->height()/2)).toPoint();
+        QTest::mouseClick(window,Qt::LeftButton,Qt::NoModifier,pos);
+        QCoreApplication::processEvents();
+        return true;
+    };
+    if(!click("offlineRosterAccept")||roster.current_choice(chain,tap,evidence,key)!=Choice::accept||
+       !click("offlineRosterDefer")||roster.current_choice(chain,tap,evidence,key)!=Choice::defer||
+       !click("offlineRosterUndo")||roster.current_choice(chain,tap,evidence,key)!=Choice::accept||
+       !click("offlineRosterRedo")||roster.current_choice(chain,tap,evidence,key)!=Choice::defer||
+       !click("offlineRosterUndo")||!click("offlineRosterUndo")||
+       roster.current_choice(chain,tap,evidence,key))return false;
+    qInfo("AH_OFFLINE_LIVE_QML_INPUT_PASS");
+    return true;
+}
 inline bool live_decisions(RpPrivateOfflineRoster& roster,RpPrivateSerialClosure& chain,
     const RpPrivateOfflineRoster::Tap& tap,const std::shared_ptr<const RpPrivateOfflineRoster::Evidence>& evidence,
     RpPrivateOfflineRoster::Key key){
