@@ -10,8 +10,10 @@ using Slot=P::Slot;
 using D=P::Disposition;
 using Roster=P::Roster;
 using Evidence=P::Evidence;
+using Pilot=RpPrivateOfflinePilot;
 struct Fixture final {
-    std::unique_ptr<Roster> roster;
+    std::unique_ptr<Pilot> pilot;
+    Roster* roster;
     std::vector<Slot> manifestSlots;
 };
 inline bool fail(const char* stage){qWarning("AH_OFFLINE_PLAN_FAIL stage=%s",stage);return false;}
