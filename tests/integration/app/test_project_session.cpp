@@ -12,6 +12,7 @@
 #include "rp_private_native_candidate_evidence_witness.hpp"
 #include "rp_private_offline_decision_witness.hpp"
 #include "rp_private_offline_roster_witness.hpp"
+#include "rp_private_offline_plan_witness.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
 #include "rp_private_full_main_witness.hpp"
@@ -17177,6 +17178,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             [&](const Serial::Intent& i,const Stage::StagePin& receipt){
                 return Serial::Plan::same_intent(i,intent)&&receipt.carrier()==staged->carrier();
             }));
+        const bool verifyWholePlan=!windowsOwner&&nativeRate==48000&&nativeChannels==2;
+        auto wholePlan=verifyWholePlan?offline_plan_witness::begin(*serial,intent):std::nullopt;
+        QVERIFY(!verifyWholePlan||wholePlan);
         if(withClip){
             const auto clipPrior=serial->prefix();
             QVERIFY(clipPrior&&clipPrior->count()==1U);
@@ -17432,6 +17436,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto clickReconcile=verifyclickReconcile?
             offline_transaction_witness::before_append(*serial,*tap,clickEvidence):std::nullopt;
         QVERIFY(!verifyclickReconcile||clickReconcile);
+        if(wholePlan)QVERIFY(offline_plan_witness::observe(*wholePlan,*serial,*tap,clickEvidence));
         QVERIFY(serial->append_impulse(*tap,request,result,acceptImpulse));
         QVERIFY(!clickTransportInput->structurally_live()&&!serial->review_transport_current(*tap,clickTransportInput));
         QVERIFY(!clickPair->structurally_live()&&!clickPair->channel(false,0));
@@ -17450,6 +17455,13 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         if(verifyclickReconcile){
             QVERIFY(offline_transaction_witness::after_append(*clickReconcile,*serial,*two,clickEvidence,*intermediate));
             qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(clickEvidence->pin().family()));
+        }
+        if(wholePlan){
+            if(noiseMode==0){
+                QVERIFY(offline_plan_witness::complete(session.project,*wholePlan,*serial,*two,true));
+                qInfo("AH_OFFLINE_PLAN_MATCH_PASS mode=0");
+            }else QVERIFY(offline_plan_witness::inspect(session.project,*wholePlan,*serial,*two)==
+                offline_plan_witness::O::incomplete_or_stale);
         }
         if(noiseMode==0)QVERIFY(Commit::preflight_serial_project(session.project,*serial,*two));
         else QVERIFY(!Commit::preflight_serial_project(session.project,*serial,*two));
