@@ -69,6 +69,31 @@ ApplicationWindow {
     function setPrivateAutoHealReview(model) {
         return privateReviewHost.setReview(model)
     }
+    // Explicit, non-owning draft presentation. No transport exclusion or
+    // service lookup. A conflict retires the presentation, never the PCM.
+    QtObject { id: privateOfflineStorage; property var model: null }
+    readonly property var privateAutoHealOfflineRosterModel: privateOfflineStorage.model
+    readonly property bool privateAutoHealOfflineRosterBlocked: root.masteringWorkspace
+        || root.monitorExclusive || root.pairedAuditionActive || root.privateAutoHealReviewBlocked
+    readonly property bool privateAutoHealOfflineRosterReady: !privateAutoHealOfflineRosterBlocked
+        && !!privateAutoHealOfflineRosterModel && privateAutoHealOfflineRosterModel.available === true
+        && typeof privateAutoHealOfflineRosterModel.revisionKey === "string"
+        && privateAutoHealOfflineRosterModel.revisionKey.length > 0
+    onPrivateAutoHealOfflineRosterBlockedChanged: {
+        if (privateAutoHealOfflineRosterBlocked) privateOfflineStorage.model = null
+    }
+    onPrivateAutoHealOfflineRosterReadyChanged: {
+        if (!privateAutoHealOfflineRosterReady && privateOfflineStorage.model)
+            privateOfflineStorage.model = null
+    }
+    function setPrivateAutoHealOfflineRoster(candidate) {
+        if (candidate === null) { privateOfflineStorage.model = null; return true }
+        if (privateAutoHealOfflineRosterBlocked || candidate.available !== true
+            || typeof candidate.revisionKey !== "string" || candidate.revisionKey.length === 0
+            || (privateAutoHealOfflineRosterModel && candidate !== privateAutoHealOfflineRosterModel)) return false
+        privateOfflineStorage.model = candidate
+        return privateAutoHealOfflineRosterReady && privateAutoHealOfflineRosterModel === candidate
+    }
     // PO approved 2026-12-10: module identity palette only, not outcome.
     readonly property var autoHealModuleColors: Object.freeze({
         dc_offset: "#83B5DA", dehum: "#C2A0E9", declip: "#E5BC72",
