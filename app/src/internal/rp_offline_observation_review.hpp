@@ -51,8 +51,25 @@ public:
         }
         return true;
     }
+    [[nodiscard]] bool add_shape(const RpRawShapeObservation& shape){
+        if(shape.channels!=channels_||shape.frames!=frames_||rows_.size()!=3U*channels_)return false;
+        for(std::size_t ch=0;ch<channels_;++ch){
+            const auto& list=shape.channel[ch].equal_runs;
+            if(list.count>list.entries.size()||list.total<list.count)return false;
+            omitted_[0]+=list.omitted();
+            for(std::size_t i=0;i<list.count;++i){
+                const auto& item=list.entries[i];
+                if(item.begin>=frames_||item.length<2U||item.length>frames_-item.begin||
+                   !std::isfinite(item.value)||item.value==0.)return false;
+                rows_.push_back({Group::plateau,ch,item.begin,item.length,item.value});
+            }
+        }
+        return true;
+    }
+    [[nodiscard]] std::size_t omitted_plateaus()const noexcept{return omitted_[0];}
 private:
     std::vector<Row> rows_;
+    std::array<std::size_t,2> omitted_{};
     std::size_t channels_{},frames_{};
 };
 }
