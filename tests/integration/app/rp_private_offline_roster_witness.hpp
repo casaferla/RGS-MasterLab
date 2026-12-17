@@ -64,7 +64,11 @@ inline bool group(Roster& r,Chain& chain){
     const auto single=r.snapshot(chain);
     if(!single||single->can_redo)return false;
     for(const auto& row:single->rows)if(row.choice!=(row.key==key?std::optional<Choice>{Choice::reject}:std::nullopt))return false;
-    if(!r.undo(chain,rev+5,true)||!offline_presentation_witness::sequence(r,chain))return false;
+    if(!r.undo(chain,rev+5,true)||!offline_presentation_witness::sequence(r,chain)){
+        qWarning("AH_OFFLINE_ROSTER_QML_FAIL stage=prior-native-sequence");
+        return false;
+    }
+    qInfo("AH_OFFLINE_ROSTER_NATIVE_SEQUENCE_PASS");
     return !qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST")||
         offline_gui_witness::sequence(r,chain);
 }

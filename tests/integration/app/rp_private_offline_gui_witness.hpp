@@ -24,17 +24,18 @@ inline QQuickItem* visual_child(QQuickItem* root,const QString& name){
 }
 inline bool sequence(RpPrivateOfflineRoster& roster,RpPrivateSerialClosure& chain){
     using Binding=RpPrivateOfflineGuiBinding;
+    const auto fail=[](const char* stage){qWarning("AH_OFFLINE_ROSTER_QML_FAIL stage=%s",stage);return false;};
     Binding denied{roster,chain,false};
-    if(denied.available()||denied.refresh()||denied.submitKey(QStringLiteral("undo"),{}, {},true))return false;
+    if(denied.available()||denied.refresh()||denied.submitKey(QStringLiteral("undo"),{}, {},true))return fail("denied");
     Binding binding{roster,chain,true};
     if(!binding.available()||binding.rows().size()!=15||binding.families().size()!=5||
-       binding.can_undo()||!binding.can_redo())return false;
+       binding.can_undo()||!binding.can_redo())return fail("initial-native");
     const auto first=binding.rows().front().toMap().value(QStringLiteral("key")).toString();
     const auto family=binding.rows().front().toMap().value(QStringLiteral("family")).toString();
     if(first.isEmpty()||family.isEmpty()||
        binding.submitKey(QStringLiteral("trash"),binding.revision_key(),first,false)||
        binding.submitKey(QStringLiteral("trash"),binding.revision_key(),QStringLiteral("0"),true)||
-       binding.submitKey(QStringLiteral("trash"),QStringLiteral("0"),first,true))return false;
+       binding.submitKey(QStringLiteral("trash"),QStringLiteral("0"),first,true))return fail("native-refusal");
     QQmlEngine engine;
     engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
     QQmlEngine::setObjectOwnership(&binding,QQmlEngine::CppOwnership);
@@ -62,18 +63,20 @@ Window {
 }
 )qml",QUrl{QStringLiteral("qrc:/rgsml/tests/private-offline-roster.qml")});
     std::unique_ptr<QObject> root{component.create()};
-    if(!root){qWarning().noquote()<<component.errorString();return false;}
+    if(!root){qWarning().noquote()<<component.errorString();return fail("component");}
     auto* window=qobject_cast<QQuickWindow*>(root.get());
     auto* panel=window?visual_child(window->contentItem(),QStringLiteral("autoHealPrivateOfflineRoster")):nullptr;
-    if(!window||!panel||!root->setProperty("panel",QVariant::fromValue(static_cast<QObject*>(panel))))return false;
+    if(!window||!panel||!root->setProperty("panel",QVariant::fromValue(static_cast<QObject*>(panel))))return fail("composition");
     window->show();QCoreApplication::processEvents();
-    if(panel->isVisible())return false;
-    if(!root->setProperty("injected",QVariant::fromValue(static_cast<QObject*>(&binding))))return false;
+    if(panel->isVisible())return fail("default-hidden");
+    if(!root->setProperty("injected",QVariant::fromValue(static_cast<QObject*>(&binding))))return fail("injection");
     QCoreApplication::processEvents();
     const auto call=[&](const char* method,const QVariant& a,const QVariant& b){
         QVariant result;
-        return QMetaObject::invokeMethod(root.get(),method,Q_RETURN_ARG(QVariant,result),
+        const bool ok=QMetaObject::invokeMethod(root.get(),method,Q_RETURN_ARG(QVariant,result),
             Q_ARG(QVariant,a),Q_ARG(QVariant,b))&&result.toBool();
+        QCoreApplication::processEvents();
+        return ok;
     };
     const auto replay=[&]{
         QVariant result;
@@ -86,24 +89,35 @@ Window {
     const auto capture=[&](const QString& intent,const QString& target){
         return call("capture",QVariant{intent},QVariant{target});
     };
-    if(!panel->isVisible()||count()!=15||!visual_child(panel,QStringLiteral("offlineRosterTrash"))||
-       !visual_child(panel,QStringLiteral("offlineRosterFamily")+family))return false;
-    if(!capture(QStringLiteral("swipe"),first)||
-       call("swipe",QVariant{12},QVariant{0})||call("swipe",QVariant{50},QVariant{45})||count()!=15||
-       !call("swipe",QVariant{50},QVariant{1})||count()!=14||replay())return false;
-    if(!send(QStringLiteral("undo"))||count()!=15||!send(QStringLiteral("redo"))||count()!=14)return false;
+    if(!panel->isVisible()||count()!=15){
+        qWarning("AH_OFFLINE_ROSTER_QML_STATE visible=%d count=%d native=%lld",int(panel->isVisible()),count(),
+            static_cast<long long>(binding.rows().size()));
+        return fail("initial-projection");
+    }
+    const auto* trash=visual_child(panel,QStringLiteral("offlineRosterTrash"));
+    const auto* familyButton=visual_child(panel,QStringLiteral("offlineRosterFamily")+family);
+    if(!trash||!trash->isEnabled())return fail("individual-control");
+    if(!familyButton||!familyButton->isEnabled())return fail("family-control");
+    if(!capture(QStringLiteral("swipe"),first))return fail("swipe-capture");
+    if(call("swipe",QVariant{12},QVariant{0})||call("swipe",QVariant{50},QVariant{45})||count()!=15)
+        return fail("swipe-refusal");
+    if(!call("swipe",QVariant{50},QVariant{1})||count()!=14)return fail("swipe-completed");
+    if(replay())return fail("stale-replay");
+    if(!send(QStringLiteral("undo"))||count()!=15)return fail("individual-undo");
+    if(!send(QStringLiteral("redo"))||count()!=14)return fail("individual-redo");
     int familyCount=0;
     for(const auto& row:binding.rows())if(row.toMap().value(QStringLiteral("family")).toString()==family)++familyCount;
-    if(familyCount<1||!send(QStringLiteral("family"),family)||count()!=14-familyCount||
-       !send(QStringLiteral("undo"))||count()!=14||!send(QStringLiteral("undo"))||count()!=15)return false;
+    if(familyCount<1||!send(QStringLiteral("family"),family)||count()!=14-familyCount)return fail("family-dismissal");
+    if(!send(QStringLiteral("undo"))||count()!=14)return fail("family-undo");
+    if(!send(QStringLiteral("undo"))||count()!=15)return fail("full-undo");
     if(!capture(QStringLiteral("trash"),first)||!root->setProperty("recovery",QStringLiteral("blocked"))||
        panel->isVisible()||replay()||count()!=15||
-       !root->setProperty("recovery",QString{}))return false;
+       !root->setProperty("recovery",QStringLiteral("")))return fail("recovery-block");
     if(!panel->isVisible()||!send(QStringLiteral("trash"),first)||count()!=14||
-       !send(QStringLiteral("undo"))||count()!=15)return false;
+       !send(QStringLiteral("undo"))||count()!=15)return fail("trash-and-undo");
     if(!capture(QStringLiteral("trash"),first)||
        !root->setProperty("injected",QVariant::fromValue(static_cast<QObject*>(nullptr)))||
-       panel->isVisible()||replay()||binding.rows().size()!=15)return false;
+       panel->isVisible()||replay()||binding.rows().size()!=15)return fail("detach-block");
     qInfo("AH_OFFLINE_ROSTER_QML_PASS count=15");
     return true;
 }
