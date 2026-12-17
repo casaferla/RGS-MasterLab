@@ -13,6 +13,7 @@
 #include "rp_private_offline_decision_witness.hpp"
 #include "rp_private_offline_roster_witness.hpp"
 #include "rp_private_offline_plan_witness.hpp"
+#include "rp_offline_scan_view_model.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
 #include "rp_private_full_main_witness.hpp"
@@ -14542,6 +14543,60 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QVERIFY(rootCharges);
     const auto beforeDigest=rp_native_pcm_sha256_v1(view);
     const auto rawDigest=rp_native_pcm_sha256_v1(raw->pcm->view());
+    if(longTrack){
+        using Scan=RpOfflineDiagnosticScan;
+        using Policy=RpOfflineScanH1Policy;
+        QVERIFY(!Policy::make(48000,9599));
+        QVERIFY(!Policy::make(192001,65536));
+        QVERIFY(!Policy::make(0,65536));
+        const auto boundary=Policy::make(48000,9600);
+        const auto bounded=Policy::make(48000,static_cast<std::int64_t>(frames));
+        QVERIFY(boundary&&boundary->support==9600U&&bounded&&bounded->support==65536U);
+        const auto scanEpoch=fanout.current_owner_snapshot();
+        const auto scanCharges=resources.outstanding();
+        const auto scanRoute=session.transport.playback_snapshot();
+        QVERIFY(scanEpoch&&scanRoute);
+        RpDcAnalysisCoordinator scanDc{selector,source,fanout};
+        RpDehumH1Coordinator scanHum{selector,source,fanout,resources};
+        bool scanAdmitted=true;
+        const auto scanActivity=std::make_shared<std::atomic<bool>>(false);
+        Scan diagnostic{selector,source,fanout,scanDc,scanHum,
+            [&]{return scanAdmitted;},[&]()->std::optional<L::Sample>{return sample();},
+            [&]{return now;},scanActivity};
+        app::RpOfflineScanViewModel scanVm{diagnostic};
+        QSignalSpy scanChanges{&scanVm,&app::RpOfflineScanViewModel::changed};
+        QVERIFY(!diagnostic.start(false)&&!diagnostic.cancel(false));
+        QVERIFY(scanVm.can_start()&&!scanVm.can_cancel());
+        scanVm.start();
+        QVERIFY(diagnostic.holds_diagnostics()&&!diagnostic.start(true));
+        QTRY_VERIFY_WITH_TIMEOUT((scanVm.refresh(),diagnostic.state()==Scan::State::observed),60000);
+        QVERIFY(!scanActivity->load(std::memory_order_acquire)&&!scanVm.busy()&&
+            !scanVm.can_start()&&scanVm.can_cancel()&&scanChanges.count()>0);
+        QVERIFY(scanDc.current_measurement()&&scanHum.current()&&scanHum.current()->channels().size()==channels);
+        QCOMPARE(scanHum.current()->stamp().analysis_range.begin().value(),std::int64_t{0});
+        QCOMPARE(scanHum.current()->stamp().analysis_range.end().value(),std::int64_t{65536});
+        QVERIFY(!diagnostic.cancel(false)&&diagnostic.holds_diagnostics());
+        scanVm.cancel();
+        QVERIFY(diagnostic.state()==Scan::State::cancelled&&!diagnostic.holds_diagnostics()&&
+            !scanDc.current_measurement()&&!scanHum.current());
+        QCOMPARE(resources.outstanding(),scanCharges);
+        scanVm.start();
+        QVERIFY(diagnostic.holds_diagnostics());
+        scanAdmitted=false;
+        QTRY_VERIFY_WITH_TIMEOUT((scanVm.refresh(),!diagnostic.holds_diagnostics()),60000);
+        QVERIFY(diagnostic.state()==Scan::State::stale&&!scanActivity->load(std::memory_order_acquire));
+        QVERIFY(!scanDc.current_measurement()&&!scanHum.current()&&!scanVm.can_start());
+        QCOMPARE(resources.outstanding(),scanCharges);
+        QVERIFY(selector.prepared_realization_snapshot()==prepared&&selector.raw_source_snapshot()->pcm==raw->pcm&&
+            selector.processed_realization_snapshot()==processed);
+        QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+        QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+        const auto scanAfterEpoch=fanout.current_owner_snapshot();
+        const auto scanAfterRoute=session.transport.playback_snapshot();
+        QVERIFY(scanAfterEpoch&&scanAfterEpoch->epoch==scanEpoch->epoch&&scanAfterEpoch->identity==scanEpoch->identity&&
+            scanAfterRoute&&*scanAfterRoute.value()==*scanRoute.value());
+        qInfo("AH_OFFLINE_SCAN_OWNER_PASS dc_full=1 h1_frames=65536 cancel=1 stale=1");
+    }
     // Actual partial T1 geometry, not an independently chosen playback crop.
     const std::int64_t begin=longTrack?64:n/4,end=longTrack?192:n-n/4;
     constexpr std::size_t left=2,right=3;
