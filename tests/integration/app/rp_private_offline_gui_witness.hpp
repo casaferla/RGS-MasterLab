@@ -11,6 +11,7 @@
 #include <QQuickWindow>
 #include <QVariant>
 #include <QVariantMap>
+#include <QTest>
 
 namespace rgsml::app::internal::offline_gui_witness {
 // Repeater delegates belong to the visual sibling tree; their QObject
