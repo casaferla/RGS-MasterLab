@@ -14682,13 +14682,36 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             scanVm.shape_text().contains(QStringLiteral("curvature maxima"))&&
             scanVm.shape_text().contains(QStringLiteral("6 more retained maxima not shown")));
         QVERIFY(scanMain.matchesOfflineShape(scanVm.shape_text()));
+        const auto* unified=diagnostic.current_review();
+        QVERIFY(unified&&unified->frames()==frames&&unified->channels()==2U&&
+            unified->rows().size()==23U&&scanVm.raw_digest()==rawDigest&&
+            scanVm.families().size()==6);
+        QVERIFY(scanMain.matchesObservationReview(&scanVm,23));
+        const auto initialRevision=scanVm.revision_key();
+        QVERIFY(!scanVm.submitKey(QStringLiteral("accept"),initialRevision,QStringLiteral("1"),false));
+        QVERIFY(scanMain.observationGesture(QStringLiteral("accept"),QStringLiteral("1")));
+        QVERIFY(unified->rows()[0].choice==RpObservationChoice::reviewed&&scanVm.can_undo());
+        QVERIFY(!scanVm.submitKey(QStringLiteral("defer"),initialRevision,QStringLiteral("1"),true));
+        QVERIFY(scanMain.observationGesture(QStringLiteral("defer"),QStringLiteral("1")));
+        QVERIFY(unified->rows()[0].choice==RpObservationChoice::deferred);
+        QVERIFY(scanMain.observationGesture(QStringLiteral("family"),QStringLiteral("Impulse")));
+        QVERIFY(scanMain.matchesObservationReview(&scanVm,7));
+        QVERIFY(scanMain.observationGesture(QStringLiteral("undo"),QString{}));
+        QVERIFY(scanMain.matchesObservationReview(&scanVm,23)&&scanVm.can_redo());
+        QVERIFY(scanMain.observationGesture(QStringLiteral("redo"),QString{}));
+        QVERIFY(scanMain.matchesObservationReview(&scanVm,7));
+        QVERIFY(scanMain.observationGesture(QStringLiteral("trash"),QStringLiteral("1")));
+        QVERIFY(scanMain.matchesObservationReview(&scanVm,6)&&!scanVm.can_redo());
+        const auto retiredRevision=scanVm.revision_key();
         QCOMPARE(scanHum.current()->stamp().analysis_range.begin().value(),std::int64_t{0});
         QCOMPARE(scanHum.current()->stamp().analysis_range.end().value(),std::int64_t{65536});
         QVERIFY(!diagnostic.cancel(false)&&diagnostic.holds_diagnostics());
         QVERIFY(scanMain.dispatchOfflineScan(QStringLiteral("Clear scan")));
         QVERIFY(diagnostic.state()==Scan::State::cancelled&&!diagnostic.holds_diagnostics()&&
             !scanDc.current_measurement()&&!scanHum.current()&&!diagnostic.current_shape()&&scanVm.shape_text().isEmpty());
-        QVERIFY(scanMain.matchesOfflineShape(QString{}));
+        QVERIFY(scanMain.matchesOfflineShape(QString{})&&scanMain.observationReviewHidden());
+        QVERIFY(!scanVm.available()&&scanVm.rows().isEmpty()&&scanVm.raw_digest().isEmpty()&&
+            !scanVm.submitKey(QStringLiteral("undo"),retiredRevision,QString{},true));
         QCOMPARE(resources.outstanding(),scanCharges);
         scanVm.start();
         QVERIFY(diagnostic.holds_diagnostics());
@@ -14706,6 +14729,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto scanAfterRoute=session.transport.playback_snapshot();
         QVERIFY(scanAfterEpoch&&scanAfterEpoch->epoch==scanEpoch->epoch&&scanAfterEpoch->identity==scanEpoch->identity&&
             scanAfterRoute&&*scanAfterRoute.value()==*scanRoute.value());
+        qInfo("AH_OFFLINE_UNIFIED_REVIEW_PASS rows=23 native_main=1 decisions=1 digest=1 retirement=1");
         qInfo("AH_OFFLINE_RAW_HYPOTHESES_PASS capacity=8 lower_rail=1 curvature=1 omitted=1 native_main=1 retirement=1");
         qInfo("AH_OFFLINE_RAW_SHAPE_PASS frames=8640000 channels=2 numerical=1 retirement=1 native_main=1");
         qInfo("AH_OFFLINE_SCAN_OWNER_PASS dc_full=1 h1_frames=65536 cancel=1 stale=1 native_main=1");
