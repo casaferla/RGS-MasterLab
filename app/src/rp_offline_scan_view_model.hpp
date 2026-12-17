@@ -172,6 +172,28 @@ public:
         }
         return lines.join(QLatin1Char('\n'));
     }
+    Q_INVOKABLE bool submitKey(const QString& intent,const QString& revisionKey,
+        const QString& target,bool explicitChoice){
+        if(!explicitChoice||!available()||revisionKey!=revision_key())return false;
+        const auto revision=scan_.review_revision();
+        const bool ok=scan_.edit_review(revision,[&](Review& r){
+            if(intent==QStringLiteral("undo")&&target.isEmpty())return r.undo();
+            if(intent==QStringLiteral("redo")&&target.isEmpty())return r.redo();
+            if(intent==QStringLiteral("family")){
+                for(const auto group:groups_)if(group_text(group)==target)return r.dismiss_group(group);
+                return false;
+            }
+            bool parsed=false;
+            const auto key=target.toULongLong(&parsed);
+            if(!parsed||!key||key>r.rows().size()||decimal(key)!=target)return false;
+            const auto index=static_cast<std::size_t>(key-1U);
+            if(intent==QStringLiteral("accept"))return r.choose(index,Choice::reviewed);
+            if(intent==QStringLiteral("defer"))return r.choose(index,Choice::deferred);
+            if(intent==QStringLiteral("trash")||intent==QStringLiteral("swipe"))return r.choose(index,Choice::dismissed);
+            return false;
+        });
+        refresh();return ok;
+    }
     Q_INVOKABLE void start(){
         if(QThread::currentThread()!=thread())return;
         (void)scan_.start(true);refresh();
@@ -183,10 +205,10 @@ public:
     void refresh(){
         if(QThread::currentThread()!=thread())return;
         scan_.tick();
-        const auto status=status_text(),shape=shape_text();
+        const auto status=status_text(),shape=shape_text(),revision=revision_key();
         const bool b=busy(),startable=can_start(),cancellable=can_cancel();
-        if(status==lastStatus_&&shape==lastShape_&&b==lastBusy_&&startable==lastStart_&&cancellable==lastCancel_)return;
-        lastStatus_=status;lastShape_=shape;lastBusy_=b;lastStart_=startable;lastCancel_=cancellable;emit changed();
+        if(status==lastStatus_&&shape==lastShape_&&revision==lastRevision_&&b==lastBusy_&&startable==lastStart_&&cancellable==lastCancel_)return;
+        lastStatus_=status;lastShape_=shape;lastRevision_=revision;lastBusy_=b;lastStart_=startable;lastCancel_=cancellable;emit changed();
     }
 signals:
     void changed();
@@ -214,7 +236,7 @@ private:
     }
     static QString decimal(std::uint64_t n){return QString::number(static_cast<qulonglong>(n));}
     Scan& scan_;
-    QString lastStatus_,lastShape_;
+    QString lastStatus_,lastShape_,lastRevision_;
     bool lastBusy_{},lastStart_{},lastCancel_{};
 };
 }
