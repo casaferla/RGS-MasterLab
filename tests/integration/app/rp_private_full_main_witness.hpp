@@ -54,6 +54,31 @@ public:
                 !root_->property("privateAutoHealReviewBlocked").toBool();
         });
     }
+    bool matchesObservationReview(QObject* model,int expectedCount){
+        if(!editor_||!model)return false;
+        const auto* panel=editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateOfflineRoster"));
+        return panel&&await([&]{
+            return panel->isVisible()&&panel->property("observationOnly").toBool()&&
+                panel->property("visibleCount").toInt()==expectedCount&&
+                editor_->property("privateOfflineRosterModel").value<QObject*>()==model;
+        });
+    }
+    bool observationGesture(const QString& intent,const QString& target){
+        if(!editor_)return false;
+        auto* panel=editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateOfflineRoster"));
+        if(!panel||!panel->isVisible()||!panel->property("observationOnly").toBool())return false;
+        QVariant gesture,result;
+        return QMetaObject::invokeMethod(panel,"capture",Q_RETURN_ARG(QVariant,gesture),
+            Q_ARG(QVariant,QVariant{intent}),Q_ARG(QVariant,QVariant{target}))&&
+            QMetaObject::invokeMethod(panel,"dispatch",Q_RETURN_ARG(QVariant,result),
+                Q_ARG(QVariant,gesture))&&result.toBool();
+    }
+    bool observationReviewHidden(){
+        if(!editor_)return false;
+        const auto* panel=editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateOfflineRoster"));
+        return panel&&await([&]{return !panel->isVisible()&&
+            editor_->property("privateOfflineRosterModel").value<QObject*>()==nullptr;});
+    }
     bool matchesOfflineShape(const QString& expected){
         if(!root_)return false;
         const auto* label=root_->findChild<QQuickItem*>(QStringLiteral("rpOfflineScanStatus"));
