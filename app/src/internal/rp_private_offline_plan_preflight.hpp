@@ -19,6 +19,9 @@ public:
         Key row=0;
         std::weak_ptr<const Evidence> evidence;
         std::weak_ptr<const void> residual{};
+        // Exact independently admitted Dehum entry, not typed-review or
+        // no-op evidence. The manifest never owns this stage generation.
+        std::weak_ptr<const void> dehumStage{};
     };
     enum class Outcome {
         explicit_choice_missing,cancelled,roster_unavailable,revision_mismatch,
