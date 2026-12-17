@@ -7,6 +7,25 @@ namespace rgsml::app::internal {
 using Presentation=RpPrivateOfflinePresentation;
 namespace {
 QString decimal(std::uint64_t n){return QString::number(static_cast<qulonglong>(n));}
+QString family_text(Presentation::Family f){
+    switch(f){
+        case Presentation::Family::declip:return QStringLiteral("Declip");
+        case Presentation::Family::declick:return QStringLiteral("Declick");
+        case Presentation::Family::decrackle:return QStringLiteral("Decrackle");
+        case Presentation::Family::denoise:return QStringLiteral("Denoise");
+        case Presentation::Family::dehiss:return QStringLiteral("Dehiss");
+        default:return {};
+    }
+}
+QString draft_text(Presentation::DraftState state){
+    switch(state){
+        case Presentation::DraftState::pending:return QStringLiteral("Pending");
+        case Presentation::DraftState::accepted:return QStringLiteral("Accepted draft");
+        case Presentation::DraftState::deferred:return QStringLiteral("Deferred");
+        case Presentation::DraftState::rejected:return QStringLiteral("Rejected");
+    }
+    return {};
+}
 }
 struct RpPrivateOfflineGuiBinding::State final {
     QThread* const thread=QThread::currentThread();
@@ -37,8 +56,30 @@ QString RpPrivateOfflineGuiBinding::revision_key()const{
 }
 bool RpPrivateOfflineGuiBinding::can_undo()const noexcept{return available()&&state_->view->can_undo;}
 bool RpPrivateOfflineGuiBinding::can_redo()const noexcept{return available()&&state_->view->can_redo;}
-QVariantList RpPrivateOfflineGuiBinding::rows()const{return {};}
-QVariantList RpPrivateOfflineGuiBinding::families()const{return {};}
+QVariantList RpPrivateOfflineGuiBinding::rows()const{
+    QVariantList list;
+    if(!available())return list;
+    for(const auto& row:state_->view->rows)if(row.visible()){
+        list.push_back(QVariantMap{{QStringLiteral("key"),decimal(row.key)},
+            {QStringLiteral("family"),family_text(row.family)},
+            {QStringLiteral("ordinal"),decimal(row.ordinal)},
+            {QStringLiteral("draft"),draft_text(row.draft)},
+            {QStringLiteral("retained"),row.generation_retained}});
+    }
+    return list;
+}
+QVariantList RpPrivateOfflineGuiBinding::families()const{
+    QVariantList list;
+    if(!available())return list;
+    for(const auto& f:state_->view->families){
+        const auto label=family_text(f.family);
+        list.push_back(QVariantMap{{QStringLiteral("key"),label},
+            {QStringLiteral("visibleCount"),decimal(f.visible())},
+            {QStringLiteral("rejectedCount"),decimal(f.rejected)},
+            {QStringLiteral("canReject"),f.can_reject()}});
+    }
+    return list;
+}
 bool RpPrivateOfflineGuiBinding::refresh(){
     if(!owner()||state_->busy)return false;
     state_->busy=true;
