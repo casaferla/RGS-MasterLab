@@ -16977,7 +16977,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(oldKey&&replacementRoster->reject_row(*serial,*oldKey,2,true));
         auto offlineDraft=RpPrivateOfflineDecision::capture(*serial,*tap,clipEvidence,3,true);
         QVERIFY(offlineDraft&&offlineDraft->choose(*serial,*tap,1,RpPrivateOfflineDecision::Choice::accept,true));
+        const bool verifyTransactionReplacement=!windowsOwner&&nativeRate==48000&&nativeChannels==2;
+        const auto transactionReplacement=verifyTransactionReplacement?
+            offline_transaction_witness::capture_replacement(*serial,*tap,clipEvidence):std::nullopt;
+        QVERIFY(!verifyTransactionReplacement||transactionReplacement);
         const auto clipReplacement=buildPreflight(*serial,*tap,clipPin);
+        if(verifyTransactionReplacement){
+            QVERIFY(offline_transaction_witness::superseded(*transactionReplacement,*serial,*tap,clipEvidence,clipReplacement));
+            qInfo("AH_OFFLINE_TRANSACTION_SUPERSEDED_PASS mode=%d",clipMode);
+        }
         QVERIFY(!offlineDraft->snapshot(*serial,*tap)&&
             !offlineDraft->undo(*serial,*tap,2,true)&&
             !offlineDraft->choose(*serial,*tap,2,RpPrivateOfflineDecision::Choice::reject,true));
