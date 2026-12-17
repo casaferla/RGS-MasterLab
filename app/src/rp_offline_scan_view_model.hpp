@@ -57,7 +57,9 @@ public:
     [[nodiscard]] QString scope_summary()const{
         const auto* r=review();
         if(!r)return {};
-        return QStringLiteral("RAW + initial PREPARED H1; omitted plateau %1, curvature %2; Noise/Hiss not measured")
+        return QStringLiteral("RAW + initial PREPARED H1; %1 retained, %2 reviewed, %3 deferred, %4 dismissed; omitted plateau %5, curvature %6; Noise/Hiss not measured")
+            .arg(decimal(r->rows().size())).arg(decimal(r->count_choice(Choice::reviewed)))
+            .arg(decimal(r->count_choice(Choice::deferred))).arg(decimal(r->count_choice(Choice::dismissed)))
             .arg(decimal(r->omitted_plateaus())).arg(decimal(r->omitted_impulses()));
     }
     [[nodiscard]] bool can_undo()const{const auto* r=review();return r&&r->can_undo();}
