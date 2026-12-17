@@ -5,6 +5,8 @@ Button {
     id: control
 
     property bool selected: false
+    // Opt-in direct action halo; do not change unrelated segment selectors.
+    property bool illuminatedAction: false
     // Family fill is opt-in: no changes to Gain/EQ/Compressor selectors.
     property bool selectedFamilyFill: false
     // Used only by explicit workspace selectors; retain existing DSP styles.
@@ -39,7 +41,7 @@ Button {
     background: Item {
         Rectangle {
             anchors.fill: parent
-            anchors.margins: -2
+            anchors.margins: control.illuminatedAction ? 0 : -2
             radius: 6
             color: "transparent"
             border.width: control.activeFocus ? 2 : 0
@@ -64,6 +66,17 @@ Button {
                         : control.hovered && control.selectedFamilyFill
                             ? Qt.alpha(control.accentColor, 0.55)
                         : control.hovered ? (control.useWorkspaceAccent ? Qt.alpha(control.accentColor, 0.35) : "#5900C8FF") : "#2C5A78"
+        }
+        Rectangle {
+            objectName: "studioSegmentActionGlow"
+            visible: control.illuminatedAction && control.enabled
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: 5
+            color: "transparent"
+            border.width: control.down ? 2 : 3
+            border.color: Qt.alpha(control.accentColor,
+                control.down ? 0.18 : control.hovered ? 0.48 : 0.28)
         }
     }
 }
