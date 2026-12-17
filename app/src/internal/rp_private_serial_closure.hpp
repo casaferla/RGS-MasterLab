@@ -825,6 +825,7 @@ public:
     }
 private:
     friend class RpOrdinaryProjectCommit;
+    friend class RpPrivateOfflineRoster;
     friend class RpPrivateWindowsReviewPreflight;
     friend class RpPrivateWindowsStoppedReview;
     [[nodiscard]] bool structural_closure_current(const PrefixPin& pin)const{
