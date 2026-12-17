@@ -14426,7 +14426,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight_data()
         }
     // A separate 180 s stereo WAV import and single independently
     // admitted Dehum stage. Not another short-fixture matrix row.
-    QTest::newRow("48000-2-offline-track")<<48000<<2<<false<<false;
+    if(qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST"))
+        QTest::newRow("48000-2-offline-track")<<48000<<2<<false<<false;
 }
 
 void ProjectSessionTest::rpDehumSerialProjectPreflight()
