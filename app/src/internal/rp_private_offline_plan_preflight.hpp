@@ -85,13 +85,18 @@ private:
                 continue;
             }
             const auto index=roster.index(s.row);
-            const auto evidence=s.evidence.lock();
-            if(!index||!evidence||!roster.exact(roster.rows_[*index],chain,evidence)||
-               roster.rows_[*index].row.ordinal!=i||evidence->pin().ordinal()!=i)
+            if(!index)return Outcome::review_not_matched;
+            const auto& row=roster.rows_[*index];
+            // Expired evidence remains identifiable by its nonempty weak
+            // control block. No caller-supplied digest can substitute it.
+            if(!chain.recorded_identity(s.evidence,row.evidence)||
+               s.evidence.lock()!=row.evidence.lock()||
+               !identity(row.owner,chain.review_transport_owner_lifetime())||
+               row.row.ordinal!=i||row.provenance.ordinal!=i)
                 return Outcome::review_not_matched;
             if(roster.history_[roster.cursor_][*index]!=Roster::Choice::accept)
                 return Outcome::decision_not_accepted;
-            if(!chain.recorded_review_matches(evidence))return Outcome::review_not_matched;
+            if(!chain.recorded_historical_matches(row.provenance))return Outcome::review_not_matched;
         }
         // A contradictory accepted historical alternative cannot be silently ignored.
         for(std::size_t i=0;i<roster.rows_.size();++i){
