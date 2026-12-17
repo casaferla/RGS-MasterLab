@@ -14424,6 +14424,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight_data()
             QTest::newRow(qPrintable(QStringLiteral("%1-%2-windows-stopped-controlled").arg(rate).arg(count)))
                 <<rate<<count<<true<<true;
         }
+    // A separate 180 s stereo WAV import and single independently
+    // admitted Dehum stage. Not another short-fixture matrix row.
+    QTest::newRow("48000-2-offline-track")<<48000<<2<<false<<false;
 }
 
 void ProjectSessionTest::rpDehumSerialProjectPreflight()
@@ -14438,6 +14441,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QFETCH(int,nativeChannels);
     QFETCH(bool,windowsOwner);
     QFETCH(bool,controlledOwner);
+    const bool longTrack=qstrcmp(QTest::currentDataTag(),"48000-2-offline-track")==0;
     // Local NON-FQ observation only: the exact native dry row, never
     // controlled playback or a broader matrix. Default CI is unchanged.
     const auto localEvidenceMode=qEnvironmentVariable("RGSML_AH_LOCAL_DRY_ONLY");
@@ -14454,7 +14458,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QVERIFY(directory.isValid());
     // Same deterministic PCM stimulus as the qualified private owner
     // matrix, extended to 256 frames for the native preview fixture.
-    std::vector<std::int64_t> samples(256U*channels);
+    const std::size_t fixtureFrames=longTrack?180U*48000U:256U;
+    std::vector<std::int64_t> samples(fixtureFrames*channels);
     for(std::size_t i=0;i<samples.size();++i)samples[i]=static_cast<std::int64_t>((i+1U)%100U);
     // Known fixture-only impulse in the Dehum affected region. Its
     // selected coordinate is supplied independently, not inferred.
@@ -14471,7 +14476,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     samples[160U*channels]+=4096;
     samples[162U*channels]-=3072;
     samples[164U*channels]+=2048;
-    const auto bytes=wav_support::make_wav(1U,16U,static_cast<std::uint16_t>(channels),
+    auto bytes=wav_support::make_wav(1U,16U,static_cast<std::uint16_t>(channels),
         fs,wav_support::pcm_payload(samples,16U));
     const auto path=directory.filePath(QStringLiteral("rp-dehum-project.wav"));
     QFile file(path);
@@ -14479,6 +14484,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QCOMPARE(file.write(reinterpret_cast<const char*>(bytes.data()),static_cast<qint64>(bytes.size())),
         static_cast<qint64>(bytes.size()));
     file.close();
+    if(longTrack){
+        decltype(samples){}.swap(samples);
+        decltype(bytes){}.swap(bytes);
+    }
     const M18ProductExportIdentity identity{11U,12U,13U,0U,fs,static_cast<std::uint32_t>(channels)};
     auto authority=std::make_shared<M18ProductEpochTicketAuthority>(150U,identity);
     M18OwnerMutationFanout fanout{authority,150U,identity};
@@ -14514,7 +14523,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     session.previewController->set_accepted_processed_provider([&]{return selector.processed_realization_snapshot();});
     source.selectSource(QUrl::fromLocalFile(path));
     QVERIFY(source.has_source()&&selector.park_stopped_restore_audition());
-    if(nativeRate==48000){
+    if(nativeRate==48000&&!longTrack){
         session.previewController->request_preview();
         QTRY_COMPARE_WITH_TIMEOUT(session.previewController->preview_status(),QStringLiteral("READY"),10000);
         QTRY_VERIFY(!session.previewController->native_work_outstanding());
@@ -14527,11 +14536,13 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     const auto view=prepared->view();
     const auto frames=static_cast<std::size_t>(view.frame_count().value());
     const auto n=static_cast<std::int64_t>(frames);
-    QVERIFY(frames>=32U&&view.format().channel_count()==channels);
+    QVERIFY(frames==fixtureFrames&&view.format().channel_count()==channels);
+    const auto rootCharges=resources.charged_for_owner();
+    QVERIFY(rootCharges);
     const auto beforeDigest=rp_native_pcm_sha256_v1(view);
     const auto rawDigest=rp_native_pcm_sha256_v1(raw->pcm->view());
     // Actual partial T1 geometry, not an independently chosen playback crop.
-    const std::int64_t begin=n/4,end=n-n/4;
+    const std::int64_t begin=longTrack?64:n/4,end=longTrack?192:n-n/4;
     constexpr std::size_t left=2,right=3;
     const auto range=[](std::int64_t lo,std::int64_t hi){
         return *core::FrameRange::create(core::FrameIndex{lo},core::FrameIndex{hi}).value();
@@ -16657,8 +16668,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     const auto gqSample=sample();
     QVERIFY(gq.start(plans,hum,0.,3*channels*frames,premises,
         [](const auto&,auto,auto)->std::optional<DehumGQStudyGates>{return DehumGQStudyGates{true,true,true};},
-        true,true,true,GQ::Profile::balanced,3,0,4096,gqSample,now));
-    QTRY_VERIFY((gq.poll(true),!gq.busy()));
+        true,true,true,GQ::Profile::balanced,longTrack?1U:3U,0,4096,gqSample,now));
+    QTRY_VERIFY_WITH_TIMEOUT((gq.poll(true),!gq.busy()),longTrack?180000:5000);
     QVERIFY(gq.current());
     DehumReferenceReviewPremises review{};
     review.complete=review.current=review.exact_binding=review.candidate_present=true;
@@ -16674,7 +16685,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         left,right,.5,{channels*frames,2*channels*frames,2*channels*frames},
         true,true,GQ::Profile::balanced,0,apSample,now,
         [](const AP2::LiveBinding&){return true;},&impactPolicy));
-    QTRY_VERIFY((ap.poll(true),!ap.busy()));
+    QTRY_VERIFY_WITH_TIMEOUT((ap.poll(true),!ap.busy()),longTrack?180000:5000);
     const auto offer=ap.current_offer();
     QVERIFY(offer);
     const auto* pair=ap.current();
@@ -16700,7 +16711,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     const auto stageSample=sample();
     QVERIFY(stage.start(true,true,Stage::Profile::balanced,channels*frames,0,stageSample,now,
         [&](const AP2::TransportBinding& current){return current.review.full==binding.review.full;}));
-    QTRY_VERIFY((stage.poll(true),!stage.busy()));
+    QTRY_VERIFY_WITH_TIMEOUT((stage.poll(true),!stage.busy()),longTrack?180000:5000);
     const auto staged=stage.pin_current_stage();
     QVERIFY(staged&&staged->predecessor()==prepared);
     using Serial=RpPrivateSerialClosure;
@@ -16742,6 +16753,40 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QCOMPARE(session.previewController->preview_status(),priorStatus);
     QCOMPARE(session.project.status_text(),projectStatus);
     QCOMPARE(resources.outstanding(),liveCharges);
+    if(longTrack){
+        using Pilot=RpPrivateOfflinePilot;
+        const auto before=resources.charged_for_owner();
+        QVERIFY(before&&before->ram>rootCharges->ram&&before->commit>rootCharges->commit);
+        auto pilot=Pilot::capture(*chain,8,16,true);
+        QVERIFY(pilot);
+        const auto stamp=pilot->token();
+        QVERIFY(stamp);
+        const auto result=pilot->finalize(session.project,*stamp,true);
+        const auto digest=rp_native_view_digest(closed->carrier()->view());
+        QVERIFY(digest&&result.outcome==Pilot::Outcome::matched_plan&&result.stages==1U&&
+            result.digest==digest&&result.digest==closed->digest()&&closed->digest()!=root->digest());
+        const auto charged=resources.charged_for_owner();
+        QVERIFY(charged&&charged->ram==before->ram&&charged->commit==before->commit);
+        std::atomic<bool> cancel{true};
+        const auto cancelled=pilot->finalize(session.project,*stamp,true,&cancel);
+        QVERIFY(cancelled.outcome==Pilot::Outcome::cancelled&&!cancelled.digest&&!cancelled.stages);
+        QVERIFY(pilot->retire(true)&&!pilot->binding().available());
+        const auto retired=resources.charged_for_owner();
+        QVERIFY(retired&&retired->ram==before->ram&&retired->commit==before->commit&&
+            resources.outstanding()==liveCharges);
+        QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+        QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+        QVERIFY(selector.prepared_realization_snapshot()==prepared&&selector.raw_source_snapshot()->pcm==raw->pcm);
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
+        QCOMPARE(projectSignals.count(),0);
+        QCOMPARE(selectorSignals.count(),0);
+        QCOMPARE(previewSignals.count(),0);
+        qInfo("AH_OFFLINE_PILOT_TRACK_PASS frames=%llu rate=%u channels=%llu root_ram=%llu stage_ram=%llu stage_commit=%llu",
+            static_cast<unsigned long long>(frames),static_cast<unsigned>(fs),
+            static_cast<unsigned long long>(channels),static_cast<unsigned long long>(rootCharges->ram),
+            static_cast<unsigned long long>(before->ram),static_cast<unsigned long long>(before->commit));
+        return;
+    }
     if(!windowsOwner&&nativeRate==48000&&nativeChannels==2){
         using PlanCheck=RpPrivateOfflinePlanPreflight;
         const Serial::Intent unchanged=std::make_shared<const int>(101);
