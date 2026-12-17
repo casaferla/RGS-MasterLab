@@ -108,6 +108,8 @@ if (!$SelfTest) {
         $lines=Get-Content -LiteralPath $report
         if (!($lines | Select-String 'PASS\s+:.*::rpDehumSerialProjectPreflight\(48000-2-windows-dry\)') -or
             !($lines | Select-String 'Totals:.* 0 failed, 0 skipped,')) { throw 'Exact dry test row missing or failed' }
+        $identity=Read-FixtureIdentity $lines
+        $identity | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $dir 'fixture.json') -Encoding utf8
         $result=Read-CandidateReport $lines
         $result.status | Set-Content -LiteralPath (Join-Path $dir 'status.txt') -Encoding ascii
         if ($null -ne $result.packet) {
