@@ -5680,9 +5680,31 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     QVERIFY(session.masteringChainState->registry_snapshot()==owners.frozen_registry);
                     QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
                     QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+                    qInfo("Canonical live-owner history render begin: redo=%d revision=%llu %s",
+                        redo?1:0,static_cast<unsigned long long>(session.masteringChainState->chain().revision()),
+                        qPrintable(session.project.private_m12_audition_publication_detail()));
+                    // Observe the exact same deadline and require actual READY.
+                    // An explicit renderer error is terminal, not a reason to retry silently.
                     session.previewController->request_preview();
-                    QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
-                        app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+                    QElapsedTimer historyRenderClock;
+                    historyRenderClock.start();
+                    auto previousDetail=session.project.private_m12_audition_publication_detail();
+                    qInfo("Canonical live-owner history render dispatch: redo=%d %s",
+                        redo?1:0,qPrintable(previousDetail));
+                    const auto historyReady=[&]{
+                        const auto detail=session.project.private_m12_audition_publication_detail();
+                        if(detail!=previousDetail){
+                            qInfo("Canonical live-owner history render transition: redo=%d elapsed_ms=%lld %s",
+                                redo?1:0,static_cast<long long>(historyRenderClock.elapsed()),qPrintable(detail));
+                            previousDetail=detail;
+                        }
+                        return session.project.private_m12_audition_publication()==
+                            app::ProjectSessionViewModel::M12AuditionPublication::ready;
+                    };
+                    QTRY_VERIFY2_WITH_TIMEOUT(historyReady(),
+                        qPrintable(QStringLiteral("history redo=%1 elapsed_ms=%2; %3")
+                            .arg(redo?1:0).arg(historyRenderClock.elapsed())
+                            .arg(session.project.private_m12_audition_publication_detail())),180000);
                     const auto historyRender=session.selector.processed_realization_snapshot();
                     QVERIFY(historyRender&&historyRender!=priorRender);
                     const auto comparison=can::compare_pcm(redo?predicted.value()->view():processed->view(),historyRender->view());
