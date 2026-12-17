@@ -80,4 +80,45 @@ inline bool sequence(Chain& chain,const Tap& tap,const std::shared_ptr<const Evi
         return fail("invalidated-roster");
     return chain.review_preflight_current(tap,e);
 }
+struct Replacement final {
+    std::unique_ptr<Roster> roster;
+    P::Witness witness;
+};
+inline std::optional<Replacement> capture_replacement(Chain& chain,const Tap& tap,
+    const std::shared_ptr<const Evidence>& e){
+    auto r=Roster::capture(chain,2,8,true);
+    if(!r)return {};
+    const auto key=r->observe(chain,tap,e,1,true);
+    if(!key||!r->choose(chain,tap,e,*key,2,Choice::accept,true))return {};
+    const auto t=token(*r,chain);
+    if(!t)return {};
+    const auto stamp=P::capture(*r,chain,tap,e,*t,*key,true);
+    if(!stamp)return {};
+    return Replacement{std::move(r),*stamp};
+}
+inline bool superseded(const Replacement& prior,Chain& chain,const Tap& tap,
+    const std::shared_ptr<const Evidence>& old,const std::shared_ptr<const Evidence>& replacement){
+    auto& r=*prior.roster;
+    const auto t=token(r,chain);
+    if(!t||!old||!replacement||old==replacement||old->receipt()!=replacement->receipt()||
+       old->pin().candidate_digest()!=replacement->pin().candidate_digest()||
+       t->revision!=prior.witness.revision())return fail("replacement-fixture");
+    if(P::recheck(r,chain,tap,old,prior.witness,true)!=O::candidate_not_current||
+       P::recheck(r,chain,tap,replacement,prior.witness,true)!=O::candidate_not_current||
+       P::inspect(r,chain,tap,replacement,*t,prior.witness.key(),true)!=O::candidate_not_current)
+        return fail("replacement-stale");
+    const auto key=r.observe(chain,tap,replacement,t->revision,true);
+    const auto pending=token(r,chain);
+    if(!key||*key==prior.witness.key()||!pending||
+       P::inspect(r,chain,tap,replacement,*pending,*key,true)!=O::pending||
+       P::capture(r,chain,tap,replacement,*pending,*key,true))
+        return fail("replacement-pending");
+    if(!r.choose(chain,tap,replacement,*key,pending->revision,Choice::accept,true))
+        return fail("replacement-explicit-choice");
+    const auto next=token(r,chain);
+    if(!next)return fail("replacement-token");
+    const auto fresh=P::capture(r,chain,tap,replacement,*next,*key,true);
+    return fresh&&P::recheck(r,chain,tap,replacement,*fresh,true)==O::accepted_draft&&
+        P::recheck(r,chain,tap,replacement,prior.witness,true)==O::candidate_not_current;
+}
 }
