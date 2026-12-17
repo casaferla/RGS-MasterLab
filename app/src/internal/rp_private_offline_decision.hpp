@@ -23,6 +23,17 @@ public:
     };
     RpPrivateOfflineDecision(const RpPrivateOfflineDecision&)=delete;
     RpPrivateOfflineDecision& operator=(const RpPrivateOfflineDecision&)=delete;
+    [[nodiscard]] static std::unique_ptr<RpPrivateOfflineDecision> capture(Chain& chain,const Tap& tap,
+        const std::shared_ptr<const Evidence>& evidence,std::size_t historyCapacity,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||historyCapacity<2||!evidence)return {};
+        try{
+            const auto owner=chain.review_transport_owner_lifetime();
+            if(owner.expired()||!chain.review_preflight_current(tap,evidence,cancel))return {};
+            return std::unique_ptr<RpPrivateOfflineDecision>(
+                new RpPrivateOfflineDecision(owner,evidence,historyCapacity));
+        }catch(...){return {};}
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     const QThread* thread_=QThread::currentThread();
