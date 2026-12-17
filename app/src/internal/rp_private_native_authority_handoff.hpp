@@ -37,6 +37,23 @@ public:
             s->phase=Phase::protection_approved;return true;
         }catch(...){terminate(*s);return false;}
     }
+    [[nodiscard]] bool approve_audition(Observation exact,bool explicitChoice){
+        const auto s=state_;
+        if(!owner(*s))return false;
+        if(s->busy){terminate(*s);return false;}
+        if(!explicitChoice||s->phase!=Phase::protection_approved)return false;
+        Guard guard{s->busy};
+        try{
+            if(!current(*s,exact)||!s->protection.source().query(exact)||
+                s->phase!=Phase::protection_approved||!s->audition.approve(exact,true)||
+                s->phase!=Phase::protection_approved||!current(*s,exact)||
+                !s->protection.source().query(exact)||s->phase!=Phase::protection_approved||
+                !current(*s,exact)){
+                terminate(*s);return false;
+            }
+            s->phase=Phase::both_approved;return true;
+        }catch(...){terminate(*s);return false;}
+    }
 private:
     struct State final {
         State(Observation e,Weak p,Decision pd,Weak a,Decision ad)
