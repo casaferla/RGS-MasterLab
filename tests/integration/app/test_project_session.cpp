@@ -18103,6 +18103,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     offline_transaction_witness::before_append(*serial,*crackleTap,crackleEvidence):std::nullopt;
                 QVERIFY(!verifycrackleReconcile||crackleReconcile);
                 if(wholePlan)QVERIFY(offline_plan_witness::observe(*wholePlan,*serial,*crackleTap,crackleEvidence));
+                if(reviewedPlan)QVERIFY(offline_plan_witness::observe(*reviewedPlan,*serial,*crackleTap,crackleEvidence,decisionDispatch));
                 QVERIFY(serial->append_impulse(*crackleTap,crackleRequest,crackleResult,acceptCrackle));
                 QVERIFY(!crackleTransportInput->structurally_live()&&!serial->review_transport_current(*crackleTap,crackleTransportInput));
                 QVERIFY(!cracklePair->structurally_live()&&!cracklePair->channel(false,0));
