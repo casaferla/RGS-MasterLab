@@ -67,6 +67,11 @@ inline bool complete(ProjectSessionViewModel& project,Fixture& f,Chain& c,const 
     if(run(wrong,*t)!=O::slot_identity_mismatch)return fail("intent");
     wrong=f.manifestSlots;wrong[1].evidence.reset();
     if(run(wrong,*t)!=O::review_not_matched)return fail("missing-review");
+    wrong=f.manifestSlots;
+    if(wrong.size()>2){
+        wrong[1].evidence=wrong[2].evidence;
+        if(run(wrong,*t)!=O::review_not_matched)return fail("foreign-retired-review");
+    }
     wrong=f.manifestSlots;wrong[1].row=0;
     if(run(wrong,*t)!=O::review_not_matched)return fail("missing-row");
     auto foreign=Roster::capture(c,8,16,true);
