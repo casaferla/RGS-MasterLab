@@ -904,6 +904,8 @@ ApplicationWindow {
                     + (match.errorText ? " — " + match.errorText : ""))
             else if (match.errorText)
                 add("automatch", "ERROR", "AutoMatch: " + match.errorText)
+            else if (match.historyEvidenceAvailable === true && match.historyStatusText)
+                add("automatchHistory", "INFO", "AutoMatch: " + match.historyStatusText)
             else if (state === "APPLIED" || state === "NUMERICAL CHECK PASSED" || state === "NO CORRECTION REQUIRED")
                 add("automatch", "SUCCESS", "AutoMatch: " + state
                     + (match.elapsedTimeText ? " · " + match.elapsedTimeText : ""))
@@ -3645,12 +3647,13 @@ ApplicationWindow {
                                             readonly property string activeDsp: vm && vm.evaluatingDspTypes ? vm.evaluatingDspTypes.join(", ") : ""
                                             readonly property string admission: vm && vm.directAdmissionText ? vm.directAdmissionText : ""
                                             readonly property string headline: isAm ? (!vm ? "Unavailable"
+                                                : vm.historyEvidenceAvailable === true ? "History restored"
                                                 : admission.length && vm.statusText === "READY" ? "Not ready" : sentence(vm.statusText))
                                                 : !auditionSelector.rawAvailable ? "Not ready"
                                                 : working ? "Analyzing"
                                                 : (!!dc && dc.insightState === 2) || (!!hum && hum.insightState === 2) ? "Observation ready" : "Diagnostics"
-                                            readonly property string detail: isAm ? (!vm ? "" : admission.length ? admission
-                                                : (vm.elapsedTimeText || "") + (activeDsp.length ? " · " + activeDsp : ""))
+                                            readonly property string detail: isAm ? (!vm ? "" : vm.historyEvidenceAvailable === true ? vm.historyStatusText
+                                                : admission.length ? admission : (vm.elapsedTimeText || "") + (activeDsp.length ? " · " + activeDsp : ""))
                                                 : !auditionSelector.rawAvailable ? "Original SOURCE unavailable."
                                                 : !!hum && hum.insightState > 0 ? hum.statusText
                                                 : dc ? dc.statusText : "Diagnostic unavailable."
@@ -4151,7 +4154,8 @@ ApplicationWindow {
                                     spacing: 6
                                     Text {
                                         Layout.fillWidth: true
-                                        text: root.appAutoMatchModel ? root.appAutoMatchModel.statusText : "UNAVAILABLE"
+                                        text: root.appAutoMatchModel ? (root.appAutoMatchModel.historyEvidenceAvailable === true
+                                            ? root.appAutoMatchModel.historyStatusText : root.appAutoMatchModel.statusText) : "UNAVAILABLE"
                                         color: root.accent
                                         font.bold: true
                                     }
@@ -4195,6 +4199,22 @@ ApplicationWindow {
                                         text: root.appAutoMatchModel ? root.appAutoMatchModel.verificationNote : ""
                                         color: root.textSecondary
                                         wrapMode: Text.WrapAnywhere
+                                    }
+                                    StudioButton {
+                                        objectName: "autoMatchReviewCopyVerification"
+                                        Layout.fillWidth: true
+                                        visible: root.autoMatchVerificationAvailable
+                                        enabled: visible
+                                        text: root.autoMatchVerificationCopyLabel
+                                        onClicked: root.copyAutoMatchVerification()
+                                    }
+                                    StudioButton {
+                                        objectName: "autoMatchReviewCopyDiagnostics"
+                                        Layout.fillWidth: true
+                                        visible: root.autoMatchDiagnosticsAvailable
+                                        enabled: visible
+                                        text: root.autoMatchDiagnosticsCopyLabel
+                                        onClicked: root.copyAutoMatchDiagnostics()
                                     }
                                     ScrollView {
                                         objectName: "autoMatchReviewScroll"
