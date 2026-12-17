@@ -89,6 +89,12 @@ private:
                 if(!identity(s.residual,entry.residualIdentity)||s.residual.lock()!=entry.residualIdentity.lock())
                     return Outcome::slot_identity_mismatch;
             }else if(!same_owner(s.residual,emptyResidual))return Outcome::slot_identity_mismatch;
+            const std::weak_ptr<const void> emptyDehum;
+            if(s.disposition==Disposition::dehum){
+                const auto exact=chain.independent_dehum_identity();
+                if(i!=0||!identity(s.dehumStage,exact)||s.dehumStage.lock()!=exact.lock())
+                    return Outcome::slot_identity_mismatch;
+            }else if(!same_owner(s.dehumStage,emptyDehum))return Outcome::slot_identity_mismatch;
             if(s.disposition!=Disposition::typed_correction){
                 const std::weak_ptr<const Evidence> empty;
                 if(s.row||!same_owner(s.evidence,empty))
