@@ -17322,6 +17322,21 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const bool verifyWholePlan=!windowsOwner&&nativeRate==48000&&nativeChannels==2;
         auto wholePlan=verifyWholePlan?offline_plan_witness::begin(*serial,intent):std::nullopt;
         QVERIFY(!verifyWholePlan||wholePlan);
+        // Keep the original intentionally incomplete roster as a negative
+        // witness. A separate exact roster follows all five native stages.
+        auto reviewedPlan=verifyWholePlan&&withClip?offline_plan_witness::begin(*serial,intent):std::nullopt;
+        QVERIFY(!(verifyWholePlan&&withClip)||reviewedPlan);
+        std::unique_ptr<PrivateFullMainWitness> pilotMain;
+        if(reviewedPlan&&qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST")){
+            pilotMain=std::make_unique<PrivateFullMainWitness>();
+            QVERIFY(pilotMain->initialize(session)&&pilotMain->presentOffline(*reviewedPlan->pilot));
+        }
+        const offline_plan_witness::DecisionDispatch decisionDispatch=
+            [&](auto& pilot,auto key){
+                return pilotMain?pilotMain->acceptOffline(pilot,key):
+                    pilot.binding().submitKey(QStringLiteral("accept"),pilot.binding().revision_key(),
+                        QString::number(static_cast<qulonglong>(key)),true);
+            };
         if(withClip){
             const auto clipPrior=serial->prefix();
             QVERIFY(clipPrior&&clipPrior->count()==1U);
