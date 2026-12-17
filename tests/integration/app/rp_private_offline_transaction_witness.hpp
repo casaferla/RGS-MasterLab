@@ -121,4 +121,41 @@ inline bool superseded(const Replacement& prior,Chain& chain,const Tap& tap,
     return fresh&&P::recheck(r,chain,tap,replacement,*fresh,true)==O::accepted_draft&&
         P::recheck(r,chain,tap,replacement,prior.witness,true)==O::candidate_not_current;
 }
+using R=P::Reconciliation;
+inline std::optional<Replacement> before_append(Chain& chain,const Tap& tap,
+    const std::shared_ptr<const Evidence>& e){
+    auto state=capture_replacement(chain,tap,e);
+    const auto prefix=chain.prefix();
+    if(!state||!prefix||P::reconcile(*state->roster,chain,*prefix,e,state->witness,true)!=R::stage_not_matched){
+        fail("reconcile-before-append");return {};
+    }
+    return state;
+}
+inline bool after_append(const Replacement& state,Chain& chain,const Chain::PrefixPin& prefix,
+    const std::shared_ptr<const Evidence>& e,const Chain::PrefixPin& previous,
+    const std::shared_ptr<const Evidence>& superseded={}){
+    auto& r=*state.roster;
+    std::atomic<bool> cancel{true};
+    if(!e||e->structurally_live()||
+       P::reconcile(r,chain,prefix,e,state.witness,true)!=R::matched_draft||
+       P::reconcile(r,chain,prefix,e,state.witness,false)!=R::explicit_choice_missing||
+       P::reconcile(r,chain,prefix,e,state.witness,true,&cancel)!=R::cancelled||
+       P::reconcile(r,chain,previous,e,state.witness,true)!=R::stage_not_matched||
+       P::reconcile(r,chain,prefix,{},state.witness,true)!=R::candidate_mismatch)
+        return fail("reconcile-after-append");
+    if(superseded&&(chain.appended_review_matches(prefix,superseded)||
+       P::reconcile(r,chain,prefix,superseded,state.witness,true)!=R::candidate_mismatch))
+        return fail("reconcile-superseded");
+    auto foreign=Roster::capture(chain,2,8,true);
+    if(!foreign||P::reconcile(*foreign,chain,prefix,e,state.witness,true)!=R::revision_mismatch)
+        return fail("reconcile-foreign-roster");
+    if(!r.undo(chain,state.witness.revision(),true)||
+       P::reconcile(r,chain,prefix,e,state.witness,true)!=R::revision_mismatch)
+        return fail("reconcile-undo");
+    const auto undone=token(r,chain);
+    if(!undone||!r.redo(chain,undone->revision,true)||
+       P::reconcile(r,chain,prefix,e,state.witness,true)!=R::revision_mismatch)
+        return fail("reconcile-redo");
+    return chain.prefix_current(prefix);
+}
 }
