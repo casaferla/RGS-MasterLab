@@ -44,4 +44,17 @@ inline bool preparation(const Context& c){
     return p->phase()==Handoff::Phase::fresh&&c.port.cancel_prepared(p,true)&&
         p->phase()==Handoff::Phase::terminal&&!c.approve_p(p)&&!calls&&c.quiet();
 }
+
+inline bool decisions(const Context& c){
+    unsigned pCalls=0,aCalls=0;
+    auto p=c.prepare([&](const auto&){++pCalls;return true;},
+        [&](const auto&){++aCalls;return true;});
+    if(bool(p)!=c.native||pCalls||aCalls)return false;
+    if(!p)return c.quiet();
+    if(c.approve_a(p)||c.approve_p(p,false)||pCalls||aCalls||
+       !c.approve_p(p)||pCalls!=1||aCalls||c.approve_p(p)||c.approve_a(p,false))return false;
+    if(!c.approve_a(p)||pCalls!=3||aCalls!=1||p->phase()!=Handoff::Phase::both_approved||
+       c.port.cancel_prepared(p,false)||!c.quiet())return false;
+    return c.port.cancel_prepared(p,true)&&p->phase()==Handoff::Phase::terminal&&c.quiet();
+}
 }
