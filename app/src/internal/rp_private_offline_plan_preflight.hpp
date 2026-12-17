@@ -33,6 +33,52 @@ public:
         Outcome outcome;
         std::vector<Slot> slots;
     };
+    // Build the manifest from recorded native entries and exact roster
+    // provenance, not caller-selected slot identities or matching PCM.
+    // No policy callback, no retained carrier in the returned manifest.
+    [[nodiscard]] static Derived derive(Roster& roster,Chain& chain,const Chain::PrefixPin& pin,
+        const Token& token,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return {Outcome::explicit_choice_missing,{}};
+        if(stopped(cancel))return {Outcome::cancelled,{}};
+        try{
+            if(!roster.owner()||roster.busy_||roster.invalid_||!roster.scope(chain,cancel))
+                return {Outcome::roster_unavailable,{}};
+            if(roster.revision_!=token.revision||
+               !identity(std::weak_ptr<const void>{roster.identity_},token.identity))
+                return {Outcome::revision_mismatch,{}};
+            if(!chain.structural_closure_current(pin))return {Outcome::incomplete_or_stale,{}};
+            std::vector<Slot> slots;
+            slots.reserve(pin.count());
+            for(std::size_t i=0;i<pin.count();++i){
+                if(stopped(cancel))return {Outcome::cancelled,{}};
+                const auto& entry=chain.entries_[i];
+                Slot slot{i,entry.disposition,entry.intent};
+                if(entry.disposition==Disposition::dehum){
+                    slot.dehumStage=chain.independent_dehum_identity();
+                    if(slot.dehumStage.expired())return {Outcome::slot_identity_mismatch,{}};
+                }else if(entry.disposition==Disposition::explicit_noop){
+                    slot.residual=entry.residualIdentity;
+                    if(slot.residual.expired())return {Outcome::slot_identity_mismatch,{}};
+                }else if(entry.disposition==Disposition::typed_correction){
+                    bool found=false;
+                    for(const auto& row:roster.rows_){
+                        if(stopped(cancel))return {Outcome::cancelled,{}};
+                        if(row.row.ordinal!=i||row.provenance.ordinal!=i||
+                           !identity(row.owner,chain.review_transport_owner_lifetime())||
+                           !chain.recorded_historical_matches(row.provenance))continue;
+                        if(found)return {Outcome::ambiguous_review,{}};
+                        found=true;
+                        slot.row=row.row.key;slot.evidence=row.evidence;
+                    }
+                    if(!found)return {Outcome::review_not_matched,{}};
+                }else return {Outcome::slot_identity_mismatch,{}};
+                slots.push_back(std::move(slot));
+            }
+            const auto checked=structural(roster,chain,pin,token,slots,cancel);
+            if(checked!=Outcome::matched_plan)return {checked,{}};
+            return {checked,std::move(slots)};
+        }catch(...){return {Outcome::preflight_exception,{}};}
+    }
     // The existing Project owner performs all independent admission checks.
     // The final pass is callback-free; no new authority or publication path.
     [[nodiscard]] static Outcome inspect(ProjectSessionViewModel& project,Roster& roster,Chain& chain,
