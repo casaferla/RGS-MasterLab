@@ -1,0 +1,50 @@
+#pragma once
+#include "rp_private_native_issuer_session.hpp"
+
+namespace rgsml::app::internal {
+// Private, one-observation preparation for separately supplied authorities.
+// No registration, permission inference, installation, PLAY or repair API.
+class RpPrivateNativeAuthorityHandoff final {
+public:
+    using Session=RpPrivateNativeIssuerSession;
+    using Review=Session::Review;
+    using Observation=Session::Observation;
+    using Decision=Session::Decision;
+    using Weak=std::weak_ptr<const void>;
+    enum class Phase { fresh, protection_approved, both_approved, handed_off, terminal };
+    RpPrivateNativeAuthorityHandoff(Observation exact,Weak protection,Decision protectionDecision,
+        Weak audition,Decision auditionDecision)
+        :state_(std::make_shared<State>(std::move(exact),std::move(protection),
+            std::move(protectionDecision),std::move(audition),std::move(auditionDecision))){}
+    RpPrivateNativeAuthorityHandoff(const RpPrivateNativeAuthorityHandoff&)=delete;
+    RpPrivateNativeAuthorityHandoff& operator=(const RpPrivateNativeAuthorityHandoff&)=delete;
+    ~RpPrivateNativeAuthorityHandoff(){if(owner(*state_))terminate(*state_);}
+    [[nodiscard]] Phase phase()const noexcept{
+        return owner(*state_)?state_->phase:Phase::terminal;
+    }
+private:
+    struct State final {
+        State(Observation e,Weak p,Decision pd,Weak a,Decision ad)
+            :exact(std::move(e)),protectionIdentity(std::move(p)),auditionIdentity(std::move(a)),
+             protection(Session::Purpose::physical_protection,protectionIdentity,std::move(pd)),
+             audition(Session::Purpose::audition_permission,auditionIdentity,std::move(ad)){}
+        const Observation exact;
+        const Weak protectionIdentity,auditionIdentity;
+        Session protection,audition;
+        const std::thread::id thread=std::this_thread::get_id();
+        Phase phase=Phase::fresh;
+        bool busy=false;
+    };
+    struct Guard final{bool& flag;explicit Guard(bool& f):flag(f){flag=true;}~Guard(){flag=false;}};
+    const std::shared_ptr<State> state_;
+    [[nodiscard]] static bool owner(const State& s)noexcept{return s.thread==std::this_thread::get_id();}
+    static void terminate(State& s)noexcept{
+        s.phase=Phase::terminal;
+        (void)s.protection.revoke();(void)s.audition.revoke();
+    }
+    [[nodiscard]] static bool current(const State& s,const Observation& exact){
+        return Review::NativePermit::independent(s.protectionIdentity,s.auditionIdentity)&&
+            Review::Probe::exact_native_observation(s.exact,exact);
+    }
+};
+}
