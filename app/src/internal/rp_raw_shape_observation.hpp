@@ -12,6 +12,7 @@ namespace rgsml::app::internal {
 struct RpRawShapeChannel final {
     std::size_t frames{},peak_frame{},peak_run_begin{},peak_run_length{};
     double peak_fs{};
+    std::size_t zero_frames{},zero_run_begin{},zero_run_length{};
 };
 [[nodiscard]] inline std::optional<RpRawShapeChannel> observe_raw_shape_channel(
     std::span<const double> pcm,const std::atomic<bool>* cancellation=nullptr) noexcept {
@@ -35,6 +36,12 @@ struct RpRawShapeChannel final {
         // Silence is not a rail. Exact equal, signed nonzero runs only.
         if(magnitude>0.&&magnitude==out.peak_fs&&run_length>out.peak_run_length){
             out.peak_run_begin=run_begin;out.peak_run_length=run_length;
+        }
+        if(v==0.){
+            ++out.zero_frames;
+            if(run_length>out.zero_run_length){
+                out.zero_run_begin=run_begin;out.zero_run_length=run_length;
+            }
         }
         prior=v;
     }
