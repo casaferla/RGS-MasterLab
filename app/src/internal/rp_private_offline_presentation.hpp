@@ -89,6 +89,15 @@ public:
         if(event!=RowGesture::trash&&event!=RowGesture::swipe_completed)return false;
         return reject_row(roster,chain,token,key,explicitChoice,cancel);
     }
+    [[nodiscard]] static bool reject_family(Roster& roster,Chain& chain,const Token& token,
+        Family family,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return false;
+        const auto view=snapshot(roster,chain,cancel);
+        if(!view||!matches(token,view->token))return false;
+        const auto f=std::find_if(view->families.begin(),view->families.end(),
+            [&](const FamilySummary& s){return s.family==family&&s.can_reject();});
+        return f!=view->families.end()&&roster.reject_family(chain,family,token.revision,true,cancel);
+    }
 private:
     [[nodiscard]] static bool matches(const Token& a,const Token& b)noexcept{
         return a.revision==b.revision&&!a.identity.expired()&&!b.identity.expired()&&
