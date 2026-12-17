@@ -718,7 +718,8 @@ public:
             if(!live()||!validate(cancel)||!structural()||revoked_||stopped(cancel))return false;
             if(!matches_prefix(tap.prefix_)||!root_current())return false;
             entries_.push_back(Entry{input.intent,input.predecessor,candidate,input.digest,result->digest(),
-                true,std::make_shared<const int>(0),live,structural});
+                true,std::make_shared<const int>(0),live,structural,
+                ReviewTrace{result,declipReviewGeneration_,reviewPreflightGeneration_}});
             reviewTransportGeneration_.reset();
             declipRequest_.reset();
             declipAuthority_={};
