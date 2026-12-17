@@ -48,4 +48,24 @@ inline bool refusal(const Observation& exact,const Observation& other,const Weak
     allow=true;
     return !withdrawn.approve_audition(exact,true)&&!withdrawn.take_sources(exact,true);
 }
+
+inline bool reentry(const Observation& exact,const Weak& protection,const Weak& audition){
+    Handoff* pointer=nullptr;
+    unsigned aCalls=0;
+    bool nested=false;
+    Handoff h(exact,protection,[&](const auto& observed){
+        nested=!pointer->approve_audition(observed,true);
+        return true;
+    },audition,[&](const auto&){++aCalls;return true;});
+    pointer=&h;
+    if(h.approve_protection(exact,true)||!nested||aCalls||
+        h.phase()!=Handoff::Phase::terminal||h.take_sources(exact,true))return false;
+    Handoff* second=nullptr;
+    Handoff duringAudition(exact,protection,[](const auto&){return true;},
+        audition,[&](const auto&){++aCalls;return second->revoke();});
+    second=&duringAudition;
+    return duringAudition.approve_protection(exact,true)&&
+        !duringAudition.approve_audition(exact,true)&&aCalls==1&&
+        duringAudition.phase()==Handoff::Phase::terminal&&!duringAudition.take_sources(exact,true);
+}
 }
