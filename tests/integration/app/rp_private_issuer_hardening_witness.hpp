@@ -173,4 +173,25 @@ inline bool distinct_envelope(const Observation& exact,
     duplicate=ids;duplicate.composition_validity=duplicate.audition_validity;
     return !duplicate.native_eligible()&&ids.native_eligible();
 }
+
+inline bool aliased_envelope(const Observation& exact,
+    const std::weak_ptr<const void>& protection,const std::weak_ptr<const void>& audition){
+    Session p(Purpose::physical_protection,protection,[](const auto&){return true;});
+    Session a(Purpose::audition_permission,audition,[](const auto&){return true;});
+    if(!p.approve(exact,true)||!a.approve(exact,true))return false;
+    const auto compose=Review::compose_native_admission(p.source(),a.source());
+    const auto pair=compose(exact);
+    if(!pair)return false;
+    const auto ids=pair->identities();
+    if(!ids.native_eligible())return false;
+    for(const auto& lease:ids.leases()){
+        const auto held=lease.lock();
+        if(!held)return false;
+        // Real latch pointer, foreign control block; no forged object or dereference.
+        const Review::ExternalIdentities::Latch alias(held,ids.composition_validity.get());
+        auto bad=ids;bad.composition_validity=alias;
+        if(!bad.independent()||bad.native_eligible())return false;
+    }
+    return ids.native_eligible();
+}
 }
