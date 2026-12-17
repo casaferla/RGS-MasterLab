@@ -62,7 +62,8 @@ private:
             if(a[i].ordinal!=b[i].ordinal||a[i].disposition!=b[i].disposition||a[i].row!=b[i].row||
                !same_owner(a[i].intent,b[i].intent)||a[i].intent.lock()!=b[i].intent.lock()||
                !same_owner(a[i].evidence,b[i].evidence)||a[i].evidence.lock()!=b[i].evidence.lock()||
-               !same_owner(a[i].residual,b[i].residual)||a[i].residual.lock()!=b[i].residual.lock())return false;
+               !same_owner(a[i].residual,b[i].residual)||a[i].residual.lock()!=b[i].residual.lock()||
+               !same_owner(a[i].dehumStage,b[i].dehumStage)||a[i].dehumStage.lock()!=b[i].dehumStage.lock())return false;
         }
         return true;
     }
