@@ -842,6 +842,10 @@ jobs:
           if ($group.Count -ne 1) { throw 'AH_OFFLINE_ROSTER_GROUP_MISSING' }
           $rosterQml=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_ROSTER_QML_PASS count=15\s*$')
           if ($rosterQml.Count -ne 1) { throw 'AH_OFFLINE_ROSTER_QML_MISSING' }
+          $pilotFive=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_FIVE_STAGE_PASS native_main=1\s*$')
+          if ($pilotFive.Count -ne 1) { throw 'AH_OFFLINE_PILOT_FIVE_STAGE_MAIN_MISSING' }
+          $pilotTrack=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_TRACK_PASS frames=8640000 rate=48000 channels=2 root_ram=([0-9]+) stage_ram=([0-9]+) stage_commit=([0-9]+)\s*$')
+          if ($pilotTrack.Count -ne 1 -or [uint64]$pilotTrack[0].Matches[0].Groups[2].Value -le [uint64]$pilotTrack[0].Matches[0].Groups[1].Value) { throw 'AH_OFFLINE_PILOT_TRACK_RESOURCE_MISSING' }
           $pilotDerived=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_DERIVED_PASS\s*$')
           if ($pilotDerived.Count -ne 8) { throw "AH_OFFLINE_PILOT_DERIVED_COUNT=$($pilotDerived.Count)" }
           $pilotNoop=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_NOOP_RETIRE_PASS\s*$')
