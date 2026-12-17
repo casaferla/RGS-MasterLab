@@ -3469,6 +3469,64 @@ QtObject {
             logPrivate("autoheal-private-main-release",privateReleased&&win->property("masteringWorkspace").toBool()&&
                 privateFixture&&!injectPrivate(privateFixture.get())&&
                 !win->property("privateAutoHealReviewAttached").toBool());
+            // Exercise the real Main presentation route with a metadata-only
+            // fixture. Actual native decisions are witnessed separately.
+            QQmlComponent offlineFixtureComponent{&engine};
+            offlineFixtureComponent.setData(R"qml(
+import QtQml
+QtObject {
+    property bool available: true
+    property string revisionKey: "9007199254740997"
+    property var rows: []
+    property var families: []
+    property bool canUndo: false
+    property bool canRedo: false
+    property int commands: 0
+    function submitKey(intent,revision,target,explicitChoice) { commands++; return false }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/main-offline-roster-fixture.qml")});
+            std::unique_ptr<QObject> offlineFixture{offlineFixtureComponent.create()};
+            const auto injectOffline=[&](QObject* model){
+                QVariant result;
+                return QMetaObject::invokeMethod(win,"setPrivateAutoHealOfflineRoster",Q_RETURN_ARG(QVariant,result),
+                    Q_ARG(QVariant,QVariant::fromValue(model)))&&result.toBool();
+            };
+            using OfflineMainHost=rgsml::app::internal::RpPrivateOfflineMainHost;
+            QPointer<QQuickItem> offlinePanel=unified?
+                unified->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateOfflineRoster")):nullptr;
+            const bool offlineDormant=offlineFixture&&offlinePanel&&!offlinePanel->isVisible()&&
+                OfflineMainHost::current(*win)==nullptr&&!injectOffline(offlineFixture.get())&&
+                requestWorkspace(QStringLiteral("PREPARE_RESTORATION"));
+            settleWorkspace();
+            const bool offlineOpen=offlineDormant&&injectOffline(offlineFixture.get());
+            settleWorkspace();
+            logPrivate("autoheal-offline-main-attach",offlineOpen&&offlinePanel&&offlinePanel->isVisible()&&
+                OfflineMainHost::current(*win)==offlineFixture.get()&&
+                unified->property("privateOfflineRosterModel").value<QObject*>()==offlineFixture.get()&&
+                !win->property("privateAutoHealReviewBlocked").toBool());
+            const bool offlineDetached=offlineOpen&&QMetaObject::invokeMethod(win,"detachAutoHealEditor");
+            settleWorkspace();
+            QPointer<QQuickWindow> offlineWindow=unified?unified->window():nullptr;
+            const bool offlineFloating=offlineDetached&&offlineWindow&&offlineWindow.data()!=win&&
+                offlineWindow->isVisible()&&offlinePanel&&offlinePanel->isVisible()&&
+                offlinePanel->window()==offlineWindow.data();
+            if(offlineFloating)offlineWindow->close();
+            settleWorkspace();
+            logPrivate("autoheal-offline-main-dock",offlineFloating&&offlinePanel&&offlinePanel->isVisible()&&
+                unified&&unified->window()==win&&OfflineMainHost::current(*win)==offlineFixture.get());
+            const bool offlineConflict=offlineOpen&&requestWorkspace(QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            const bool offlineRetired=offlineConflict&&OfflineMainHost::current(*win)==nullptr&&
+                offlinePanel&&!offlinePanel->isVisible()&&!injectOffline(offlineFixture.get())&&
+                requestWorkspace(QStringLiteral("PREPARE_RESTORATION"));
+            settleWorkspace();
+            const bool offlineNotRevived=offlineRetired&&OfflineMainHost::current(*win)==nullptr&&
+                offlinePanel&&!offlinePanel->isVisible()&&injectOffline(offlineFixture.get());
+            if(offlineNotRevived)offlineFixture->setProperty("available",false);
+            settleWorkspace();
+            logPrivate("autoheal-offline-main-retirement",offlineNotRevived&&
+                OfflineMainHost::current(*win)==nullptr&&offlinePanel&&!offlinePanel->isVisible()&&
+                offlineFixture->property("commands").toInt()==0&&injectOffline(nullptr));
             panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
             settleWorkspace();
             const auto findFloating=[&](const QString& id)->QQuickWindow*{
