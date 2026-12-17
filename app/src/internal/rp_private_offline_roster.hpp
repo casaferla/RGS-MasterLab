@@ -105,6 +105,31 @@ public:
         }catch(...){}
         return {};
     }
+    // Explicit dismissals operate on this observed roster, including
+    // historical alternatives. They cannot skip a serial plan slot.
+    [[nodiscard]] bool reject_row(Chain& chain,Key key,std::uint64_t rev,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!editable(rev,explicitChoice))return false;
+        Guard guard{busy_};
+        try{
+            const auto i=index(key);
+            if(!i||!scope(chain,cancel))return false;
+            auto next=history_[cursor_];next[*i]=Choice::reject;
+            return save(std::move(next),chain,cancel);
+        }catch(...){return false;}
+    }
+    [[nodiscard]] bool reject_family(Chain& chain,Family family,std::uint64_t rev,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!editable(rev,explicitChoice)||!valid_family(family))return false;
+        Guard guard{busy_};
+        try{
+            if(!scope(chain,cancel))return false;
+            auto next=history_[cursor_];
+            for(std::size_t i=0;i<rows_.size();++i)
+                if(rows_[i].row.family==family)next[i]=Choice::reject;
+            return save(std::move(next),chain,cancel);
+        }catch(...){return false;}
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     using Decisions=std::vector<std::optional<Choice>>;
