@@ -120,6 +120,11 @@ Window {
     const auto* trash=visual_child(panel,QStringLiteral("offlineRosterTrash"));
     const auto* familyButton=visual_child(panel,QStringLiteral("offlineRosterFamily")+family);
     if(!trash||!trash->isEnabled())return fail("individual-control");
+    const auto* accept=visual_child(panel,QStringLiteral("offlineRosterAccept"));
+    const auto* defer=visual_child(panel,QStringLiteral("offlineRosterDefer"));
+    if(!accept||!defer||accept->isEnabled()||defer->isEnabled()||
+       capture(QStringLiteral("accept"),first)||capture(QStringLiteral("defer"),first))
+        return fail("retired-decision-controls");
     if(!familyButton||!familyButton->isEnabled())return fail("family-control");
     if(!capture(QStringLiteral("swipe"),first))return fail("swipe-capture");
     if(call("swipe",QVariant{12},QVariant{0})||call("swipe",QVariant{50},QVariant{45})||count()!=15)
