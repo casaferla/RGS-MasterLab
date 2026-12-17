@@ -23,6 +23,9 @@ public:
         Clock clock=[] {return Ledger::Clock::now();})
         :selector_(selector),source_(source),fanout_(fanout),dc_(dc),hum_(hum),
          admitted_(std::move(admitted)),sample_(std::move(sample)),clock_(std::move(clock)){}
+    ~RpOfflineDiagnosticScan(){
+        if(owner()&&owns_){dc_.discard();hum_.discard();}
+    }
     RpOfflineDiagnosticScan(const RpOfflineDiagnosticScan&)=delete;
     RpOfflineDiagnosticScan& operator=(const RpOfflineDiagnosticScan&)=delete;
     [[nodiscard]] State state()const noexcept{return state_;}
@@ -56,6 +59,46 @@ public:
             owns_=true;state_=State::dc_running;return true;
         }catch(...){stamp_.reset();scope_.reset();state_=State::failed;return false;}
     }
+    // Only the owning GUI thread polls; native coordinators retain
+    // cancellation, worker draining, scratch leases and exact readback.
+    void tick(){
+        if(!owner()||!owns_)return;
+        if(state_==State::cancelling){
+            (void)dc_.poll();(void)hum_.poll(false);
+            if(!dc_.busy()&&!hum_.busy())finish_retirement();
+            return;
+        }
+        try{
+            if(!current_owner()||!may_run()){begin_retirement(State::stale);return;}
+            if(state_==State::dc_running){
+                (void)dc_.poll();
+                if(dc_.busy())return;
+                if(!dc_.current_measurement()){begin_retirement(State::failed);return;}
+                const auto observation=sample_?sample_():std::nullopt;
+                if(!clock_||!current_owner()||!may_run()||
+                   !hum_.start(*scope_,RpOfflineScanH1Policy::fft_size,
+                       RpOfflineScanH1Policy::frequencies,true,true,H1::Profile::balanced,
+                       false,observation,clock_())){
+                    begin_retirement(State::refused);return;
+                }
+                state_=State::hum_running;return;
+            }
+            if(state_==State::hum_running){
+                (void)hum_.poll(true);
+                if(hum_.busy())return;
+                if(!current_owner()||!dc_.current_measurement()||!hum_.current()){
+                    begin_retirement(State::failed);return;
+                }
+                state_=State::observed;return;
+            }
+            if(state_==State::observed&&(!dc_.current_measurement()||!hum_.current()))
+                begin_retirement(State::stale);
+        }catch(...){begin_retirement(State::failed);}
+    }
+    [[nodiscard]] bool cancel(bool explicitChoice){
+        if(!owner()||!explicitChoice||!owns_||state_==State::cancelling)return false;
+        begin_retirement(State::cancelled);return true;
+    }
 private:
     // The probe is only a freshness witness, not a native request issuer.
     static constexpr std::uint64_t identity_probe=1U;
@@ -67,7 +110,19 @@ private:
     const QThread* thread_=QThread::currentThread();
     std::optional<Job> stamp_;
     std::optional<core::FrameRange> scope_;
-    State state_=State::idle;
+    State state_=State::idle,retirement_=State::cancelled;
+    [[nodiscard]] bool current_owner()const {
+        return stamp_&&scope_&&stamp_->owner_current(selector_,source_,fanout_,identity_probe);
+    }
+    void begin_retirement(State terminal){
+        retirement_=terminal;state_=State::cancelling;
+        dc_.discard();hum_.discard();
+        if(!dc_.busy()&&!hum_.busy())finish_retirement();
+    }
+    void finish_retirement(){
+        dc_.discard();hum_.discard();
+        stamp_.reset();scope_.reset();owns_=false;state_=retirement_;
+    }
     bool owns_=false;
     [[nodiscard]] bool owner()const noexcept {
         return QThread::currentThread()==thread_&&selector_.thread()==thread_&&source_.thread()==thread_;
