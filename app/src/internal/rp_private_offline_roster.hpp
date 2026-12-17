@@ -130,6 +130,18 @@ public:
             return save(std::move(next),chain,cancel);
         }catch(...){return false;}
     }
+    [[nodiscard]] bool undo(Chain& chain,std::uint64_t rev,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!editable(rev,explicitChoice)||cursor_==0)return false;
+        Guard guard{busy_};
+        if(!scope(chain,cancel))return false;
+        --cursor_;++revision_;return true;
+    }
+    [[nodiscard]] bool redo(Chain& chain,std::uint64_t rev,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!editable(rev,explicitChoice)||cursor_+1>=history_.size())return false;
+        Guard guard{busy_};
+        if(!scope(chain,cancel))return false;
+        ++cursor_;++revision_;return true;
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     using Decisions=std::vector<std::optional<Choice>>;
