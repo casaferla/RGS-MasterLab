@@ -1298,6 +1298,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $legacyAmountReport -Tail 100; throw 'L3_LINKED_PROJECT_AMOUNTS_ROUNDTRIP_FAILURE' }
           if (!(Select-String -Path $legacyAmountReport -Pattern 'PASS\s+:.*::m12RealProductAtomicMaterializationUndoRedoAndSaveAs\(48k\)' -Quiet)) { throw 'L3_LINKED_PROJECT_AMOUNTS_ROW_MISSING' }
           Copy-Item -LiteralPath $legacyAmountReport -Destination $bench.FullName
+      - name: Qualify packaged AutoHeal local dry evidence entry
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $runner=Join-Path $stage 'benchmark/run_ah_local_candidate_evidence.ps1'
+          if (!(Test-Path -LiteralPath $runner)) { throw 'AH_LOCAL_RUNNER_MISSING' }
+          $parser=@(& $runner -SelfTest)
+          # SelfTest reports through Write-Host; a thrown refusal fails this step.
+          $dir=Join-Path $env:RUNNER_TEMP 'ah-local-dry-smoke'
+          & $runner -ReportDirectory $dir
+          foreach ($file in @('qt-report.txt','execution.txt','status.txt','L3_ARTIFACT_PROVENANCE.txt')) {
+            if (!(Test-Path -LiteralPath (Join-Path $dir $file))) { throw "AH_LOCAL_SMOKE_MISSING=$file" }
+          }
+          $status=(Get-Content -LiteralPath (Join-Path $dir 'status.txt') -Raw).Trim()
+          if ($status -notin @('OBSERVED','UNAVAILABLE')) { throw 'AH_LOCAL_SMOKE_STATUS_INVALID' }
+          if (($status -eq 'OBSERVED') -ne (Test-Path -LiteralPath (Join-Path $dir 'candidate.json'))) { throw 'AH_LOCAL_SMOKE_PACKET_MISMATCH' }
+          Copy-Item -LiteralPath $dir -Destination (Join-Path $stage 'benchmark/ah-local-dry-ci-evidence') -Recurse
+          Write-Host "AH_PACKAGED_LOCAL_DRY_PASS status=$status physical_playback=NOT_RUN"
       - name: Qualify legacy project migration and atomic compatibility
         shell: pwsh
         run: |
