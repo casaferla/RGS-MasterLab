@@ -36,6 +36,9 @@ public:
         return state_==State::dc_running||state_==State::hum_running||state_==State::cancelling;
     }
     [[nodiscard]] bool holds_diagnostics()const noexcept{return owns_;}
+    [[nodiscard]] const RpRawShapeObservation* current_shape()const {
+        return owner()&&state_==State::observed&&current_owner()&&hum_.current()?dc_.current_shape():nullptr;
+    }
     [[nodiscard]] bool can_start()const {
         return owner()&&!owns_&&!dc_.busy()&&!hum_.busy()&&dc_.available()&&
             selector_.prepared_realization_snapshot()&&may_run();
@@ -58,7 +61,7 @@ public:
             if(!captured||!may_run()){state_=State::refused;return false;}
             stamp_=std::move(captured);scope_=*range.value();
             hum_.discard();
-            if(!dc_.start(true)){stamp_.reset();scope_.reset();state_=State::refused;return false;}
+            if(!dc_.start(true,true)){stamp_.reset();scope_.reset();state_=State::refused;return false;}
             owns_=true;state_=State::dc_running;publish_activity(true);return true;
         }catch(...){stamp_.reset();scope_.reset();state_=State::failed;return false;}
     }
@@ -76,7 +79,7 @@ public:
             if(state_==State::dc_running){
                 (void)dc_.poll();
                 if(dc_.busy())return;
-                if(!dc_.current_measurement()){begin_retirement(State::failed);return;}
+                if(!dc_.current_measurement()||!dc_.current_shape()){begin_retirement(State::failed);return;}
                 const auto observation=sample_?sample_():std::nullopt;
                 if(!clock_||!current_owner()||!may_run()||
                    !hum_.start(*scope_,RpOfflineScanH1Policy::fft_size,
@@ -89,12 +92,12 @@ public:
             if(state_==State::hum_running){
                 (void)hum_.poll(true);
                 if(hum_.busy())return;
-                if(!current_owner()||!dc_.current_measurement()||!hum_.current()){
+                if(!current_owner()||!dc_.current_measurement()||!dc_.current_shape()||!hum_.current()){
                     begin_retirement(State::failed);return;
                 }
                 state_=State::observed;publish_activity(false);return;
             }
-            if(state_==State::observed&&(!dc_.current_measurement()||!hum_.current()))
+            if(state_==State::observed&&(!dc_.current_measurement()||!dc_.current_shape()||!hum_.current()))
                 begin_retirement(State::stale);
         }catch(...){begin_retirement(State::failed);}
     }
