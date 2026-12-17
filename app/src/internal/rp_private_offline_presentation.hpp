@@ -57,6 +57,7 @@ public:
                 {{FamilySummary{Family::declip},FamilySummary{Family::declick},
                   FamilySummary{Family::decrackle},FamilySummary{Family::denoise},
                   FamilySummary{Family::dehiss}}},source->can_undo,source->can_redo};
+            out.independent_dehum_recorded=!chain.independent_dehum_identity().expired();
             out.rows.reserve(source->rows.size());
             for(const auto& row:source->rows){
                 const auto state=draft_state(row.choice);
