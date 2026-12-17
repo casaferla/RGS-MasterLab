@@ -79,6 +79,32 @@ public:
             rows_.swap(nextRows);history_.swap(nextHistory);++revision_;return key;
         }catch(...){return {};}
     }
+    // Only the exact live candidate can supply an individual choice.
+    // The returned choice remains a draft, never module approval.
+    [[nodiscard]] bool choose(Chain& chain,const Tap& tap,const std::shared_ptr<const Evidence>& e,
+        Key key,std::uint64_t rev,Choice choice,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!editable(rev,explicitChoice)||(choice!=Choice::accept&&choice!=Choice::reject&&choice!=Choice::defer))return false;
+        Guard guard{busy_};
+        try{
+            const auto i=index(key);
+            if(!i||!scope(chain,cancel)||!exact(rows_[*i],chain,e)||
+               !chain.review_preflight_current(tap,e,cancel)||!scope(chain,cancel))return false;
+            auto next=history_[cursor_];next[*i]=choice;
+            return e->structurally_live()&&save(std::move(next),chain,cancel);
+        }catch(...){return false;}
+    }
+    [[nodiscard]] std::optional<Choice> current_choice(Chain& chain,const Tap& tap,
+        const std::shared_ptr<const Evidence>& e,Key key,const std::atomic<bool>* cancel=nullptr){
+        if(!owner()||busy_||invalid_)return {};
+        Guard guard{busy_};
+        try{
+            const auto i=index(key);
+            if(i&&scope(chain,cancel)&&exact(rows_[*i],chain,e)&&
+               chain.review_preflight_current(tap,e,cancel)&&scope(chain,cancel)&&e->structurally_live())
+                return history_[cursor_][*i];
+        }catch(...){}
+        return {};
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     using Decisions=std::vector<std::optional<Choice>>;
