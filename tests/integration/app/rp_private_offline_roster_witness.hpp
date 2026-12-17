@@ -63,6 +63,6 @@ inline bool group(Roster& r,Chain& chain){
     const auto single=r.snapshot(chain);
     if(!single||single->can_redo)return false;
     for(const auto& row:single->rows)if(row.choice!=(row.key==key?std::optional<Choice>{Choice::reject}:std::nullopt))return false;
-    return r.undo(chain,rev+5,true);
+    return r.undo(chain,rev+5,true)&&offline_presentation_witness::sequence(r,chain);
 }
 }

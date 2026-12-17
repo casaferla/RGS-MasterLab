@@ -81,6 +81,31 @@ inline bool sequence(Roster& roster,Chain& chain){
     const auto redone=P::snapshot(roster,chain);
     if(!redone||!redone->can_undo||redone->can_redo||!projection(roster,chain))return false;
     for(const auto& row:redone->rows)if(row.visible()!=(row.key!=key))return false;
-    return true;
+    if(P::reject_family(roster,chain,redone->token,static_cast<P::Family>(99),true)||
+       P::reject_family(roster,chain,redone->token,P::Family::declip,false)||
+       P::reject_family(roster,chain,redone->token,P::Family::declip,true,&cancel)||
+       !P::reject_family(roster,chain,redone->token,P::Family::declip,true))return false;
+    const auto bulk=P::snapshot(roster,chain);
+    if(!bulk||bulk->token.revision!=redone->token.revision+1||!projection(roster,chain))return false;
+    std::size_t rejected=0;
+    for(const auto& row:bulk->rows){
+        if(row.family==P::Family::declip){if(row.visible())return false;++rejected;}
+        else if(!row.visible())return false;
+    }
+    if(rejected<2||P::reject_family(roster,chain,bulk->token,P::Family::declip,true)||
+       !P::undo(roster,chain,bulk->token,true))return false;
+    const auto partial=P::snapshot(roster,chain);
+    if(!partial||!partial->can_redo||!projection(roster,chain))return false;
+    for(const auto& row:partial->rows)if(row.visible()!=(row.key!=key))return false;
+    if(!P::undo(roster,chain,partial->token,true))return false;
+    const auto all=P::snapshot(roster,chain);
+    if(!all||all->can_undo||!all->can_redo||!projection(roster,chain))return false;
+    for(const auto& row:all->rows)if(!row.visible())return false;
+    // A new explicit action after Undo must discard the previous redo branch.
+    if(!P::gesture(roster,chain,all->token,key,Gesture::trash,true))return false;
+    const auto branch=P::snapshot(roster,chain);
+    if(!branch||branch->can_redo||P::redo(roster,chain,branch->token,true)||
+       !P::undo(roster,chain,branch->token,true))return false;
+    return projection(roster,chain);
 }
 }
