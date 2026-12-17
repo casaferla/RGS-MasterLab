@@ -107,6 +107,24 @@ public:
         }catch(...){}
         return {};
     }
+    // Distinguish an exact live pending observation from a stale or absent
+    // row. No review pin or PCM escapes; a returned row is diagnostic only.
+    [[nodiscard]] std::optional<Row> current_observation(Chain& chain,const Tap& tap,
+        const std::shared_ptr<const Evidence>& e,Key key,std::uint64_t rev,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!owner()||busy_||invalid_||rev!=revision_)return {};
+        Guard guard{busy_};
+        try{
+            const auto i=index(key);
+            if(!i||!scope(chain,cancel)||!exact(rows_[*i],chain,e)||
+               !chain.review_preflight_current(tap,e,cancel)||!scope(chain,cancel)||
+               !e->structurally_live()||rev!=revision_)return {};
+            auto result=rows_[*i].row;
+            result.generation_retained=true;
+            result.choice=history_[cursor_][*i];
+            return result;
+        }catch(...){return {};}
+    }
     // Explicit dismissals operate on this observed roster, including
     // historical alternatives. They cannot skip a serial plan slot.
     [[nodiscard]] bool reject_row(Chain& chain,Key key,std::uint64_t rev,bool explicitChoice,
