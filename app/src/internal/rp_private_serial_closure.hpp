@@ -788,6 +788,26 @@ public:
             return true;
         }catch(...){return false;}
     }
+    // A retired review is NOT revived. This only tests whether its exact
+    // result and generations were recorded by a successful typed append.
+    [[nodiscard]] bool appended_review_matches(const PrefixPin& prefixPin,
+        const std::shared_ptr<const RpPrivateReviewPreflightResult>& evidence,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!owner()||checking_||revoked_||stopped(cancel)||!evidence||
+           !matches_prefix(prefixPin)||!prefix_current(prefixPin,cancel))return false;
+        const auto& pin=evidence->pin();
+        if(pin.ordinal_>=entries_.size())return false;
+        const auto& entry=entries_[pin.ordinal_];
+        const auto& trace=entry.reviewTrace;
+        if(!entry.correction||!Plan::same_intent(entry.intent,pin.intent_)||
+           entry.input_digest!=pin.predecessorDigest_||entry.output_digest!=pin.candidateDigest_||
+           !recorded_identity(trace.preflightGeneration,evidence->generation_))return false;
+        const bool pairMatches=std::visit([&](const auto& pair){
+            return pair&&recorded_identity(trace.result,pair->result_)&&
+                recorded_identity(trace.pairGeneration,pair->generation_);
+        },pin.pair_);
+        return pairMatches&&!stopped(cancel)&&!revoked_&&matches_prefix(prefixPin)&&root_current();
+    }
     [[nodiscard]] std::optional<PrefixPin> complete(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||unrelated_during_transport()||revoked_||entries_.size()!=plan_->size())return {};
         return prefix(cancel);
@@ -841,6 +861,14 @@ private:
     // Weak diagnostic provenance of an independently admitted typed
     // correction. Expired generations remain comparable by control block;
     // retaining this trace does not keep a review or PCM alive.
+    [[nodiscard]] static bool recorded_identity(const std::weak_ptr<const void>& a,
+        const std::weak_ptr<const void>& b)noexcept{
+        const std::weak_ptr<const void> empty;
+        // An expired nonempty identity is valid historical provenance,
+        // but two default-constructed weak pointers never match.
+        return (a.owner_before(empty)||empty.owner_before(a))&&
+            !a.owner_before(b)&&!b.owner_before(a);
+    }
     struct ReviewTrace final {
         std::weak_ptr<const void> result;
         std::weak_ptr<const void> pairGeneration;
