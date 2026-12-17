@@ -24,6 +24,7 @@ public:
     ~RpPrivateOfflineGuiBinding() override;
     [[nodiscard]] bool available()const noexcept;
     [[nodiscard]] QString revision_key()const;
+    [[nodiscard]] QString scope_summary()const;
     [[nodiscard]] QVariantList rows()const;
     [[nodiscard]] QVariantList families()const;
     [[nodiscard]] bool can_undo()const noexcept;
