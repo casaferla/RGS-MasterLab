@@ -25,6 +25,8 @@ Item {
     property color secondary: "#8A97A3"
     readonly property bool available: !!rosterModel && rosterModel.available === true
         && typeof rosterModel.revisionKey === "string" && rosterModel.revisionKey.length > 0
+    readonly property bool observationOnly: available && typeof rosterModel.observationOnly === "boolean"
+        && rosterModel.observationOnly
     readonly property var rows: available ? rosterModel.rows : []
     readonly property var families: available ? rosterModel.families : []
     readonly property string scopeSummary: available && typeof rosterModel.scopeSummary === "string"
@@ -73,7 +75,7 @@ Item {
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: root.accent; font.pixelSize: 10
-            text: "DRAFT ONLY · " + root.visibleCount
+            text: (root.observationOnly ? "OBSERVATIONS ONLY · " : "DRAFT ONLY · ") + root.visibleCount
                 + (root.scopeSummary.length > 0 ? " · " + root.scopeSummary + root.dcDiagnosticDetail : " observations")
             Accessible.description: root.scopeSummary + root.dcDiagnosticDetail
         }
@@ -111,11 +113,11 @@ Item {
             delegate: Button {
                 required property var modelData
                 objectName: "offlineRosterFamily"+modelData.key
-                width: Math.max(0,(familyRow.width-8)/5)
+                width: Math.max(0,(familyRow.width-Math.max(0,root.families.length-1)*familyRow.spacing)/Math.max(1,root.families.length))
                 height: familyRow.height
                 padding: 1; font.pixelSize: 9
-                text: modelData.key+" "+modelData.visibleCount+" ×"
-                Accessible.name: "Dismiss draft family "+modelData.key
+                text: modelData.unmeasured === true ? modelData.key+" —" : modelData.key+" "+modelData.visibleCount+" ×"
+                Accessible.name: modelData.unmeasured === true ? modelData.key+" not measured" : "Dismiss draft family "+modelData.key
                 enabled: root.allowed("family",modelData.key)
                 property var gesture: null
                 onPressed: gesture=root.capture("family",modelData.key)
@@ -149,9 +151,9 @@ Item {
             objectName: "offlineRosterAccept"
             anchors.right: deferButton.left
             width: 48; height: parent.height
-            text: "Accept"; padding: 2; font.pixelSize: 10
+            text: root.observationOnly ? "Review" : "Accept"; padding: 2; font.pixelSize: 10
             enabled: root.selectedRow!==null && root.allowed("accept",root.selectedRow.key)
-            Accessible.name: "Accept selected observation as draft only"
+            Accessible.name: root.observationOnly ? "Mark selected numerical observation reviewed, no repair" : "Accept selected observation as draft only"
             property var gesture: null
             onPressed: gesture=root.selectedRow ? root.capture("accept",root.selectedRow.key) : null
             onCanceled: gesture=null
