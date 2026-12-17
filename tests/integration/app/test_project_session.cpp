@@ -17398,6 +17398,24 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 if(actual!=clipResult)return {};
                 return RpPrivateDeclipApproval{actual,clipStageGrant,clipReview,RpPrivateDeclipDecision::accept};
             };
+            const auto reviewedGrant=std::make_shared<const int>(79);
+            std::shared_ptr<const RpPrivateReviewPreflightResult> reviewedClipEvidence;
+            if(reviewedPlan){
+                const RpPrivateDeclipReviewSpec spec{2,3,2*channels*frames,.5};
+                const auto pairRequest=serial->prepare_declip_review(*clipTap,clipRequest,clipResult,spec,
+                    [&](const auto& candidate,const auto& actual)->std::weak_ptr<const void>{
+                        if(candidate!=clipResult||actual.common_gain!=.5)return {};
+                        return reviewedGrant;
+                    });
+                QVERIFY(pairRequest);
+                const auto pair=std::async(std::launch::async,[pairRequest]{return pairRequest->build();}).get();
+                QVERIFY(pair);
+                const auto pin=serial->pin_review(*clipTap,pair);
+                QVERIFY(pin);
+                reviewedClipEvidence=buildPreflight(*serial,*clipTap,pin);
+                QVERIFY(reviewedClipEvidence&&offline_plan_witness::observe(*reviewedPlan,*serial,
+                    *clipTap,reviewedClipEvidence,decisionDispatch));
+            }
             QVERIFY(serial->append_declip(*clipTap,clipRequest,clipResult,clipAccept));
             const auto clipPrefix=serial->prefix();
             QVERIFY(clipPrefix&&clipPrefix->count()==2U&&clipPrefix->carrier()==clipResult->candidate());
