@@ -1147,6 +1147,12 @@ ApplicationWindow {
             }
             if (vm.statusText === "CHECKING RESULT" || vm.statusText === "APPLIED / RENDERING")
                 return {stage: "Awaiting independent measurement", available: false}
+            if (directMode && vm.historyEvidenceAvailable === true && !vm.busy && !vm.canAdopt) {
+                const historical = measuredRows(vm.historyGlobalMatch, "Historical measurement — not current PCM")
+                if (historical) return {stage: historical.stage, available: historical.available,
+                    raw: historical.raw, historical: true}
+                return {stage: "History restored — current measurement unavailable", available: false}
+            }
             return null
         }
         readonly property var achievedReport: {
@@ -1312,6 +1318,7 @@ ApplicationWindow {
                 endpointAvailable: amountControl.endpointReport !== null && amountControl.endpointReport.available
                 endpointValue: endpointAvailable ? amountControl.endpointReport.raw : 0
                 endpointStage: amountControl.endpointReport ? amountControl.endpointReport.stage : ""
+                endpointHistorical: !!amountControl.endpointReport && amountControl.endpointReport.historical === true
                 onDirectActivated: {
                     if (amountControl.directMode)
                         amountControl.amountStore.startEndpoint(amountControl.amountIndex)
@@ -1326,7 +1333,7 @@ ApplicationWindow {
                            : "Start " + amountControl.amountLabel + " AutoMatch on the current ordinary chain.")
                        : (amountControl.amountIndex === 0 ? "Select all / clear all matching domains."
                            : "Enable or exclude " + amountControl.amountLabel + " matching."))
-                      + "\nClick or press Space / Enter. The arc shows a measured result, not a target."
+                      + "\nClick or press Space / Enter. H means historical; no current-result arc is shown."
                     : (amountControl.amountIndex === 0
                     ? "Overall strength of the reference match."
                     : "Strength of matching in the " + amountControl.amountLabel + " domain.")
