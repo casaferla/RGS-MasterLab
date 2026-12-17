@@ -42,6 +42,18 @@ class PrivateFullMainWitness final {
             Q_RETURN_ARG(QVariant,result),Q_ARG(QVariant,QVariant{mode}))&&result.toBool();
     }
 public:
+    using OfflinePilot=app::internal::RpPrivateOfflinePilot;
+    bool presentOffline(OfflinePilot& pilot){
+        if(!root_||!editor_||!window_||pilot.present(*root_,false))return false;
+        QQmlEngine::setObjectOwnership(&pilot.binding(),QQmlEngine::CppOwnership);
+        if(!pilot.present(*root_,true))return false;
+        return await([&]{
+            const auto* panel=editor_->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateOfflineRoster"));
+            return panel&&panel->isVisible()&&panel->property("available").toBool()&&
+                editor_->property("privateOfflineRosterModel").value<QObject*>()==&pilot.binding()&&
+                !root_->property("privateAutoHealReviewBlocked").toBool();
+        });
+    }
     bool matches(const Binding& owner)const{
         if(!root_||!editor_||!panel_||Host::current(*root_)!=&owner||
            editor_->property("privateReviewModel").value<QObject*>()!=&owner||
