@@ -31,8 +31,8 @@ public:
         if(QThread::currentThread()!=thread())return {};
         using S=Scan::State;
         switch(scan_.state()){
-        case S::idle:return QStringLiteral("Offline scan: DC + initial hum window");
-        case S::dc_running:return QStringLiteral("Offline scan: measuring full RAW DC");
+        case S::idle:return QStringLiteral("Offline scan: RAW shape + DC + initial hum window");
+        case S::dc_running:return QStringLiteral("Offline scan: measuring full RAW DC and shape");
         case S::hum_running:return QStringLiteral("Offline scan: measuring initial PREPARED window");
         case S::observed:return QStringLiteral("Observations only - no correction");
         case S::cancelling:return QStringLiteral("Offline scan: draining workers");
@@ -66,6 +66,21 @@ public:
                 QStringLiteral("%1: max normalized curvature %2 @ %3")
                     .arg(label).arg(*v.max_normalized_curvature,0,'g',7)
                     .arg(static_cast<qulonglong>(v.curvature_frame)));
+            // Keep the existing status tooltip compact. The complete bounded
+            // shortlist remains native metadata; distinguish UI omission
+            // from capacity omission, and never label a defect.
+            lines.push_back(QStringLiteral("%1: equal runs %2 total, %3 retained, %4 omitted")
+                .arg(label).arg(static_cast<qulonglong>(v.equal_runs.total))
+                .arg(static_cast<qulonglong>(v.equal_runs.count))
+                .arg(static_cast<qulonglong>(v.equal_runs.omitted())));
+            for(std::size_t i=0;i<std::min<std::size_t>(v.equal_runs.count,2U);++i){
+                const auto& item=v.equal_runs.entries[i];
+                lines.push_back(QStringLiteral("  Run @ %1, %2 frames, %3 FS")
+                    .arg(static_cast<qulonglong>(item.begin))
+                    .arg(static_cast<qulonglong>(item.length)).arg(item.value,0,'g',7));
+            }
+            if(v.equal_runs.count>2U)lines.push_back(QStringLiteral("  %1 more retained runs not shown")
+                .arg(static_cast<qulonglong>(v.equal_runs.count-2U)));
         }
         return lines.join(QLatin1Char('\n'));
     }
