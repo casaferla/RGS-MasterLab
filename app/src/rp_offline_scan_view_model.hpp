@@ -2,6 +2,8 @@
 #include "internal/rp_offline_diagnostic_scan.hpp"
 #include "internal/rp_offline_observation_report.hpp"
 #include <QObject>
+#include <QGuiApplication>
+#include <QClipboard>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -184,6 +186,14 @@ public:
     Q_INVOKABLE bool submitKey(const QString& intent,const QString& revisionKey,
         const QString& target,bool explicitChoice){
         if(!explicitChoice||!available()||revisionKey!=revision_key())return false;
+        // Copy is an explicit read-only action, not an observation decision.
+        if(intent==QStringLiteral("copy-report")&&target.isEmpty()){
+            const auto report=diagnostic_report(revisionKey);
+            auto* clipboard=QGuiApplication::clipboard();
+            if(report.isEmpty()||!clipboard)return false;
+            clipboard->setText(report);
+            return true;
+        }
         const auto revision=scan_.review_revision();
         const bool ok=scan_.edit_review(revision,[&](Review& r){
             if(intent==QStringLiteral("undo")&&target.isEmpty())return r.undo();
