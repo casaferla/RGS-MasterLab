@@ -1,4 +1,5 @@
 #pragma once
+#include "rp_raw_shape_hypotheses.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -16,6 +17,7 @@ struct RpRawShapeChannel final {
     std::size_t zero_frames{},zero_run_begin{},zero_run_length{};
     std::optional<double> max_normalized_curvature{};
     std::size_t curvature_frame{};
+    RpEqualRunShortlist equal_runs{};
 };
 [[nodiscard]] inline std::optional<RpRawShapeChannel> observe_raw_shape_channel(
     std::span<const double> pcm,const std::atomic<bool>* cancellation=nullptr) noexcept {
@@ -31,7 +33,10 @@ struct RpRawShapeChannel final {
         if(!std::isfinite(v))return {};
         const auto magnitude=std::abs(v);
         if(i&&v==prior)++run_length;
-        else{run_begin=i;run_length=1;}
+        else{
+            if(i)observe_equal_run(out.equal_runs,run_begin,run_length,prior);
+            run_begin=i;run_length=1;
+        }
         if(magnitude>out.peak_fs){
             out.peak_fs=magnitude;out.peak_frame=i;
             out.peak_run_begin=i;out.peak_run_length=1;
@@ -48,6 +53,7 @@ struct RpRawShapeChannel final {
         }
         prior=v;
     }
+    observe_equal_run(out.equal_runs,run_begin,run_length,prior);
     // Normalize by the already validated channel peak before subtracting.
     // Avoid overflow at extreme finite FS values. No detector threshold.
     if(pcm.size()>=3U){
