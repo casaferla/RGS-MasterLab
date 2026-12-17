@@ -492,6 +492,8 @@ private:
         const auto external=g.identities();
         if(!external.independent())return false;
         for(const auto& lease:external.leases())if(!valid(lease))return false;
+        for(const auto& latch:{external.protection_validity,external.audition_validity,external.composition_validity})
+            if(!latch||!valid(std::weak_ptr<const void>{latch}))return false;
         return true;
     }
     [[nodiscard]] bool bind_upstream_readback(){
