@@ -16784,6 +16784,26 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(offline_plan_witness::inspect(session.project,*ledger,*mixed,*mixedFinal)==PlanCheck::Outcome::project_refused);
         residualAllowed=true;
         QVERIFY(!mixed->complete_current(*mixedFinal));
+        const auto onlyPlan=Serial::Plan::make({unchanged},1);
+        auto only=Serial::capture(selector,source,fanout,gq.revision(),onlyPlan,
+            [&](const Serial::Plan& p,const Serial::Root& r){return &p==onlyPlan.get()&&r.predecessor()==prepared;});
+        QVERIFY(only);
+        const auto onlyRoot=only->prefix();
+        QVERIFY(onlyRoot&&only->append_authorized_noop(*onlyRoot,unchanged,true,residual,
+            [&](const auto& i,const auto& prior,const auto& e){
+                return Serial::Plan::same_intent(i,unchanged)&&Serial::Plan::same_intent(e,residual)&&
+                    prior.carrier()==prepared&&prior.count()==0U;
+            }));
+        const auto onlyFinal=only->complete();
+        auto onlyLedger=offline_plan_witness::begin(*only,intent);
+        QVERIFY(onlyFinal&&onlyLedger&&onlyFinal->carrier()==prepared);
+        onlyLedger->manifestSlots={{0,PlanCheck::Disposition::explicit_noop,unchanged,0,{},residual}};
+        QVERIFY(offline_plan_witness::inspect(session.project,*onlyLedger,*only,*onlyFinal)==PlanCheck::Outcome::project_refused);
+        QCOMPARE(resources.outstanding(),liveCharges);
+        QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);
+        QCOMPARE(projectSignals.count(),0);
+        QCOMPARE(selectorSignals.count(),0);
+        QCOMPARE(previewSignals.count(),0);
         qInfo("AH_OFFLINE_PLAN_EXPLICIT_NOOP_PASS");
     }
     // Dedicated fixture-only Declip study on the exact changed native
