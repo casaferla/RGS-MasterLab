@@ -18,6 +18,7 @@ struct RpRawShapeChannel final {
     std::optional<double> max_normalized_curvature{};
     std::size_t curvature_frame{};
     RpEqualRunShortlist equal_runs{};
+    RpCurvatureShortlist curvature_peaks{};
 };
 [[nodiscard]] inline std::optional<RpRawShapeChannel> observe_raw_shape_channel(
     std::span<const double> pcm,const std::atomic<bool>* cancellation=nullptr) noexcept {
@@ -60,16 +61,19 @@ struct RpRawShapeChannel final {
         out.max_normalized_curvature=0.;
         out.curvature_frame=1U;
         if(out.peak_fs>0.){
+            RpCurvaturePeaks peaks;
             for(std::size_t i=1;i<pcm.size()-1U;++i){
                 if((i%4096U)==0U&&stopped())return {};
                 const auto a=pcm[i-1U]/out.peak_fs;
                 const auto b=pcm[i]/out.peak_fs;
                 const auto c=pcm[i+1U]/out.peak_fs;
                 const auto curvature=std::abs((b-a)-(c-b));
+                peaks.push(i,curvature);
                 if(curvature>*out.max_normalized_curvature){
                     out.max_normalized_curvature=curvature;out.curvature_frame=i;
                 }
             }
+            out.curvature_peaks=peaks.finish();
         }
     }
     if(stopped())return {};
