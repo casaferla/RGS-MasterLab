@@ -32,6 +32,37 @@ function Read-CandidateReport([string[]]$Lines) {
     }
     return [pscustomobject]@{status=$kind;packet=$packet}
 }
+if ($SelfTest) {
+    $dry='AH_LOCAL_CANDIDATE_DRY_PASS raw_unchanged=1 prepared_unchanged=1 installed=0 played=0'
+    $unavailable='AH_LOCAL_CANDIDATE_STATUS=UNAVAILABLE'
+    $observed='AH_LOCAL_CANDIDATE_STATUS=OBSERVED'
+    $h='a'*64
+    $arm=@{native_sha256=$h;projected_sha256=$h;native_sample_peak=0.25;projected_sample_peak=0.125}
+    $packet=@{schema='AH_NATIVE_CANDIDATE_EVIDENCE_V1';scope='software_observation_only';
+        physical_protection_verified=$false;audition_authorized=$false;pcm_installed=$false;
+        mode='finite';native_rate_hz=48000;channels=2;endpoint_sha256=$h;last_installation='0';
+        common_gain=0.5;A_without_intervention=$arm;B_with_intervention=$arm}
+    $line='AH_LOCAL_CANDIDATE_EVIDENCE '+($packet | ConvertTo-Json -Compress -Depth 8)
+    if ((Read-CandidateReport @($unavailable,$dry)).status -ne 'UNAVAILABLE' -or
+        (Read-CandidateReport @($observed,$line,$dry)).status -ne 'OBSERVED') { throw 'Parser positive selftest failed' }
+    function Assert-Refused([string[]]$Lines) {
+        $refused=$false
+        try { $null=Read-CandidateReport $Lines } catch { $refused=$true }
+        if (!$refused) { throw 'Parser accepted invalid evidence' }
+    }
+    Assert-Refused @($observed,$dry)
+    Assert-Refused @($unavailable,$line,$dry)
+    Assert-Refused @($unavailable,$unavailable,$dry)
+    Assert-Refused @($observed,$line,$line,$dry)
+    Assert-Refused @($unavailable)
+    $packet.audition_authorized=$true
+    Assert-Refused @($observed,('AH_LOCAL_CANDIDATE_EVIDENCE '+($packet | ConvertTo-Json -Compress -Depth 8)),$dry)
+    $packet.audition_authorized=$false
+    $packet.pcm_installed=$true
+    Assert-Refused @($observed,('AH_LOCAL_CANDIDATE_EVIDENCE '+($packet | ConvertTo-Json -Compress -Depth 8)),$dry)
+    Write-Host 'AH_LOCAL_REPORT_PARSER_SELFTEST=PASS'
+    return
+}
 if (!$SelfTest) {
     $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
     $exe=Join-Path $root 'benchmark/rgsml_project_session_tests.exe'
