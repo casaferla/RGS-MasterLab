@@ -1,5 +1,7 @@
 #pragma once
 #include "rp_offline_scan_policy.hpp"
+#include "rp_offline_observation_review.hpp"
+#include <limits>
 #include "rp_dc_analysis_coordinator.hpp"
 #include "rp_dehum_h1_coordinator.hpp"
 #include <functional>
@@ -39,8 +41,12 @@ public:
     [[nodiscard]] const RpRawShapeObservation* current_shape()const {
         return owner()&&state_==State::observed&&current_owner()&&hum_.current()?dc_.current_shape():nullptr;
     }
+    [[nodiscard]] std::uint64_t review_revision()const noexcept{return reviewRevision_;}
+    [[nodiscard]] const RpOfflineObservationReview* current_review()const {
+        return current_shape()&&may_run()&&review_?&*review_:nullptr;
+    }
     [[nodiscard]] bool can_start()const {
-        return owner()&&!owns_&&!dc_.busy()&&!hum_.busy()&&dc_.available()&&
+        return owner()&&reviewRevision_<(std::numeric_limits<std::uint64_t>::max)()-1U&&!owns_&&!dc_.busy()&&!hum_.busy()&&dc_.available()&&
             selector_.prepared_realization_snapshot()&&may_run();
     }
     [[nodiscard]] bool start(bool explicitChoice){
@@ -75,7 +81,7 @@ public:
             return;
         }
         try{
-            if(!current_owner()||(busy()&&!may_run())){begin_retirement(State::stale);return;}
+            if(!current_owner()||!may_run()){begin_retirement(State::stale);return;}
             if(state_==State::dc_running){
                 (void)dc_.poll();
                 if(dc_.busy())return;
@@ -95,6 +101,11 @@ public:
                 if(!current_owner()||!dc_.current_measurement()||!dc_.current_shape()||!hum_.current()){
                     begin_retirement(State::failed);return;
                 }
+                const auto dcRecord=dc_.current_record();
+                if(!dcRecord){begin_retirement(State::failed);return;}
+                review_=RpOfflineObservationReview::build(*dcRecord,hum_.current()->channels(),*dc_.current_shape());
+                if(!review_){begin_retirement(State::failed);return;}
+                ++reviewRevision_;
                 state_=State::observed;publish_activity(false);return;
             }
             if(state_==State::observed&&(!dc_.current_measurement()||!dc_.current_shape()||!hum_.current()))
@@ -118,6 +129,8 @@ private:
         if(activity_)activity_->store(active,std::memory_order_release);
     }
     const QThread* thread_=QThread::currentThread();
+    std::optional<RpOfflineObservationReview> review_;
+    std::uint64_t reviewRevision_{};
     std::optional<Job> stamp_;
     std::optional<core::FrameRange> scope_;
     State state_=State::idle,retirement_=State::cancelled;
@@ -125,6 +138,7 @@ private:
         return stamp_&&scope_&&stamp_->owner_current(selector_,source_,fanout_,identity_probe);
     }
     void begin_retirement(State terminal){
+        review_.reset();
         retirement_=terminal;state_=State::cancelling;
         dc_.discard();hum_.discard();
         if(!dc_.busy()&&!hum_.busy())finish_retirement();
