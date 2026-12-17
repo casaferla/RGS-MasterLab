@@ -86,6 +86,19 @@ public:
         Busy hold{*this};
         return retire_retained();
     }
+    // Read-only preparation on the actual Product owner. No retention,
+    // policy callback, PCM installation or physical audition.
+    [[nodiscard]] std::optional<Review::Probe::NativeEndpointReceipt> observe_native_candidate(
+        Review::Chain& chain,const Review::Chain::DownstreamTap& tap,
+        const std::shared_ptr<const Review::Input>& input,Review::Mode mode,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||!ready()||!input)return {};
+        try{
+            const auto observed=Review::Probe::inspect_native_endpoint(chain,tap,input,mode,true,cancel);
+            if(!observed||!ready()||!native_receipt_ready(chain,input,mode,*observed.value(),cancel))return {};
+            return *observed.value();
+        }catch(...){return {};}
+    }
     // Separate external source entry; no issuer is registered here and
     // this is not a QML method. Recheck the exact retained host between
     // issuer queries, not just around the combined callback.
