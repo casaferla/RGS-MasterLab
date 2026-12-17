@@ -176,6 +176,18 @@ private:
     [[nodiscard]] bool canonical_selected()const noexcept{return canonicalSelected_;}
     [[nodiscard]] bool can_change_canonical_history(bool redo) const;
     bool change_canonical_history(bool redo);
+    // Historical readouts never extend numerical_evidence() or Apply authority.
+    // A weak source identity prevents pinning full native PCM across projects.
+    struct HistoryEvidence {
+        std::weak_ptr<const render::RenderResult> prepared;
+        std::uint64_t referenceRevision{};
+        QString verification,diagnostics;
+        QVariantList global;
+        bool active{};
+    };
+    [[nodiscard]] bool history_context_current()const;
+    [[nodiscard]] HistoryEvidence capture_history_evidence()const;
+    HistoryEvidence historyEvidence_;
     Action::Controllers product_;
     const Action::Fanout& fanout_;
     AuditionSourceSelector& selector_;
