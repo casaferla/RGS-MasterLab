@@ -25,6 +25,19 @@ public:
         decision_not_accepted,review_not_matched,extra_accepted_row,
         project_refused,matched_plan
     };
+    // The existing Project owner performs all independent admission checks.
+    // The final pass is callback-free; no new authority or publication path.
+    [[nodiscard]] static Outcome inspect(ProjectSessionViewModel& project,Roster& roster,Chain& chain,
+        const Chain::PrefixPin& pin,const Token& token,const std::vector<Slot>& slots,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return Outcome::explicit_choice_missing;
+        if(stopped(cancel))return Outcome::cancelled;
+        const auto before=structural(roster,chain,pin,token,slots,cancel);
+        if(before!=Outcome::matched_plan)return before;
+        if(!RpOrdinaryProjectCommit::preflight_serial_project(project,chain,pin,cancel))
+            return stopped(cancel)?Outcome::cancelled:Outcome::project_refused;
+        return structural(roster,chain,pin,token,slots,cancel);
+    }
 private:
     [[nodiscard]] static Outcome structural(Roster& roster,Chain& chain,const Chain::PrefixPin& pin,
         const Token& token,const std::vector<Slot>& slots,const std::atomic<bool>* cancel){
