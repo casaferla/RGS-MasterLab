@@ -796,18 +796,7 @@ public:
         const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||revoked_||stopped(cancel)||!evidence||
            !matches_prefix(prefixPin)||!prefix_current(prefixPin,cancel))return false;
-        const auto& pin=evidence->pin();
-        if(pin.ordinal_>=entries_.size())return false;
-        const auto& entry=entries_[pin.ordinal_];
-        const auto& trace=entry.reviewTrace;
-        if(!entry.correction||!Plan::same_intent(entry.intent,pin.intent_)||
-           entry.input_digest!=pin.predecessorDigest_||entry.output_digest!=pin.candidateDigest_||
-           !recorded_identity(trace.preflightGeneration,evidence->generation_))return false;
-        const bool pairMatches=std::visit([&](const auto& pair){
-            return pair&&trace.result.lock()==pair->result_&&recorded_identity(trace.result,pair->result_)&&
-                recorded_identity(trace.pairGeneration,pair->generation_);
-        },pin.pair_);
-        return pairMatches&&!stopped(cancel)&&!revoked_&&matches_prefix(prefixPin)&&root_current();
+        return recorded_review_matches(evidence)&&!stopped(cancel)&&!revoked_&&matches_prefix(prefixPin)&&root_current();
     }
     [[nodiscard]] std::optional<PrefixPin> complete(const std::atomic<bool>* cancel=nullptr){
         if(!owner()||checking_||unrelated_during_transport()||revoked_||entries_.size()!=plan_->size())return {};
@@ -850,6 +839,7 @@ public:
 private:
     friend class RpOrdinaryProjectCommit;
     friend class RpPrivateOfflineRoster;
+    friend class RpPrivateOfflinePlanPreflight;
     friend class RpPrivateWindowsReviewPreflight;
     friend class RpPrivateWindowsStoppedReview;
     [[nodiscard]] bool structural_closure_current(const PrefixPin& pin)const{
@@ -869,6 +859,22 @@ private:
         // but two default-constructed weak pointers never match.
         return (a.owner_before(empty)||empty.owner_before(a))&&
             !a.owner_before(b)&&!b.owner_before(a);
+    }
+    // Call only after owner/structural closure validation; no policy callback.
+    [[nodiscard]] bool recorded_review_matches(const std::shared_ptr<const RpPrivateReviewPreflightResult>& evidence)const{
+        if(!evidence)return false;
+        const auto& pin=evidence->pin();
+        if(pin.ordinal_>=entries_.size())return false;
+        const auto& entry=entries_[pin.ordinal_];
+        const auto& trace=entry.reviewTrace;
+        if(!entry.correction||!Plan::same_intent(entry.intent,pin.intent_)||
+           entry.input_digest!=pin.predecessorDigest_||entry.output_digest!=pin.candidateDigest_||
+           !recorded_identity(trace.preflightGeneration,evidence->generation_))return false;
+        const bool pairMatches=std::visit([&](const auto& pair){
+            return pair&&trace.result.lock()==pair->result_&&recorded_identity(trace.result,pair->result_)&&
+                recorded_identity(trace.pairGeneration,pair->generation_);
+        },pin.pair_);
+        return pairMatches;
     }
     struct ReviewTrace final {
         std::weak_ptr<const void> result;
