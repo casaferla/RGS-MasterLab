@@ -2,6 +2,7 @@
 #include "internal/rp_private_offline_roster.hpp"
 #include <future>
 #include "rp_private_offline_presentation_witness.hpp"
+#include "rp_private_offline_gui_witness.hpp"
 
 namespace rgsml::app::internal::offline_roster_witness {
 using Roster=RpPrivateOfflineRoster;
@@ -63,6 +64,8 @@ inline bool group(Roster& r,Chain& chain){
     const auto single=r.snapshot(chain);
     if(!single||single->can_redo)return false;
     for(const auto& row:single->rows)if(row.choice!=(row.key==key?std::optional<Choice>{Choice::reject}:std::nullopt))return false;
-    return r.undo(chain,rev+5,true)&&offline_presentation_witness::sequence(r,chain);
+    if(!r.undo(chain,rev+5,true)||!offline_presentation_witness::sequence(r,chain))return false;
+    return !qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST")||
+        offline_gui_witness::sequence(r,chain);
 }
 }
