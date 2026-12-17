@@ -578,6 +578,16 @@ ApplicationWindow {
     visible: true
     width: 640
     height: 480
+    StudioMatchKnob {
+        objectName: "amQaHistoryKnob"
+        x: 220; y: 30; width: 64; height: 64
+        directEndpoint: true
+        selectionMode: true
+        endpointAvailable: true
+        endpointValue: 37
+        endpointHistorical: true
+        endpointStage: "Historical measurement — not current PCM"
+    }
     DspChainSelector {
         objectName: "amQaDialogSelector"
         width: 164
@@ -656,6 +666,14 @@ ApplicationWindow {
     QTRY_VERIFY(!glow->isVisible());
     action->setEnabled(true);
     QTRY_VERIFY(glow->isVisible());
+    auto* historyKnob=root->findChild<QQuickItem*>(QStringLiteral("amQaHistoryKnob"));
+    QVERIFY(historyKnob);
+    QCOMPARE(historyKnob->property("endpointDisplayText").toString(),QStringLiteral("H 37%"));
+    QCOMPARE(historyKnob->property("fraction").toDouble(),0.0);
+    QVERIFY(historyKnob->setProperty("endpointHistorical",false));
+    QTRY_COMPARE(historyKnob->property("endpointDisplayText").toString(),QStringLiteral("37%"));
+    QTRY_VERIFY(std::abs(historyKnob->property("fraction").toDouble()-.37)<1e-8);
+    qInfo("AM_QA_HISTORY_KNOB_QML_PASS");
     qInfo("AM_QA_GRAPHICS_CONVERGENCE_QML_PASS");
 }
 
