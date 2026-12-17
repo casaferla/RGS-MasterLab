@@ -78,4 +78,27 @@ inline bool report(const Evidence::Observation& exact,const std::shared_ptr<cons
         packet.value("projected_arms_equal").toBool()==
             (exact.parked.binding.receipt.a_projected==exact.parked.binding.receipt.b_projected);
 }
+
+inline bool product(Port& port,Probe::Chain& chain,const Probe::Chain::DownstreamTap& tap,
+    const std::shared_ptr<const Input>& input,Probe::Mode mode,bool native,QObject& root,
+    const Evidence::Observation& observed){
+    std::atomic<bool> cancel{true};
+    if(port.inspect_native_candidate_evidence(chain,tap,input,mode,false)||
+       port.inspect_native_candidate_evidence(chain,tap,input,mode,true,&cancel)||
+       port.inspect_native_candidate_evidence(chain,tap,{},mode,true))return false;
+    root.setProperty("monitorExclusive",true);
+    const auto blocked=port.inspect_native_candidate_evidence(chain,tap,input,mode,true);
+    root.setProperty("monitorExclusive",false);
+    if(blocked)return false;
+    const auto packet=port.inspect_native_candidate_evidence(chain,tap,input,mode,true);
+    if(bool(packet)!=native||!port.ready()||port.retained()||!port.recovery_key().isEmpty())return false;
+    if(packet){
+        const auto expected=Evidence::capture(observed,input);
+        if(!expected||expected->report()!=*packet)return false;
+        // Only a freshly observed actual endpoint may emit the packet.
+        qInfo().noquote()<<"AH_NATIVE_CANDIDATE_EVIDENCE"<<
+            QString::fromUtf8(QJsonDocument(*packet).toJson(QJsonDocument::Compact));
+    }
+    return true;
+}
 }
