@@ -13,6 +13,10 @@ public:
     using Key=Roster::Key;
     using Token=RpPrivateOfflinePresentation::Token;
     using Choice=Roster::Choice;
+    enum class Reconciliation {
+        explicit_choice_missing,cancelled,roster_unavailable,revision_mismatch,
+        candidate_mismatch,decision_not_accepted,stage_not_matched,matched_draft
+    };
     enum class Outcome {
         explicit_choice_missing,cancelled,roster_unavailable,revision_mismatch,
         candidate_not_current,pending,rejected,deferred,accepted_draft
@@ -75,6 +79,36 @@ public:
            !same(witness.evidence_,evidence)||witness.evidence_.lock()!=evidence)
             return Outcome::candidate_not_current;
         return inspect(roster,chain,tap,evidence,witness.token_,witness.key_,true,cancel);
+    }
+    // Read-only post-append reconciliation; evidence is expected to be
+    // retired by the typed stage owner. Does not grant application.
+    [[nodiscard]] static Reconciliation reconcile(Roster& roster,Chain& chain,
+        const Chain::PrefixPin& prefix,const std::shared_ptr<const Evidence>& evidence,
+        const Witness& witness,bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice)return Reconciliation::explicit_choice_missing;
+        if(stopped(cancel))return Reconciliation::cancelled;
+        if(!evidence||!same(witness.chain_,chain.review_transport_owner_lifetime())||
+           !same(witness.evidence_,evidence)||witness.evidence_.lock()!=evidence)
+            return Reconciliation::candidate_mismatch;
+        const auto snapshot=roster.snapshot(chain,cancel);
+        if(stopped(cancel))return Reconciliation::cancelled;
+        if(!snapshot)return Reconciliation::roster_unavailable;
+        if(snapshot->revision!=witness.token_.revision||!same(snapshot->identity,witness.token_.identity))
+            return Reconciliation::revision_mismatch;
+        const auto row=std::find_if(snapshot->rows.begin(),snapshot->rows.end(),
+            [&](const Roster::Row& r){return r.key==witness.key_;});
+        if(row==snapshot->rows.end()||row->choice!=Choice::accept)
+            return Reconciliation::decision_not_accepted;
+        const bool matched=chain.appended_review_matches(prefix,evidence,cancel);
+        if(stopped(cancel))return Reconciliation::cancelled;
+        if(!matched)return Reconciliation::stage_not_matched;
+        // Existing stage authority callbacks may invalidate the draft.
+        const auto after=roster.snapshot(chain,cancel);
+        if(stopped(cancel))return Reconciliation::cancelled;
+        if(!after)return Reconciliation::roster_unavailable;
+        if(after->revision!=witness.token_.revision||!same(after->identity,witness.token_.identity))
+            return Reconciliation::revision_mismatch;
+        return Reconciliation::matched_draft;
     }
 private:
     using Weak=std::weak_ptr<const void>;
