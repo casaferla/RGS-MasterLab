@@ -254,6 +254,7 @@ ApplicationWindow {
     readonly property var appGainViewModel: typeof gainViewModel !== "undefined" ? gainViewModel : null
     readonly property var appRpDcModel: typeof rpDcAnalysisViewModel !== "undefined" ? rpDcAnalysisViewModel : null
     readonly property var appRpH1Readout: typeof rpDehumH1ReadoutViewModel !== "undefined" ? rpDehumH1ReadoutViewModel : null
+    readonly property var appRpOfflineScan: typeof rpOfflineScanViewModel !== "undefined" ? rpOfflineScanViewModel : null
     readonly property var appEqViewModel: typeof eqViewModel !== "undefined" ? eqViewModel : null
     readonly property var appTerminalLimiterViewModel: typeof terminalLimiterViewModel !== "undefined"
         ? terminalLimiterViewModel : null
@@ -3968,9 +3969,42 @@ ApplicationWindow {
                                         text: "Clear"
                                         Layout.fillWidth: true
                                         accentColor: workspaceAccentTheme.rpPrimary
-                                        enabled: !!root.appRpDcModel
+                                        enabled: !!root.appRpDcModel && (typeof root.appRpDcModel.canDiscard === "undefined" || root.appRpDcModel.canDiscard)
                                         onClicked: root.appRpDcModel.discard()
                                         Accessible.name: "Discard DC measurement"
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    visible: !!root.appRpOfflineScan
+                                    spacing: 4
+                                    StudioButton {
+                                        id: rpOfflineScanButton
+                                        objectName: "rpOfflineScanButton"
+                                        text: root.appRpOfflineScan && root.appRpOfflineScan.canCancel
+                                            ? (root.appRpOfflineScan.busy ? "Cancel scan" : "Clear scan") : "Scan AH"
+                                        accentColor: workspaceAccentTheme.rpPrimary
+                                        enabled: !!root.appRpOfflineScan && (root.appRpOfflineScan.canStart || root.appRpOfflineScan.canCancel)
+                                        onClicked: {
+                                            if (!root.appRpOfflineScan) return
+                                            if (root.appRpOfflineScan.canCancel) root.appRpOfflineScan.cancel()
+                                            else if (root.appRpOfflineScan.canStart) root.appRpOfflineScan.start()
+                                        }
+                                        Accessible.name: "Offline descriptive AutoHeal scan, no correction"
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: root.appRpOfflineScan ? root.appRpOfflineScan.statusText : ""
+                                        color: root.textSecondary
+                                        font.pixelSize: 10
+                                        elide: Text.ElideRight
+                                        ToolTip.text: text
+                                        ToolTip.visible: rpOfflineScanDwell.ready
+                                        ToolTip.delay: 0
+                                        StudioTooltipDwell {
+                                            id: rpOfflineScanDwell
+                                            anchors.fill: parent
+                                        }
                                     }
                                 }
                                 Label {
