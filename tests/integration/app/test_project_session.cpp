@@ -16989,6 +16989,16 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto renewedClipEvidence=buildPreflight(*serial,*tap,renewedClipPin);
         QVERIFY(renewedClipEvidence);
         QVERIFY(qualifyStoppedTransport(*serial,*tap,renewedClipEvidence,renderGrant,clipPairGrant));
+        if(localEvidenceOnly){
+            QVERIFY(clipMode==0&&selector.prepared_realization_snapshot()==prepared&&
+                selector.raw_source_snapshot()&&selector.raw_source_snapshot()->pcm==raw->pcm&&
+                selector.processed_realization_snapshot()==processed);
+            QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+            QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+            QVERIFY(fanout.can_install_full_product_guards());
+            qInfo("AH_LOCAL_CANDIDATE_DRY_PASS raw_unchanged=1 prepared_unchanged=1 installed=0 played=0");
+            return; // No stage acceptance, remaining cases, or publication.
+        }
         QVERIFY(!serial->declip_review_current(*tap,clipPair)&&!serial->review_pin_current(*tap,clipPin));
         auto decision=RpPrivateDeclipDecision::accept;
         auto reviewNow=clipReview;
