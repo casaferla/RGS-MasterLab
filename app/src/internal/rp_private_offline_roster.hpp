@@ -31,6 +31,34 @@ public:
     };
     RpPrivateOfflineRoster(const RpPrivateOfflineRoster&)=delete;
     RpPrivateOfflineRoster& operator=(const RpPrivateOfflineRoster&)=delete;
+    [[nodiscard]] static std::unique_ptr<RpPrivateOfflineRoster> capture(Chain& chain,
+        std::size_t rowCapacity,std::size_t historyCapacity,bool explicitChoice,
+        const std::atomic<bool>* cancel=nullptr){
+        if(!explicitChoice||!rowCapacity||historyCapacity<2||stopped(cancel))return {};
+        try{
+            if(!chain.prefix(cancel))return {};
+            auto result=std::unique_ptr<RpPrivateOfflineRoster>(
+                new RpPrivateOfflineRoster(chain,rowCapacity,historyCapacity));
+            return result->scope(chain,cancel)?std::move(result):nullptr;
+        }catch(...){return {};}
+    }
+    void invalidate()noexcept{if(owner())invalid_=true;}
+    [[nodiscard]] std::optional<Snapshot> snapshot(Chain& chain,const std::atomic<bool>* cancel=nullptr){
+        if(!owner()||busy_||invalid_)return {};
+        Guard guard{busy_};
+        try{
+            if(!scope(chain,cancel))return {};
+            Snapshot out{revision_,{},cursor_>0,cursor_+1<history_.size()};
+            out.rows.reserve(rows_.size());
+            for(std::size_t i=0;i<rows_.size();++i){
+                auto row=rows_[i].row;
+                const auto e=rows_[i].evidence.lock();
+                row.generation_retained=!rows_[i].owner.expired()&&e&&e->structurally_live();
+                row.choice=history_[cursor_][i];out.rows.push_back(std::move(row));
+            }
+            return !invalid_&&!stopped(cancel)?std::optional<Snapshot>{std::move(out)}:std::nullopt;
+        }catch(...){return {};}
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     using Decisions=std::vector<std::optional<Choice>>;
