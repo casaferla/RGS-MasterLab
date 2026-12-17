@@ -376,6 +376,7 @@ Rectangle {
                 anchors.fill: parent
                 anchors.margins: 5
                 rosterModel: editor.privateOfflineRosterModel
+                presentationDetached: editor.detached
                 accent: editor.accent
                 foreground: editor.foreground
                 secondary: editor.secondary
