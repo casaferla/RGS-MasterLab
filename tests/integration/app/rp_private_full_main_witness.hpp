@@ -55,17 +55,33 @@ public:
         });
     }
     bool dispatchOfflineScan(const QString& expectedText){
-        if(!root_||!window_)return false;
+        if(!root_||!window_){qWarning("AH_SCAN_MAIN_ROOT_MISSING");return false;}
         auto* button=root_->findChild<QQuickItem*>(QStringLiteral("rpOfflineScanButton"));
         auto* surface=root_->findChild<QQuickItem*>(QStringLiteral("rpChainSurface"));
-        if(!button||!surface||!await([&]{
+        if(!button||!surface){qWarning("AH_SCAN_MAIN_CONTROL_MISSING");return false;}
+        // Text bindings can update before Qt Quick's next layout polish.
+        // Await the complete predicate; retain the exact bounds check.
+        const auto contained=[&]{
+            const auto pos=button->mapToItem(surface,QPointF{0,0});
+            return button->width()>0&&button->height()>0&&
+                pos.x()>=0&&pos.y()>=0&&pos.x()+button->width()<=surface->width()+.5&&
+                pos.y()+button->height()<=surface->height()+.5;
+        };
+        if(!await([&]{
             return button->isVisible()&&button->isEnabled()&&
-                button->property("text").toString()==expectedText;
-        }))return false;
-        const auto p=button->mapToItem(surface,QPointF{0,0});
-        if(p.x()<0||p.y()<0||p.x()+button->width()>surface->width()+.5||
-           p.y()+button->height()>surface->height()+.5)return false;
-        return QMetaObject::invokeMethod(button,"clicked",Qt::DirectConnection);
+                button->property("text").toString()==expectedText&&contained();
+        })){
+            const auto pos=button->mapToItem(surface,QPointF{0,0});
+            qWarning().noquote()<<"AH_SCAN_MAIN_NOT_READY expected="<<expectedText
+                <<"actual="<<button->property("text").toString()
+                <<"visible="<<button->isVisible()<<"enabled="<<button->isEnabled()
+                <<"position="<<pos<<"size="<<button->width()<<button->height()
+                <<"surface="<<surface->width()<<surface->height();
+            return false;
+        }
+        const bool dispatched=QMetaObject::invokeMethod(button,"clicked",Qt::DirectConnection);
+        if(!dispatched)qWarning("AH_SCAN_MAIN_DISPATCH_FAILED");
+        return dispatched;
     }
     bool acceptOffline(OfflinePilot& pilot,OfflinePilot::Key key){
         if(!editor_||!root_||editor_->property("privateOfflineRosterModel").value<QObject*>()!=&pilot.binding())return false;
