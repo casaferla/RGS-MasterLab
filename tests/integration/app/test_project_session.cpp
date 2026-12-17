@@ -17616,6 +17616,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             offline_transaction_witness::before_append(*serial,*tap,clickEvidence):std::nullopt;
         QVERIFY(!verifyclickReconcile||clickReconcile);
         if(wholePlan)QVERIFY(offline_plan_witness::observe(*wholePlan,*serial,*tap,clickEvidence));
+        if(reviewedPlan)QVERIFY(offline_plan_witness::observe(*reviewedPlan,*serial,*tap,clickEvidence,decisionDispatch));
         QVERIFY(serial->append_impulse(*tap,request,result,acceptImpulse));
         QVERIFY(!clickTransportInput->structurally_live()&&!serial->review_transport_current(*tap,clickTransportInput));
         QVERIFY(!clickPair->structurally_live()&&!clickPair->channel(false,0));
