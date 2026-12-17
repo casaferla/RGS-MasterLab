@@ -14658,6 +14658,42 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                 return fail("Windows dry exact receipt");
         }else if(dry||WindowsProbe::inspect_native_endpoint(serial,tap,input,WindowsProbe::Mode::finite,true))
             return fail("foreign playback service admitted");
+        if(localEvidenceOnly){
+            // Return before any stopped installation or simulated command.
+            // Only the first deterministic Declip candidate is used locally.
+            if(!dry||evidence->pin().family()!=RpPrivateReviewPin::Family::declip)
+                return fail("local candidate scope");
+            QObject host;
+            host.setProperty("masteringWorkspace",false);
+            host.setProperty("monitorExclusive",false);
+            host.setProperty("pairedAuditionActive",false);
+            RpPrivateReviewProductPort port;
+            if(!port.set_root(host)||!port.ready())return fail("local candidate host");
+            const auto native=WindowsProbe::inspect_native_endpoint(serial,tap,input,WindowsProbe::Mode::finite,true);
+            const auto packet=port.inspect_native_candidate_evidence(serial,tap,input,WindowsProbe::Mode::finite,true);
+            if(bool(packet)!=bool(native)||!port.ready()||port.retained()||!port.recovery_key().isEmpty())
+                return fail("local candidate observation");
+            if(native){
+                const auto expected=RpPrivateNativeCandidateEvidence::capture(*native.value(),input);
+                if(!expected||expected->report()!=*packet)return fail("local candidate packet changed");
+            }else if(native.error()->code()!=core::ErrorCode::UnsupportedOperation||
+                     native.error()->message()!="AH_STOPPED_NATIVE_ENDPOINT_UNAVAILABLE")
+                return fail("local candidate unexpected endpoint refusal");
+            const auto after=WindowsProbe::inspect(serial,tap,input,WindowsProbe::Mode::finite,true);
+            const auto afterEpoch=fanout.current_owner_snapshot();
+            if(!after||after.value()->worker!=dry.value()->worker||dry.value()->worker.last_installation!=0||
+               !afterEpoch||afterEpoch->epoch!=epochBefore->epoch||afterEpoch->identity!=epochBefore->identity||
+               !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
+                return fail("local candidate changed parked owner");
+            serial.retire_review_transport_if_current(input);
+            if(input->structurally_live()||!serial.review_preflight_current(tap,evidence)||
+               !fanout.can_install_full_product_guards()||resources.outstanding()!=charges)
+                return fail("local candidate transport lease release");
+            if(packet)qInfo().noquote()<<"AH_LOCAL_CANDIDATE_EVIDENCE"<<
+                QString::fromUtf8(QJsonDocument(*packet).toJson(QJsonDocument::Compact));
+            qInfo("AH_LOCAL_CANDIDATE_STATUS=%s",packet?"OBSERVED":"UNAVAILABLE");
+            return true;
+        }
         using WindowsStopped=RpPrivateWindowsStoppedReview;
         auto windowsStoppedOwner=std::make_shared<WindowsStopped>(serial);
         auto& windowsStopped=*windowsStoppedOwner;
