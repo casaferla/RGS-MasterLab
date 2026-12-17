@@ -17434,7 +17434,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto clickPin=serial->pin_review(*tap,clickPair);
         QVERIFY(checkReviewPin(clickPin,clickPair,*tap,result,RpPrivateReviewPin::Family::declick));
         QVERIFY(serial->review_pin_current(*tap,clickPin));
-        const auto clickEvidence=buildPreflight(*serial,*tap,clickPin);
+        auto clickEvidence=buildPreflight(*serial,*tap,clickPin);
         QVERIFY(clickEvidence);
         QVERIFY(qualifyStoppedTransport(*serial,*tap,clickEvidence,renderGrant,clickPairGrant));
         QCOMPARE(clickPair->begin(),clickPairSpec.begin);
@@ -17474,7 +17474,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         impulseReview.gates[1]=ImpulseSelectionGate::pass;
         QVERIFY(!serial->complete()&&serial->downstream_tap_current(*tap));
         const std::shared_ptr<const void> clickTransportGrant=std::make_shared<const int>(72);
-        const auto clickTransportInput=serial->prepare_review_transport(*tap,clickEvidence,true,
+        auto clickTransportInput=serial->prepare_review_transport(*tap,clickEvidence,true,
             [&](const auto&,const auto&)->std::weak_ptr<const void>{return clickTransportGrant;});
         QVERIFY(clickTransportInput&&serial->review_transport_current(*tap,clickTransportInput));
         QVERIFY(!serial->append_impulse(*tap,request,result,[&](const auto& actual)->std::optional<RpPrivateImpulseApproval>{
@@ -17508,6 +17508,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(clickEvidence->pin().family()));
         }
         if(wholePlan){
+            clickTransportInput.reset();
+            clickEvidence.reset();
+            QVERIFY(wholePlan->manifestSlots.back().evidence.expired());
             if(noiseMode==0){
                 QVERIFY(offline_plan_witness::complete(session.project,*wholePlan,*serial,*two,true));
                 qInfo("AH_OFFLINE_PLAN_MATCH_PASS mode=0");
