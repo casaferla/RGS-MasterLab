@@ -51,4 +51,31 @@ inline bool refusal(const Evidence::Observation& exact,const std::shared_ptr<con
         !Evidence::measure(views->without_intervention,views->common_gain,receipt.a_native,wrongProjected)&&
         !Evidence::measure(views->without_intervention,views->common_gain,receipt.a_native,receipt.a_projected,&cancel);
 }
+
+inline bool report(const Evidence::Observation& exact,const std::shared_ptr<const Input>& input){
+    const auto candidate=Evidence::capture(exact,input);
+    if(!candidate)return false;
+    const auto packet=candidate->report();
+    const auto check=[&](const char* key,const audio::AudioBufferView& view){
+        const auto arm=packet.value(QLatin1String(key)).toObject();
+        return arm.value("native_sha256").toString()==rp_native_pcm_sha256_v1(view)&&
+            arm.value("projected_sha256").toString().size()==64&&
+            arm.value("native_sample_peak").isDouble()&&arm.value("projected_sample_peak").isDouble();
+    };
+    const auto views=input->views();
+    if(!views||!check("A_without_intervention",views->without_intervention)||
+       !check("B_with_intervention",views->with_intervention))return false;
+    const auto encoded=QJsonDocument(packet).toJson(QJsonDocument::Compact);
+    const auto roundtrip=QJsonDocument::fromJson(encoded).object();
+    return roundtrip==packet&&packet.value("schema").toString()==QStringLiteral("AH_NATIVE_CANDIDATE_EVIDENCE_V1")&&
+        packet.value("scope").toString()==QStringLiteral("software_observation_only")&&
+        packet.value("audition_authorized")==QJsonValue(false)&&
+        packet.value("physical_protection_verified")==QJsonValue(false)&&
+        packet.value("pcm_installed")==QJsonValue(false)&&
+        packet.value("endpoint_sha256").toString().size()==64&&
+        !packet.contains("opaque_endpoint_id")&&
+        packet.value("common_gain").toDouble()==views->common_gain&&
+        packet.value("projected_arms_equal").toBool()==
+            (exact.parked.binding.receipt.a_projected==exact.parked.binding.receipt.b_projected);
+}
 }
