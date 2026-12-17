@@ -24,9 +24,12 @@ Item {
         if (intent === "undo" || intent === "redo")
             return target === "" && (intent === "undo" ? rosterModel.canUndo === true : rosterModel.canRedo === true)
         const list = intent === "family" ? families
-            : intent === "trash" || intent === "swipe" ? rows : []
+            : intent === "trash" || intent === "swipe" || intent === "accept" || intent === "defer" ? rows : []
         for (let i=0; i<list.length; ++i)
-            if (list[i].key === target && (intent !== "family" || list[i].canReject === true)) return true
+            if (list[i].key === target
+                && (intent !== "family" || list[i].canReject === true)
+                && (intent !== "accept" || list[i].canAccept === true)
+                && (intent !== "defer" || list[i].canDefer === true)) return true
         return false
     }
     function capture(intent,target) {
