@@ -23,7 +23,7 @@ inline std::optional<P::Token> token(Fixture& f,Chain& c){
 inline std::optional<Fixture> begin(Chain& chain,const Chain::Intent& dehum){
     auto r=Roster::capture(chain,8,16,true);
     if(!r)return {};
-    return Fixture{std::move(r),{{0,D::dehum,dehum,0,{}}}};
+    return Fixture{std::move(r),{{0,D::dehum,dehum,0,{},{},chain.independent_dehum_identity()}}};
 }
 inline bool observe(Fixture& f,Chain& c,const Chain::DownstreamTap& tap,
     const std::shared_ptr<const Evidence>& e){
