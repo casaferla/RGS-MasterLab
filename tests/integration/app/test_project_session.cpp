@@ -16742,6 +16742,50 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QCOMPARE(session.previewController->preview_status(),priorStatus);
     QCOMPARE(session.project.status_text(),projectStatus);
     QCOMPARE(resources.outstanding(),liveCharges);
+    if(!windowsOwner&&nativeRate==48000&&nativeChannels==2){
+        using PlanCheck=RpPrivateOfflinePlanPreflight;
+        const Serial::Intent unchanged=std::make_shared<const int>(101);
+        const Serial::Intent residual=std::make_shared<const int>(102);
+        const auto mixedPlan=Serial::Plan::make({intent,unchanged},2);
+        auto mixed=Serial::capture(selector,source,fanout,gq.revision(),mixedPlan,
+            [&](const Serial::Plan& p,const Serial::Root& r){
+                return &p==mixedPlan.get()&&r.predecessor()==prepared;
+            });
+        QVERIFY(mixed);
+        const auto mixedRoot=mixed->prefix();
+        QVERIFY(mixedRoot&&mixed->append_dehum(*mixedRoot,intent,stage,
+            [&](const Serial::Intent& i,const Stage::StagePin& receipt){
+                return Serial::Plan::same_intent(i,intent)&&receipt.carrier()==staged->carrier();
+            }));
+        const auto mixedPrior=mixed->prefix();
+        QVERIFY(mixedPrior&&mixedPrior->count()==1U);
+        auto ledger=offline_plan_witness::begin(*mixed,intent);
+        QVERIFY(ledger);
+        bool residualAllowed=true;
+        const Serial::UnchangedAuthority approveResidual=[&](const auto& i,const auto& prior,const auto& e){
+            return residualAllowed&&Serial::Plan::same_intent(i,unchanged)&&
+                Serial::Plan::same_intent(e,residual)&&prior.carrier()==mixedPrior->carrier()&&
+                prior.digest()==mixedPrior->digest()&&prior.count()==mixedPrior->count();
+        };
+        QVERIFY(!mixed->append_authorized_noop(*mixedPrior,unchanged,false,residual,approveResidual));
+        QVERIFY(!mixed->append_authorized_noop(*mixedPrior,unchanged,true,{},approveResidual));
+        QVERIFY(!mixed->append_authorized_noop(*mixedPrior,unchanged,true,intent,approveResidual));
+        QVERIFY(mixed->append_authorized_noop(*mixedPrior,unchanged,true,residual,approveResidual));
+        const auto mixedFinal=mixed->complete();
+        QVERIFY(mixedFinal&&mixedFinal->count()==2U&&mixedFinal->carrier()==mixedPrior->carrier()&&
+            mixedFinal->digest()==mixedPrior->digest());
+        QVERIFY(!mixed->prefix_current(*mixedPrior));
+        ledger->manifestSlots.push_back({1,PlanCheck::Disposition::explicit_noop,unchanged,0,{},residual});
+        QVERIFY(offline_plan_witness::inspect(session.project,*ledger,*mixed,*mixedFinal)==PlanCheck::Outcome::matched_plan);
+        ledger->manifestSlots.back().residual=intent;
+        QVERIFY(offline_plan_witness::inspect(session.project,*ledger,*mixed,*mixedFinal)==PlanCheck::Outcome::slot_identity_mismatch);
+        ledger->manifestSlots.back().residual=residual;
+        residualAllowed=false;
+        QVERIFY(offline_plan_witness::inspect(session.project,*ledger,*mixed,*mixedFinal)==PlanCheck::Outcome::project_refused);
+        residualAllowed=true;
+        QVERIFY(!mixed->complete_current(*mixedFinal));
+        qInfo("AH_OFFLINE_PLAN_EXPLICIT_NOOP_PASS");
+    }
     // Dedicated fixture-only Declip study on the exact changed native
     // Dehum carrier. The known clip rail and latent hypothesis are supplied
     // independently below; no detection or policy inference.
