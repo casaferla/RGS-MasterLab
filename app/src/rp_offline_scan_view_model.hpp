@@ -78,6 +78,22 @@ public:
         }
         return result;
     }
+    [[nodiscard]] QVariantList families()const{
+        QVariantList result;
+        const auto* r=review();
+        if(!r)return result;
+        for(const auto group:groups_){
+            std::size_t visible=0,dismissed=0;
+            for(const auto& row:r->rows())if(row.group==group){
+                if(row.choice==Choice::dismissed)++dismissed;else ++visible;
+            }
+            const bool unmeasured=group==Group::noise||group==Group::hiss;
+            result.push_back(QVariantMap{{QStringLiteral("key"),group_text(group)},
+                {QStringLiteral("visibleCount"),decimal(visible)},{QStringLiteral("rejectedCount"),decimal(dismissed)},
+                {QStringLiteral("canReject"),visible>0U},{QStringLiteral("unmeasured"),unmeasured}});
+        }
+        return result;
+    }
     [[nodiscard]] bool busy()const {
         return QThread::currentThread()==thread()&&scan_.busy();
     }
@@ -175,6 +191,7 @@ public:
 signals:
     void changed();
 private:
+    static constexpr std::array<Group,6> groups_{Group::dc,Group::hum,Group::plateau,Group::impulse,Group::noise,Group::hiss};
     static QString group_text(Group group){
         switch(group){
             case Group::dc:return QStringLiteral("DC");
