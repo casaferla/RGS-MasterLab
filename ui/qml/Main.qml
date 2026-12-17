@@ -955,8 +955,31 @@ ApplicationWindow {
             && !model.transferBusy && !model.transferReady
     }
     readonly property bool autoMatchSearchFailed: autoMatchFailedSearch(root.appAutoMatchModel)
-    readonly property bool autoMatchDiagnosticsAvailable: !!root.appAutoMatchModel
+    readonly property bool autoMatchCurrentDiagnosticsAvailable: !!root.appAutoMatchModel
+        && typeof root.appAutoMatchModel.failureDiagnosticsText === "string"
         && root.appAutoMatchModel.failureDiagnosticsText.length > 0
+    readonly property bool autoMatchCurrentVerificationAvailable: !!root.appAutoMatchModel
+        && root.appAutoMatchModel.canCopyVerificationDiagnostics === true
+    readonly property bool autoMatchHistoryDiagnosticsAvailable: !!root.appAutoMatchModel
+        && root.appAutoMatchModel.canCopyHistoryDiagnostics === true
+    readonly property bool autoMatchHistoryVerificationAvailable: !!root.appAutoMatchModel
+        && root.appAutoMatchModel.canCopyHistoryVerification === true
+    readonly property bool autoMatchDiagnosticsAvailable: autoMatchCurrentDiagnosticsAvailable || autoMatchHistoryDiagnosticsAvailable
+    readonly property bool autoMatchVerificationAvailable: autoMatchCurrentVerificationAvailable || autoMatchHistoryVerificationAvailable
+    readonly property string autoMatchVerificationCopyLabel: !autoMatchCurrentVerificationAvailable && autoMatchHistoryVerificationAvailable
+        ? "Copy history verification" : "Copy verification"
+    readonly property string autoMatchDiagnosticsCopyLabel: !autoMatchCurrentDiagnosticsAvailable && autoMatchHistoryDiagnosticsAvailable
+        ? "Copy history diagnostics" : "Copy diagnostics"
+    function copyAutoMatchVerification() {
+        if (autoMatchCurrentVerificationAvailable) return root.appAutoMatchModel.copyVerificationDiagnostics()
+        if (autoMatchHistoryVerificationAvailable) return root.appAutoMatchModel.copyHistoryVerification()
+        return false
+    }
+    function copyAutoMatchDiagnostics() {
+        if (autoMatchCurrentDiagnosticsAvailable) return root.appAutoMatchModel.copyFailureDiagnostics()
+        if (autoMatchHistoryDiagnosticsAvailable) return root.appAutoMatchModel.copyHistoryDiagnostics()
+        return false
+    }
     // Complete session history of observed notification transitions.
     // Keep the active register separate: stale errors do not stay active.
     property var notificationHistory: []
@@ -2464,15 +2487,15 @@ ApplicationWindow {
                         MenuSeparator { }
                         StudioMenuItem {
                             objectName: "menuCopyAutoMatchVerification"
-                            text: "Copy AutoMatch verification"
-                            enabled: !!root.appAutoMatchModel
-                                && root.appAutoMatchModel.canCopyVerificationDiagnostics === true
-                            onTriggered: root.appAutoMatchModel.copyVerificationDiagnostics()
+                            text: root.autoMatchVerificationCopyLabel
+                            enabled: root.autoMatchVerificationAvailable
+                            onTriggered: root.copyAutoMatchVerification()
                         }
                         StudioMenuItem {
-                            text: "Copy AutoMatch diagnostics"
+                            objectName: "menuCopyAutoMatchDiagnostics"
+                            text: root.autoMatchDiagnosticsCopyLabel
                             enabled: root.autoMatchDiagnosticsAvailable
-                            onTriggered: root.appAutoMatchModel.copyFailureDiagnostics()
+                            onTriggered: root.copyAutoMatchDiagnostics()
                         }
                         MenuSeparator { }
                         StudioMenuItem { text: "Preferences"; enabled: false }
@@ -4538,34 +4561,35 @@ ApplicationWindow {
                 }
                 StudioButton {
                     objectName: "autoMatchCopyFailureDiagnostics"
-                    text: "Copy diagnostics"
+                    text: root.autoMatchDiagnosticsCopyLabel
                     visible: root.autoMatchDiagnosticsAvailable
                     enabled: visible
                     minimumControlWidth: 108
                     contentPadding: 4
                     Layout.preferredHeight: 20
-                    onClicked: root.appAutoMatchModel.copyFailureDiagnostics()
-                    ToolTip.text: "Copy complete AutoMatch failure diagnostics, including every recorded trial."
+                    onClicked: root.copyAutoMatchDiagnostics()
+                    ToolTip.text: root.autoMatchCurrentDiagnosticsAvailable ? "Copy current AutoMatch diagnostics."
+                        : "Copy historical search diagnostics; not current PCM."
                     ToolTip.visible: matchDiagnosticsDwell.ready
                     ToolTip.delay: 0
                     StudioTooltipDwell { id: matchDiagnosticsDwell; anchors.fill: parent }
-                    Accessible.name: "Copy AutoMatch failure diagnostics"
+                    Accessible.name: root.autoMatchDiagnosticsCopyLabel
                 }
                 StudioButton {
                     objectName: "autoMatchCopyVerificationDiagnostics"
-                    text: "Copy verification"
-                    visible: !!root.appAutoMatchModel
-                        && root.appAutoMatchModel.canCopyVerificationDiagnostics === true
+                    text: root.autoMatchVerificationCopyLabel
+                    visible: root.autoMatchVerificationAvailable
                     enabled: visible
                     minimumControlWidth: 108
                     contentPadding: 4
                     Layout.preferredHeight: 20
-                    onClicked: root.appAutoMatchModel.copyVerificationDiagnostics()
-                    ToolTip.text: "Copy current AutoMatch numerical verification and native PROCESSED PCM SHA-256."
+                    onClicked: root.copyAutoMatchVerification()
+                    ToolTip.text: root.autoMatchCurrentVerificationAvailable ? "Copy current AutoMatch numerical verification and native PROCESSED PCM SHA-256."
+                        : "Copy historical numerical verification; not current PCM."
                     ToolTip.visible: matchVerificationDwell.ready
                     ToolTip.delay: 0
                     StudioTooltipDwell { id: matchVerificationDwell; anchors.fill: parent }
-                    Accessible.name: "Copy AutoMatch verification"
+                    Accessible.name: root.autoMatchVerificationCopyLabel
                 }
                 StudioButton {
                     objectName: "autoMatchReviewAccess"
