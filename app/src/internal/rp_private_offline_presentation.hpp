@@ -26,6 +26,19 @@ public:
         bool generation_retained;
         [[nodiscard]] bool visible()const noexcept{return draft!=DraftState::rejected;}
     };
+    struct FamilySummary final {
+        Family family;
+        std::size_t pending=0,accepted=0,deferred=0,rejected=0;
+        [[nodiscard]] std::size_t visible()const noexcept{return pending+accepted+deferred;}
+        [[nodiscard]] std::size_t total()const noexcept{return visible()+rejected;}
+        [[nodiscard]] bool can_reject()const noexcept{return visible()!=0;}
+    };
+    struct View final {
+        Token token;
+        std::vector<Row> rows;
+        std::array<FamilySummary,5> families;
+        bool can_undo,can_redo;
+    };
     [[nodiscard]] static DraftState draft_state(std::optional<Choice> choice)noexcept{
         if(choice==Choice::accept)return DraftState::accepted;
         if(choice==Choice::defer)return DraftState::deferred;
