@@ -43,4 +43,37 @@ inline void observe_equal_run(RpEqualRunShortlist& list,std::size_t begin,
     std::size_t length,double value)noexcept{
     if(length>=2U&&value!=0.)list.offer({begin,length,value});
 }
+struct RpCurvatureObservation final {
+    std::size_t frame{};
+    double score{};
+};
+struct RpCurvatureBetter final {
+    bool operator()(const RpCurvatureObservation& a,const RpCurvatureObservation& b)const noexcept{
+        if(a.score!=b.score)return a.score>b.score;
+        return a.frame<b.frame;
+    }
+};
+using RpCurvatureShortlist=RpShapeShortlist<RpCurvatureObservation,rp_shape_shortlist_capacity,RpCurvatureBetter>;
+// Collapse equal-score plateaus into their first coordinate. A plateau
+// is a local maximum only if both neighbouring scores are lower.
+// Missing score at either edge of the interior domain is treated as 0.
+class RpCurvaturePeaks final {
+public:
+    void push(std::size_t frame,double score)noexcept{
+        if(!seen_){seen_=true;begin_=frame;value_=score;return;}
+        if(score==value_)return;
+        if(value_>left_&&value_>score)list_.offer({begin_,value_});
+        left_=value_;value_=score;begin_=frame;
+    }
+    [[nodiscard]] RpCurvatureShortlist finish()const noexcept{
+        auto result=list_;
+        if(seen_&&value_>left_&&value_>0.)result.offer({begin_,value_});
+        return result;
+    }
+private:
+    RpCurvatureShortlist list_;
+    bool seen_=false;
+    std::size_t begin_{};
+    double left_{},value_{};
+};
 }
