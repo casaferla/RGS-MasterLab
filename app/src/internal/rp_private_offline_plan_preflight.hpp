@@ -27,7 +27,11 @@ public:
         explicit_choice_missing,cancelled,roster_unavailable,revision_mismatch,
         incomplete_or_stale,slot_count_mismatch,slot_identity_mismatch,
         decision_not_accepted,review_not_matched,extra_accepted_row,
-        project_refused,manifest_changed,preflight_exception,matched_plan
+        project_refused,manifest_changed,preflight_exception,matched_plan,ambiguous_review
+    };
+    struct Derived final {
+        Outcome outcome;
+        std::vector<Slot> slots;
     };
     // The existing Project owner performs all independent admission checks.
     // The final pass is callback-free; no new authority or publication path.
