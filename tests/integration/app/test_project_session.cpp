@@ -8,6 +8,7 @@
 #include "internal/rp_private_native_issuer_session.hpp"
 #include "rp_private_issuer_hardening_witness.hpp"
 #include "rp_private_native_handoff_witness.hpp"
+#include "rp_private_native_prepared_product_witness.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
 #include "rp_private_full_main_witness.hpp"
@@ -15286,6 +15287,28 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                         return fail("Windows native Product candidate observation changed parked worker");
                     qInfo("AH_WINDOWS_NATIVE_PORT_PREPARE_PASS family=%d loop=%d kind=%s",
                         static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    const rgsml::app::internal::prepared_witness::Context preparedContext{
+                        port,serial,tap,input,nativeMode,protectionIssuer,auditionIssuer,bool(native)};
+                    if(!rgsml::app::internal::prepared_witness::preparation(preparedContext))
+                        return fail("Windows native Product PREPARED_ENTRY");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_PREPARED_ENTRY_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    if(!rgsml::app::internal::prepared_witness::decisions(preparedContext))
+                        return fail("Windows native Product PREPARED_DECISIONS");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_PREPARED_DECISIONS_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    if(!rgsml::app::internal::prepared_witness::changed_owner(preparedContext,host))
+                        return fail("Windows native Product PREPARED_OWNER");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_PREPARED_OWNER_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    if(!rgsml::app::internal::prepared_witness::denied_installation(preparedContext))
+                        return fail("Windows native Product PREPARED_DENIED");
+                    qInfo("AH_WINDOWS_NATIVE_PORT_PREPARED_DENIED_PASS family=%d loop=%d kind=%s",
+                        static_cast<int>(evidence->pin().family()),nativeMode==WindowsProbe::Mode::protected_loop?1:0,kind);
+                    const auto afterPrepared=WindowsProbe::inspect(serial,tap,input,nativeMode,true);
+                    if(!afterPrepared||afterPrepared.value()->worker!=originalReceipt.worker||
+                       !fanout.can_install_full_product_guards()||resources.outstanding()!=nativeCharges)
+                        return fail("Windows native Product preparation changed parked worker");
                     unsigned parkCalls=0,endpointCalls=0,grantCalls=0,protectCalls=0,commandCalls=0;
                     const WindowsStopped::Admission parkPolicy=[&](const auto&){++parkCalls;return true;};
                     const WindowsStopped::EndpointAdmission endpointPolicy=[&](const auto&,const auto&){++endpointCalls;return true;};
