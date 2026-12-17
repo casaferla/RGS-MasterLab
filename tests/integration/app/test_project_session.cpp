@@ -14688,6 +14688,36 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             scanVm.families().size()==6);
         QVERIFY(scanMain.matchesObservationReview(&scanVm,23));
         const auto initialRevision=scanVm.revision_key();
+        QCOMPARE(unified->sample_rate_hz(),std::uint64_t{48000});
+        const auto initialReport=scanVm.diagnostic_report(initialRevision);
+        QVERIFY(!initialReport.isEmpty());
+        const auto initialJson=QJsonDocument::fromJson(initialReport.toUtf8()).object();
+        QCOMPARE(initialJson.value(QStringLiteral("schema")).toString(),QStringLiteral("rgs.autoheal.observation.v1"));
+        QVERIFY(initialJson.value(QStringLiteral("observation_only")).toBool()&&
+            initialJson.contains(QStringLiteral("repair_authorized"))&&!initialJson.value(QStringLiteral("repair_authorized")).toBool());
+        QCOMPARE(initialJson.value(QStringLiteral("raw_native_pcm_sha256")).toString(),rawDigest);
+        QCOMPARE(initialJson.value(QStringLiteral("session_revision")).toString(),initialRevision);
+        QCOMPARE(initialJson.value(QStringLiteral("sample_rate_hz")).toString(),QStringLiteral("48000"));
+        QCOMPARE(initialJson.value(QStringLiteral("frames_per_channel")).toString(),QStringLiteral("8640000"));
+        QCOMPARE(initialJson.value(QStringLiteral("channels")).toString(),QStringLiteral("2"));
+        const auto initialRows=initialJson.value(QStringLiteral("rows")).toArray();
+        QCOMPARE(initialRows.size(),qsizetype{23});
+        const auto firstDc=initialRows.at(0).toObject();
+        QCOMPARE(firstDc.value(QStringLiteral("tap")).toString(),QStringLiteral("raw"));
+        QCOMPARE(firstDc.value(QStringLiteral("end_frame_exclusive")).toString(),QStringLiteral("8640000"));
+        const auto firstHum=initialRows.at(2).toObject();
+        QCOMPARE(firstHum.value(QStringLiteral("tap")).toString(),QStringLiteral("initial_prepared"));
+        QCOMPARE(firstHum.value(QStringLiteral("end_frame_exclusive")).toString(),QStringLiteral("65536"));
+        QVERIFY(firstHum.value(QStringLiteral("requested_hz")).isDouble()&&firstHum.value(QStringLiteral("measured_hz")).isDouble());
+        const auto plateauRow=initialRows.at(6).toObject();
+        QCOMPARE(plateauRow.value(QStringLiteral("group")).toString(),QStringLiteral("equal_run"));
+        QCOMPARE(plateauRow.value(QStringLiteral("begin_frame")).toString(),QStringLiteral("40"));
+        QCOMPARE(plateauRow.value(QStringLiteral("end_frame_exclusive")).toString(),QStringLiteral("43"));
+        QCOMPARE(plateauRow.value(QStringLiteral("value")).toDouble(),.125);
+        const auto coverage=initialJson.value(QStringLiteral("coverage")).toObject();
+        for(const auto name:{QStringLiteral("noise"),QStringLiteral("hiss")})
+            QCOMPARE(coverage.value(name).toObject().value(QStringLiteral("status")).toString(),QStringLiteral("not_measured"));
+        QCOMPARE(initialJson.value(QStringLiteral("decision_counts")).toObject().value(QStringLiteral("pending")).toString(),QStringLiteral("23"));
         QVERIFY(!scanVm.submitKey(QStringLiteral("accept"),initialRevision,QStringLiteral("1"),false));
         QVERIFY(scanMain.observationGesture(QStringLiteral("accept"),QStringLiteral("1")));
         QVERIFY(unified->rows()[0].choice==RpObservationChoice::reviewed&&scanVm.can_undo());
