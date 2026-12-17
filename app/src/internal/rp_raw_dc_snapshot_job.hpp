@@ -2,6 +2,7 @@
 #include "../audition_source_selector.hpp"
 #include "rp_raw_dc_owner_request.hpp"
 #include "rp_raw_shape_observation.hpp"
+#include "rp_native_pcm_digest.hpp"
 
 namespace rgsml::app::internal {
 
@@ -73,13 +74,15 @@ public:
             return observation_;
         }
         [[nodiscard]] const std::optional<RpRawShapeObservation>& shape()const noexcept{return shape_;}
+        [[nodiscard]] const QString& digest()const noexcept{return digest_;}
     private:
         friend class RpRawDcSnapshotJob;
-        Measurement(Snapshot raw,dsp::RawDcObservation observed,std::optional<RpRawShapeObservation> shape)
-            :raw_(std::move(raw)),observation_(std::move(observed)),shape_(std::move(shape)){}
+        Measurement(Snapshot raw,dsp::RawDcObservation observed,std::optional<RpRawShapeObservation> shape,QString digest)
+            :raw_(std::move(raw)),observation_(std::move(observed)),shape_(std::move(shape)),digest_(std::move(digest)){}
         Snapshot raw_;
         dsp::RawDcObservation observation_;
         std::optional<RpRawShapeObservation> shape_;
+        QString digest_;
     };
 
     // Worker-only calculation, no access to the current selector or M18.
@@ -87,13 +90,17 @@ public:
         auto observed=dsp::observe_raw_dc_mean_cancellable(raw_.pcm->view(),request_,cancellation);
         if(!observed)return core::Result<Measurement>::failure(*observed.error());
         std::optional<RpRawShapeObservation> shape;
+        QString digest;
         if(includeShape){
             if(request_.analysis_range!=request_.source_range||
                !(shape=observe_raw_shape(raw_.pcm->view(),cancellation)))
                 return core::Result<Measurement>::failure(core::Error{core::ErrorCode::InvalidState,
                     "RP_RAW_SHAPE_OBSERVATION_REFUSED"});
+            digest=rp_native_pcm_sha256_v1(raw_.pcm->view(),cancellation);
+            if(digest.isEmpty())return core::Result<Measurement>::failure(core::Error{core::ErrorCode::InvalidState,
+                "RP_RAW_DIGEST_REFUSED"});
         }
-        return core::Result<Measurement>::success(Measurement{raw_,std::move(*observed.value()),std::move(shape)});
+        return core::Result<Measurement>::success(Measurement{raw_,std::move(*observed.value()),std::move(shape),std::move(digest)});
     }
 
     // Owner readback, not a mutation admission or a correction receipt.
