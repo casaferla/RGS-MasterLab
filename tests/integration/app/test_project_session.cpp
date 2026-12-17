@@ -17053,7 +17053,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto renewedClipPin=serial->pin_review(*tap,clipPairRenewed);
         QVERIFY(checkReviewPin(renewedClipPin,clipPairRenewed,*tap,result,RpPrivateReviewPin::Family::declip));
         QVERIFY(serial->review_pin_current(*tap,renewedClipPin));
-        const auto renewedClipEvidence=buildPreflight(*serial,*tap,renewedClipPin);
+        auto renewedClipEvidence=buildPreflight(*serial,*tap,renewedClipPin);
         QVERIFY(renewedClipEvidence);
         QVERIFY(qualifyStoppedTransport(*serial,*tap,renewedClipEvidence,renderGrant,clipPairGrant));
         if(localEvidenceOnly){
@@ -17103,7 +17103,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         reviewNow.local_risk=Gate::pass;
         QVERIFY(!serial->complete()&&serial->downstream_tap_current(*tap));
         const std::shared_ptr<const void> clipTransportGrant=std::make_shared<const int>(72);
-        const auto clipTransportInput=serial->prepare_review_transport(*tap,renewedClipEvidence,true,
+        auto clipTransportInput=serial->prepare_review_transport(*tap,renewedClipEvidence,true,
             [&](const auto&,const auto&)->std::weak_ptr<const void>{return clipTransportGrant;});
         QVERIFY(clipTransportInput&&serial->review_transport_current(*tap,clipTransportInput));
         QVERIFY(!serial->append_declip(*tap,request,result,[&](const auto& actual)->std::optional<RpPrivateDeclipApproval>{
@@ -17135,6 +17135,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(renewedClipEvidence->pin().family()));
         }
         if(wholeClipPlan){
+            clipTransportInput.reset();
+            renewedClipEvidence.reset();
+            QVERIFY(wholeClipPlan->manifestSlots.back().evidence.expired());
             QVERIFY(offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final)==
                 offline_plan_witness::O::extra_accepted_row);
             const auto draftToken=offline_plan_witness::token(*wholeClipPlan,*serial);
