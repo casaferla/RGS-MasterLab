@@ -163,6 +163,7 @@ public:
         ++cursor_;++revision_;return true;
     }
 private:
+    friend class RpPrivateOfflinePlanPreflight;
     using Weak=std::weak_ptr<const void>;
     using Decisions=std::vector<std::optional<Choice>>;
     struct Entry final {
