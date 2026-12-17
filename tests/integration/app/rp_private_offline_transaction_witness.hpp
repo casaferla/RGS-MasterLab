@@ -33,6 +33,26 @@ inline bool sequence(Chain& chain,const Tap& tap,const std::shared_ptr<const Evi
        P::inspect(*r,chain,tap,e,*pending,0,true)!=O::candidate_not_current||
        P::inspect(*r,chain,tap,{},*pending,*key,true)!=O::candidate_not_current||
        P::capture(*r,chain,tap,e,*pending,*key,true))return fail("pending-refusals");
+    if(!r->choose(chain,tap,e,*key,pending->revision,Choice::defer,true))return fail("defer");
+    const auto deferred=token(*r,chain);
+    if(!deferred||P::inspect(*r,chain,tap,e,*deferred,*key,true)!=O::deferred||
+       P::capture(*r,chain,tap,e,*deferred,*key,true))return fail("deferred-refusal");
+    if(!r->reject_row(chain,*key,deferred->revision,true))return fail("reject");
+    const auto rejected=token(*r,chain);
+    if(!rejected||P::inspect(*r,chain,tap,e,*rejected,*key,true)!=O::rejected||
+       P::capture(*r,chain,tap,e,*rejected,*key,true))return fail("rejected-refusal");
+    if(!r->choose(chain,tap,e,*key,rejected->revision,Choice::accept,true))return fail("accept");
+    const auto accepted=token(*r,chain);
+    if(!accepted||P::inspect(*r,chain,tap,e,*accepted,*key,true)!=O::accepted_draft)
+        return fail("accepted-inspection");
+    const auto witness=P::capture(*r,chain,tap,e,*accepted,*key,true);
+    if(!witness||witness->key()!=*key||witness->revision()!=accepted->revision||
+       P::recheck(*r,chain,tap,e,*witness,true)!=O::accepted_draft||
+       P::capture(*r,chain,tap,e,*accepted,*key,false)||
+       P::capture(*r,chain,tap,e,*accepted,*key,true,&cancel)||
+       P::recheck(*r,chain,tap,e,*witness,false)!=O::explicit_choice_missing||
+       P::recheck(*r,chain,tap,e,*witness,true,&cancel)!=O::cancelled)
+        return fail("accepted-witness");
     return true;
 }
 }
