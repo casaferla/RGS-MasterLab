@@ -28,6 +28,8 @@ public:
         std::uint64_t revision;
         std::vector<Row> rows;
         bool can_undo,can_redo;
+        // Presentation events must be bound to this roster, not just its revision.
+        std::weak_ptr<const void> identity;
     };
     RpPrivateOfflineRoster(const RpPrivateOfflineRoster&)=delete;
     RpPrivateOfflineRoster& operator=(const RpPrivateOfflineRoster&)=delete;
@@ -48,7 +50,7 @@ public:
         Guard guard{busy_};
         try{
             if(!scope(chain,cancel))return {};
-            Snapshot out{revision_,{},cursor_>0,cursor_+1<history_.size()};
+            Snapshot out{revision_,{},cursor_>0,cursor_+1<history_.size(),identity_};
             out.rows.reserve(rows_.size());
             for(std::size_t i=0;i<rows_.size();++i){
                 auto row=rows_[i].row;
@@ -157,6 +159,7 @@ private:
     const Chain::Root::Tap::Request stamp_;
     const std::weak_ptr<const render::RenderResult> rootCarrier_;
     const std::size_t rowCapacity_,historyCapacity_;
+    const std::shared_ptr<const void> identity_=std::make_shared<const int>(0);
     std::vector<Entry> rows_;
     std::vector<Decisions> history_{Decisions{}};
     std::size_t cursor_=0;
