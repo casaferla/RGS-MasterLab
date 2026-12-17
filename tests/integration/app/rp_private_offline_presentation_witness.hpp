@@ -14,7 +14,8 @@ inline bool projection(Roster& roster,Chain& chain){
        view->token.identity.expired()||source->identity.owner_before(view->token.identity)||
        view->token.identity.owner_before(source->identity)||
        view->rows.size()!=source->rows.size()||view->can_undo!=source->can_undo||
-       view->can_redo!=source->can_redo)return false;
+       view->can_redo!=source->can_redo||
+       view->independent_dehum_recorded==chain.independent_dehum_identity().expired())return false;
     std::size_t sum=0;
     for(const auto& f:view->families){
         std::size_t pending=0,accepted=0,deferred=0,rejected=0;
