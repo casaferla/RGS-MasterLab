@@ -18123,6 +18123,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
                     QVERIFY(offline_transaction_witness::after_append(*crackleReconcile,*serial,*four,crackleEvidence,*three));
                     qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(crackleEvidence->pin().family()));
                 }
+                if(reviewedPlan)QVERIFY(offline_plan_witness::reconcile_latest(*reviewedPlan,*four,crackleEvidence));
                 if(wholePlan){
                     crackleTransportInput.reset();
                     crackleEvidence.reset();
