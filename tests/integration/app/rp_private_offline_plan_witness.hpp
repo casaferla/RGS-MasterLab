@@ -31,8 +31,9 @@ inline std::optional<Fixture> begin(Chain& chain,const Chain::Intent& dehum){
     auto* r=&pilot->roster();
     return Fixture{std::move(pilot),r,{{0,D::dehum,dehum,0,{},{},chain.independent_dehum_identity()}}};
 }
+using DecisionDispatch=std::function<bool(Pilot&,Roster::Key)>;
 inline bool observe(Fixture& f,Chain& c,const Chain::DownstreamTap& tap,
-    const std::shared_ptr<const Evidence>& e){
+    const std::shared_ptr<const Evidence>& e,const DecisionDispatch& dispatch={}){
     const auto before=token(f,c);
     if(!before)return fail("observe-token");
     if(f.pilot->observe(tap,e,*before,false))return fail("observe-explicit");
