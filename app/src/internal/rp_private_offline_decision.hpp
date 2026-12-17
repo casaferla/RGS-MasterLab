@@ -50,6 +50,23 @@ private:
     [[nodiscard]] static bool same_owner(const Weak& a,const Weak& b)noexcept{
         return !a.expired()&&!b.expired()&&!a.owner_before(b)&&!b.owner_before(a);
     }
+    [[nodiscard]] std::shared_ptr<const Evidence> current(Chain& chain,const Tap& tap,
+        const std::atomic<bool>* cancel){
+        if(!on_owner()||invalid_)return {};
+        // An unrelated chain is not allowed to retire this draft.
+        if(!same_owner(owner_,chain.review_transport_owner_lifetime()))return {};
+        if(cancel&&cancel->load(std::memory_order_acquire))return {};
+        const auto evidence=evidence_.lock();
+        try{
+            if(evidence&&chain.review_preflight_current(tap,evidence,cancel)&&!invalid_&&
+               evidence->structurally_live())return evidence;
+        }catch(...){}
+        invalid_=true;return {};
+    }
+    [[nodiscard]] bool editable(std::uint64_t expected,bool explicitChoice)const noexcept{
+        return on_owner()&&!busy_&&!invalid_&&explicitChoice&&expected==revision_&&
+            revision_!=(std::numeric_limits<std::uint64_t>::max)();
+    }
     struct Guard final{bool& busy;explicit Guard(bool& b):busy(b){busy=true;}~Guard(){busy=false;}};
     [[nodiscard]] static bool valid_choice(Choice choice)noexcept{
         return choice==Choice::accept||choice==Choice::reject||choice==Choice::defer;
