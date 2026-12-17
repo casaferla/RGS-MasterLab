@@ -835,6 +835,14 @@ private:
         return !revoked_&&root_current();
     }
     struct Scope final{bool& flag;explicit Scope(bool& f):flag(f){flag=true;}~Scope(){flag=false;}};
+    // Weak diagnostic provenance of an independently admitted typed
+    // correction. Expired generations remain comparable by control block;
+    // retaining this trace does not keep a review or PCM alive.
+    struct ReviewTrace final {
+        std::weak_ptr<const void> result;
+        std::weak_ptr<const void> pairGeneration;
+        std::weak_ptr<const void> preflightGeneration;
+    };
     struct Entry final {
         Intent intent;
         Carrier predecessor,output;
@@ -842,6 +850,7 @@ private:
         bool correction;
         std::shared_ptr<const void> generation;
         std::function<bool()> live,structural;
+        ReviewTrace reviewTrace{};
     };
     RpPrivateSerialClosure(Root::Tap::Selector& selector,SourceSelectionViewModel& source,
         const Root::Tap::Fanout& fanout,Root root,std::shared_ptr<const Plan> plan,RootAuthority authority)
