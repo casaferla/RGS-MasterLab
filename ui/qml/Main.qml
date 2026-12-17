@@ -1545,7 +1545,12 @@ ApplicationWindow {
 
         property bool resultsRequested: false
         property bool historyRequested: false
-        readonly property bool historyAvailable: !!root.appAutoMatchModel && (root.appAutoMatchModel.canUndo || root.appAutoMatchModel.canRedo || root.appAutoMatchModel.canResume)
+        readonly property bool historyAvailable: !!root.appAutoMatchModel && (root.appAutoMatchModel.canUndo || root.appAutoMatchModel.canRedo || root.appAutoMatchModel.canResume
+            || root.appAutoMatchModel.historyEvidenceAvailable === true)
+        function toggleResults() {
+            if (autoMatchResultsPanel.visible) closeResults()
+            else openResults()
+        }
         function openResults() {
             historyRequested = historyAvailable
             resultsRequested = true
@@ -3772,12 +3777,15 @@ ApplicationWindow {
                                         id: matchReviewAction
                                         objectName: "autoMatchDirectReview"
                                         text: "Review"
+                                        selected: autoMatchResultsPanel.visible
+                                        accentColor: root.accent
                                         minimumControlWidth: 0
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
-                                        enabled: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel && (root.appAutoMatchModel.canAdopt || autoMatchAmounts.historyAvailable)
+                                        enabled: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel && (autoMatchResultsPanel.visible || root.appAutoMatchModel.canAdopt || autoMatchAmounts.historyAvailable)
                                             && !root.monitorExclusive
-                                        onClicked: if (adaptiveContextWorkspace.directMatching && enabled) autoMatchAmounts.openResults()
+                                        Accessible.name: selected ? "Close AutoMatch review" : "Open AutoMatch review"
+                                        onClicked: if (adaptiveContextWorkspace.directMatching && enabled) autoMatchAmounts.toggleResults()
                                     }
                                     StudioSegmentButton {
                                         id: matchApplyAction
@@ -4599,13 +4607,14 @@ ApplicationWindow {
                         || root.appAutoMatchModel.canCancel || root.appAutoMatchModel.transferBusy
                         || root.appAutoMatchModel.transferReady || autoMatchAmounts.historyAvailable)
                     enabled: visible && !root.monitorExclusive
+                    selected: autoMatchResultsPanel.visible
                     minimumControlWidth: 82
                     contentPadding: 4
                     Layout.preferredHeight: 20
                     onClicked: {
                         if (root.appAutoMatchModel.canAdopt || root.appAutoMatchModel.transferBusy
                             || root.appAutoMatchModel.transferReady || autoMatchAmounts.historyAvailable) {
-                            autoMatchAmounts.openResults()
+                            autoMatchAmounts.toggleResults()
                         } else if (root.appAutoMatchModel.canCancel) root.appAutoMatchModel.cancel()
                     }
                 }
