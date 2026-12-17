@@ -3802,6 +3802,8 @@ ApplicationWindow {
                                         objectName: "autoMatchDirectApply"
                                         text: "Apply"
                                         tone: "primary"
+                                        illuminatedAction: true
+                                        accentColor: root.accent
                                         minimumControlWidth: 0
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
