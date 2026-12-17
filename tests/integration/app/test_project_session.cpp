@@ -17636,6 +17636,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(offline_transaction_witness::after_append(*clickReconcile,*serial,*two,clickEvidence,*intermediate));
             qInfo("AH_OFFLINE_SERIAL_RECONCILE_PASS family=%d",static_cast<int>(clickEvidence->pin().family()));
         }
+        if(reviewedPlan)QVERIFY(offline_plan_witness::reconcile_latest(*reviewedPlan,*two,clickEvidence));
         if(wholePlan){
             clickTransportInput.reset();
             clickEvidence.reset();
