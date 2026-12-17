@@ -23,6 +23,7 @@ namespace rgsml::app::internal {
 // A closure observation is not the eventual atomic owner transaction.
 class RpPrivateSerialClosure final {
 public:
+    enum class StageDisposition {typed_correction,dehum,explicit_noop};
     using Plan=RpPrivateSerialPlan;
     using Intent=Plan::Intent;
     using Root=RpPrivateSerialRoot;
@@ -758,7 +759,7 @@ public:
             const auto& full=*pin->binding().review.full;
             entries_.push_back(Entry{intent,prefixPin.carrier(),pin->carrier(),
                 prefixPin.digest(),full.candidate_digest,true, std::make_shared<const int>(0),
-                live,structural});
+                live,structural,{},StageDisposition::dehum});
             stageResources_=&stage.resources_;
             return true;
         }catch(...){return false;}
@@ -784,7 +785,7 @@ public:
             // No subsequent real correction can skip the exact prefix.
             if(!live()||!validate(cancel)||revoked_)return false;
             entries_.push_back(Entry{intent,prior.carrier(),prior.carrier(),prior.digest(),prior.digest(),
-                false,std::make_shared<const int>(0),live,[]{return true;}});
+                false,std::make_shared<const int>(0),live,[]{return true;},{},StageDisposition::explicit_noop});
             return true;
         }catch(...){return false;}
     }
@@ -882,6 +883,7 @@ private:
         std::shared_ptr<const void> generation;
         std::function<bool()> live,structural;
         ReviewTrace reviewTrace{};
+        StageDisposition disposition=StageDisposition::typed_correction;
     };
     RpPrivateSerialClosure(Root::Tap::Selector& selector,SourceSelectionViewModel& source,
         const Root::Tap::Fanout& fanout,Root root,std::shared_ptr<const Plan> plan,RootAuthority authority)
