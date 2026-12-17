@@ -45,6 +45,21 @@ public:
             e->receipt(),revision_,history_[cursor_],cursor_>0,cursor_+1<history_.size()};
     }
     void invalidate()noexcept{if(on_owner())invalid_=true;}
+    [[nodiscard]] bool choose(Chain& chain,const Tap& tap,std::uint64_t expected,Choice choice,
+        bool explicitChoice,const std::atomic<bool>* cancel=nullptr){
+        if(!editable(expected,explicitChoice)||!valid_choice(choice)||
+           history_[cursor_]==choice||cursor_+1>=capacity_)return false;
+        Guard guard{busy_};
+        if(!current(chain,tap,cancel))return false;
+        try{
+            // Preserve the prior history on allocation failure and truncate
+            // the redo branch only on successful new explicit choice.
+            auto next=history_;
+            next.resize(cursor_+1);next.push_back(choice);
+            if(invalid_||(cancel&&cancel->load(std::memory_order_acquire)))return false;
+            history_.swap(next);++cursor_;++revision_;return true;
+        }catch(...){return false;}
+    }
 private:
     using Weak=std::weak_ptr<const void>;
     const QThread* thread_=QThread::currentThread();
