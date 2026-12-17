@@ -38,9 +38,68 @@ Item {
             || gesture.revision !== rosterModel.revisionKey || !allowed(gesture.intent,gesture.target)) return false
         return rosterModel.submitKey(gesture.intent,gesture.revision,gesture.target,true) === true
     }
+    onRosterModelChanged: selectedIndex = 0
     function completeSwipe(gesture,dx,dy) {
         if (!gesture || gesture.intent !== "swipe" || !Number.isFinite(dx) || !Number.isFinite(dy)
             || Math.abs(dx) < 36 || Math.abs(dx) <= 1.5*Math.abs(dy)) return false
         return dispatch(gesture)
+    }
+    Item {
+        id: header
+        width: parent.width; height: 22
+        Label {
+            width: Math.max(0,parent.width-undoButton.width-redoButton.width-8)
+            height: parent.height
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            color: root.accent; font.pixelSize: 10
+            text: "DRAFT ONLY · " + root.visibleCount + " observations"
+        }
+        Button {
+            id: undoButton
+            objectName: "offlineRosterUndo"
+            anchors.right: redoButton.left
+            width: 48; height: parent.height
+            text: "Undo"; padding: 2; font.pixelSize: 10
+            enabled: root.allowed("undo","")
+            property var gesture: null
+            onPressed: gesture = root.capture("undo","")
+            onCanceled: gesture = null
+            onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
+        }
+        Button {
+            id: redoButton
+            objectName: "offlineRosterRedo"
+            anchors.right: parent.right
+            width: 48; height: parent.height
+            text: "Redo"; padding: 2; font.pixelSize: 10
+            enabled: root.allowed("redo","")
+            property var gesture: null
+            onPressed: gesture = root.capture("redo","")
+            onCanceled: gesture = null
+            onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
+        }
+    }
+    Row {
+        id: familyRow
+        y: 24; width: parent.width; height: 22
+        spacing: 2
+        Repeater {
+            model: root.families
+            delegate: Button {
+                required property var modelData
+                objectName: "offlineRosterFamily"+modelData.key
+                width: Math.max(0,(familyRow.width-8)/5)
+                height: familyRow.height
+                padding: 1; font.pixelSize: 9
+                text: modelData.key+" "+modelData.visibleCount+" ×"
+                Accessible.name: "Dismiss draft family "+modelData.key
+                enabled: root.allowed("family",modelData.key)
+                property var gesture: null
+                onPressed: gesture=root.capture("family",modelData.key)
+                onCanceled: gesture=null
+                onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
+            }
+        }
     }
 }
