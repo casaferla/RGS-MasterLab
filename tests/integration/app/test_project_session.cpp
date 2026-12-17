@@ -17140,6 +17140,30 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             const auto draftToken=offline_plan_witness::token(*wholeClipPlan,*serial);
             QVERIFY(draftToken&&wholeClipPlan->roster->reject_row(*serial,1,draftToken->revision,true));
             QVERIFY(offline_plan_witness::complete(session.project,*wholeClipPlan,*serial,*final,true));
+            if(clipMode==0){
+                const auto before=offline_plan_witness::token(*wholeClipPlan,*serial);
+                QVERIFY(before);
+                {
+                    const QSignalBlocker block{&session.project};
+                    QVERIFY(offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final)==
+                        offline_plan_witness::O::project_refused);
+                }
+                const auto realProbe=fanout.canonical_epoch_probe();
+                bool mutated=false;
+                session.project.set_private_canonical_epoch_probe([&](std::uint64_t epochValue){
+                    mutated=wholeClipPlan->roster->reject_row(*serial,wholeClipPlan->slots[1].row,
+                        before->revision,true);
+                    return realProbe(epochValue);
+                });
+                const auto outcome=offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final);
+                session.project.set_private_canonical_epoch_probe(realProbe);
+                QVERIFY(mutated&&outcome==offline_plan_witness::O::revision_mismatch);
+                const auto after=offline_plan_witness::token(*wholeClipPlan,*serial);
+                QVERIFY(after&&wholeClipPlan->roster->undo(*serial,after->revision,true));
+                QVERIFY(offline_plan_witness::inspect(session.project,*wholeClipPlan,*serial,*final)==
+                    offline_plan_witness::O::matched_plan);
+                qInfo("AH_OFFLINE_PLAN_PROJECT_REENTRY_PASS");
+            }
             qInfo("AH_OFFLINE_PLAN_CLIP_MATCH_PASS mode=%d",clipMode);
         }
         QVERIFY(!serial->downstream_tap_current(*tap));
