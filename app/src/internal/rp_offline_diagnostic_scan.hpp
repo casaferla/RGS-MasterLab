@@ -41,6 +41,9 @@ public:
     [[nodiscard]] const RpRawShapeObservation* current_shape()const {
         return owner()&&state_==State::observed&&current_owner()&&hum_.current()?dc_.current_shape():nullptr;
     }
+    [[nodiscard]] QString current_digest()const {
+        return current_review()?dc_.current_digest():QString{};
+    }
     [[nodiscard]] std::uint64_t review_revision()const noexcept{return reviewRevision_;}
     [[nodiscard]] const RpOfflineObservationReview* current_review()const {
         return current_shape()&&may_run()&&review_?&*review_:nullptr;

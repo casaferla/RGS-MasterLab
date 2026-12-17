@@ -96,6 +96,9 @@ public:
         if(!current_measurement()||!measurement_->shape())return nullptr;
         return &*measurement_->shape();
     }
+    [[nodiscard]] QString current_digest()const {
+        return current_shape()?measurement_->digest():QString{};
+    }
     // Each projection is reauthenticated against the live owner; cached
     // presentation records alone are never authority to repair or publish.
     [[nodiscard]] std::optional<RpRestorationObservation> current_record()const {
