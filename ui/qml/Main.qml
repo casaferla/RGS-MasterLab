@@ -962,6 +962,8 @@ ApplicationWindow {
         && root.appAutoMatchModel.failureDiagnosticsText.length > 0
     readonly property bool autoMatchCurrentVerificationAvailable: !!root.appAutoMatchModel
         && root.appAutoMatchModel.canCopyVerificationDiagnostics === true
+    readonly property bool autoMatchRestoredMeasurementAvailable: !!root.appAutoMatchModel
+        && root.appAutoMatchModel.canCopyRestoredMeasurement === true
     readonly property bool autoMatchHistoryDiagnosticsAvailable: !!root.appAutoMatchModel
         && root.appAutoMatchModel.canCopyHistoryDiagnostics === true
     readonly property bool autoMatchHistoryVerificationAvailable: !!root.appAutoMatchModel
@@ -2506,6 +2508,12 @@ ApplicationWindow {
                             text: root.autoMatchVerificationCopyLabel
                             enabled: root.autoMatchVerificationAvailable
                             onTriggered: root.copyAutoMatchVerification()
+                        }
+                        StudioMenuItem {
+                            objectName: "menuCopyRestoredMeasurement"
+                            text: "Copy restored measurement"
+                            enabled: root.autoMatchRestoredMeasurementAvailable
+                            onTriggered: root.appAutoMatchModel.copyRestoredMeasurement()
                         }
                         StudioMenuItem {
                             objectName: "menuCopyAutoMatchDiagnostics"
@@ -4211,6 +4219,14 @@ ApplicationWindow {
                                         enabled: visible
                                         text: root.autoMatchVerificationCopyLabel
                                         onClicked: root.copyAutoMatchVerification()
+                                    }
+                                    StudioButton {
+                                        objectName: "autoMatchReviewCopyRestoredMeasurement"
+                                        Layout.fillWidth: true
+                                        visible: root.autoMatchRestoredMeasurementAvailable
+                                        enabled: visible
+                                        text: "Copy restored measurement"
+                                        onClicked: root.appAutoMatchModel.copyRestoredMeasurement()
                                     }
                                     StudioButton {
                                         objectName: "autoMatchReviewCopyDiagnostics"
