@@ -3,6 +3,7 @@
 #include "rp_restoration_record.hpp"
 #include <rgsml/analysis/dehum_h1.hpp>
 #include <array>
+#include <utility>
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -23,6 +24,8 @@ public:
     using Group=RpObservationGroup;
     using Choice=RpObservationChoice;
     using Row=RpObservationRow;
+    using HumWindow=std::vector<analysis::DehumH1Observation>;
+    [[nodiscard]] const std::vector<HumWindow>& hum_windows()const noexcept{return humWindows_;}
     static constexpr std::size_t capacity=2U*(1U+2U+2U*rp_shape_shortlist_capacity);
     [[nodiscard]] const std::vector<Row>& rows()const noexcept{return rows_;}
     [[nodiscard]] std::size_t channels()const noexcept{return channels_;}
@@ -30,10 +33,11 @@ public:
     [[nodiscard]] std::uint64_t sample_rate_hz()const noexcept{return sampleRateHz_;}
     [[nodiscard]] static std::optional<RpOfflineObservationReview> build(
         const RpRestorationObservation& dc,const std::vector<analysis::DehumH1Observation>& hum,
-        const RpRawShapeObservation& shape){
+        const RpRawShapeObservation& shape,std::vector<HumWindow> laterHum={}){
         RpOfflineObservationReview out;
         out.rows_.reserve(capacity);
-        if(!out.add_dc(dc)||!out.add_hum(hum)||!out.add_shape(shape))return {};
+        if(!out.add_dc(dc)||!out.add_hum(hum)||!out.add_hum_windows(hum,std::move(laterHum))||
+           !out.add_shape(shape))return {};
         return out;
     }
 private:
@@ -62,6 +66,37 @@ private:
                    !std::isfinite(b.one_sided_psd)||b.one_sided_psd<0.)return false;
                 rows_.push_back({Group::hum,ch,0U,h.frame_count,b.one_sided_psd,b.requested_hz,b.measured_bin_hz});
             }
+        }
+        return true;
+    }
+    [[nodiscard]] bool add_hum_windows(const HumWindow& initial,std::vector<HumWindow> later){
+        if(later.size()>2U||initial.size()!=channels_||initial.empty())return false;
+        const auto support=initial.front().frame_count;
+        std::size_t next=0;
+        const auto valid=[&](const HumWindow& w){
+            if(w.size()!=channels_||w.empty())return false;
+            const auto begin=w.front().absolute_begin;
+            if(begin<next||begin>frames_||support>frames_-begin)return false;
+            for(std::size_t ch=0;ch<channels_;++ch){
+                const auto& h=w[ch];
+                if(h.absolute_begin!=begin||h.frame_count!=support||
+                   h.sample_rate_hz!=static_cast<double>(sampleRateHz_)||
+                   !std::isfinite(h.bin_spacing_hz)||h.bin_spacing_hz<=0.||h.bins.size()!=2U)return false;
+                for(std::size_t bin=0;bin<2U;++bin){
+                    const auto& value=h.bins[bin];
+                    const auto& ref=initial[ch].bins[bin];
+                    if(value.requested_hz!=ref.requested_hz||value.measured_bin_hz!=ref.measured_bin_hz||
+                       !std::isfinite(value.one_sided_psd)||value.one_sided_psd<0.)return false;
+                }
+            }
+            next=begin+support;return true;
+        };
+        if(!valid(initial))return false;
+        humWindows_.reserve(1U+later.size());
+        humWindows_.push_back(initial);
+        for(auto& w:later){
+            if(!valid(w))return false;
+            humWindows_.push_back(std::move(w));
         }
         return true;
     }
@@ -148,6 +183,7 @@ private:
     }
 private:
     std::vector<Row> rows_;
+    std::vector<HumWindow> humWindows_;
     std::array<std::size_t,2> omitted_{};
     std::size_t channels_{},frames_{};
     std::uint64_t sampleRateHz_{};
