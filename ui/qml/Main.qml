@@ -1150,6 +1150,8 @@ ApplicationWindow {
             if (vm.statusText === "CHECKING RESULT" || vm.statusText === "APPLIED / RENDERING")
                 return {stage: "Awaiting independent measurement", available: false}
             if (directMode && vm.historyEvidenceAvailable === true && !vm.busy && !vm.canAdopt) {
+                const restored = measuredRows(vm.restoredGlobalMatch, "Current restored PCM (measured, not M13 verified)")
+                if (restored) return restored
                 const historical = measuredRows(vm.historyGlobalMatch, "Historical measurement — not current PCM")
                 if (historical) return {stage: historical.stage, available: historical.available,
                     raw: historical.raw, historical: true}
