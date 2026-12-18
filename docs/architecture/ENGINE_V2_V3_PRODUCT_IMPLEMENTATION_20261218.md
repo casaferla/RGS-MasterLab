@@ -4,7 +4,7 @@ Date: 2026-12-18 · Status: DEVELOPMENT ONLY / NOT FQ
 
 ## Ownership and promotion hold
 
-The Product Owner authorized selective import from the qualified V3 research refs into a separate product staging branch. The current implementation writer owns `staging/engine-v2-v3-product-no-ci-20261218`, based on product SHA `88a59953b2bac3412569170129c43bc077272691`. This is the only branch this writer may modify in this epoch.
+The Product Owner authorized selective import from the qualified V3 research refs into a separate product staging branch. The current implementation writer owns `staging/engine-v2-v3-product-no-ci-20261218`; current HEAD is `1017c488ba97ee400b198e44f61cfa29e2e26bce`. This is the only branch this writer may modify in this epoch.
 
 The research lane remains read-only to this writer: `engine-v3/focused` is frozen at `2da6f90d6d706d7be95dbd1d2cd4d56a2d3ead7f`, `engine-v3/integration` at `c0fecfc63793a3bacd5f38e3311e4d40df39750d`, and draft PR #103 remains open and untouched. Pino is relay/verifier, not a second writer.
 
@@ -23,5 +23,7 @@ No whole-branch merge or cherry-pick is authorized. A4 output is diagnostic only
 
 ## Current checkpoint
 
-Live source check before implementation: product staging `88a59953b2bac3412569170129c43bc077272691`; PR #103 draft `engine-v3/focused` → `engine-v3/integration`; research CI100 is evidence for its exact research SHA only, not for product integration. The new product writer branch is unqualified and has no PR/CI. Do not infer product qualification from research CI100 or earlier product CI.
+The common B2 attempt trace and additive A4 diagnostic Gold ledger are integrated on product staging. Product-only CI run [50363452413](https://github.com/casaferla/RGS-MasterLab/actions/runs/50363452413) passed on exact HEAD `1017c488ba97ee400b198e44f61cfa29e2e26bce`; this qualifies that Product CI scope only, not FQ or promotion. The last repair adds public analysis/audio/DSP include roots to the portable test target; its test and the Product build/install smoke passed in that run.
+
+V2.1 and V3 are not yet adapted to the product registry/host dispatch; hybrid and the cumulative local harness are also pending. V2/default selection, Apply authority, serialization and all HOLDs remain unchanged. PR #103 remains a read-only research draft (`engine-v3/focused` → `engine-v3/integration`); research CI100 is evidence only for its exact research SHA, never product integration.
 
