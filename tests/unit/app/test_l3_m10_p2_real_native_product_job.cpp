@@ -301,7 +301,26 @@ class P2RealNativeProductTest final:public QObject {
                     if(selected.candidate_identity!=anchor.candidate_identity)return {};
                     return inventory;
                 },nullptr,nullptr,nullptr,*engine,&trace);
-            if(!result){failure=std::string{name}+": host search returned no result";return false;}
+            if(!result){
+                const auto events=trace.snapshot();
+                std::size_t issued=0U,receipts=0U;
+                const canonical::AttemptTraceEvent* lastEvaluation=nullptr;
+                for(const auto& event:events) {
+                    if(event.stage==canonical::AttemptTraceStage::generation&&event.execution_issued)++issued;
+                    if(event.stage==canonical::AttemptTraceStage::receipt)++receipts;
+                    if(event.stage==canonical::AttemptTraceStage::evaluation&&
+                       (!lastEvaluation||event.execution>lastEvaluation->execution))lastEvaluation=&event;
+                }
+                failure=std::string{name}+": host search returned no result; issued="+
+                    std::to_string(issued)+" receipts="+std::to_string(receipts)+
+                    " trace_events="+std::to_string(events.size())+
+                    " trace_truncated="+std::to_string(trace.truncated());
+                if(lastEvaluation)failure+=" last_eval_value="+
+                    std::to_string(static_cast<unsigned>(lastEvaluation->value))+" reason="+
+                    std::to_string(static_cast<unsigned>(lastEvaluation->reason))+" raw="+
+                    lastEvaluation->raw_reason;
+                return false;
+            }
             if(result->engine.id!=engine->id){failure=std::string{name}+": selected engine identity changed";return false;}
             const auto summary=result->host_summary();
             if(!summary.reconciled()){

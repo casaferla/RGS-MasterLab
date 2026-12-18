@@ -1507,6 +1507,10 @@ Original shared Google Drive historical normative requirements and frozen Final 
 
 # RGS MasterLab — ACTIVE OPERATOR STATE
 
+## 2026-12-18 — Engine V2.1 host result diagnostic
+- Product-only [CI 50401236564](https://github.com/casaferla/RGS-MasterLab/actions/runs/50401236564) on exact SHA `99e320fdaf4d016c3d1716afe20c36bfac79f896` passed compilation but `run_native_search_experiment` returned no result for V2.1. The native witness failed before V3/hybrid; no claim about algorithm quality or qualification.
+- The test now includes bounded trace execution/receipt counts and the last host evaluation status/reason when the wrapper returns no result. Use that evidence to isolate the refusal or result-shape rejection; preserve all gates.
+
 ## 2026-12-18 — Engine native witness result isolation
 - Product-only [CI 50400300486](https://github.com/casaferla/RGS-MasterLab/actions/runs/50400300486) on exact SHA `75c0e76baf72dec498cb898ee62d9aaf73710b1d` passed compilation and reached the V2.1 host witness, which failed the combined assertion for result/summary/attempts/fresh/proposal. Earlier fixture requirements passed. No cause can yet be attributed to strategy logic or test fixture from the combined message alone.
 - The witness now reports each invariant separately, including terminal state and attempt/fresh counts. The next Product-only run is diagnostic; do not relax any native gate or interpret this as an engine qualification.
