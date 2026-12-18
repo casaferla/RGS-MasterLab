@@ -17934,8 +17934,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(c3Tap&&c3Tap->root_first_stage());
             std::shared_ptr<const void> c3RenderGrant=std::make_shared<const int>(113);
             std::shared_ptr<const void> c3StageGrant=std::make_shared<const int>(114);
+            const auto c3Observation=sample();
             auto c3Request=c3Chain->prepare_impulse(*c3Tap,c3Evidence.study(),resources,
-                channels*frames,1U,sample(),now,Stage::Profile::balanced,
+                channels*frames,1U,c3Observation,now,Stage::Profile::balanced,
                 [&](const RpPrivateImpulseInput& input)->std::weak_ptr<const void>{
                     return c3Evidence.matches_input(input)?c3RenderGrant
                         :std::weak_ptr<const void>{};});
