@@ -17748,20 +17748,74 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             const auto rootTap=rootChain->capture_root_tap(*rootPin,rootIntent,resources);
             QVERIFY(rootTap&&rootTap->root_first_stage()&&rootTap->ordinal()==0U&&
                 rootTap->carrier()==prepared&&rootChain->downstream_tap_current(*rootTap));
-            const auto rootStudy=std::make_shared<const RpPrivateImpulseStudy>(RpPrivateImpulseStudy{
-                {{0,128,129}},{{0,112,145}},{1U},
-                {2,12,2,4,8,1e-4,1e-10,128,10000,true}});
+            // Real AH-C1 matched evidence: independent counterpart is the
+            // known pre-injection PCM (frame 128 ch0 minus 4096/32768),
+            // derived through RpPrivateMatchedImpulseStudy, not a grant stub.
+            const auto rootView=prepared->view();
+            auto rootReferenceOwner=audio::AudioBuffer::create(rootView.format(),
+                audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                rootView.absolute_start_frame(),rootView.frame_count());
+            QVERIFY(rootReferenceOwner);
+            {
+                auto mutableReference=rootReferenceOwner.value()->mutable_view();
+                for(std::size_t ch=0;ch<channels;++ch){
+                    const auto sourcePlane=rootView.channel(ch);
+                    auto referencePlane=mutableReference.channel(ch);
+                    QVERIFY(sourcePlane&&referencePlane);
+                    for(std::size_t i=0;i<frames;++i)
+                        (*referencePlane.value())[i]=(*sourcePlane.value())[i];
+                }
+                auto ch0=mutableReference.channel(0U);QVERIFY(ch0);
+                (*ch0.value())[128]-=4096./32768.;
+            }
+            const auto rootReference=rootReferenceOwner.value()->view();
+            const auto rootReferenceDigest=rp_native_view_digest(rootReference);
+            QVERIFY(rootReferenceDigest&&*rootReferenceDigest!=rootPin->digest());
+            auto rootIndependent=std::make_shared<const int>(106);
+            const RpPrivateMatchedImpulseStudy::Binding rootBinding{
+                rootPin->digest(),*rootReferenceDigest,rootIndependent};
+            const std::array<ImpulseReferenceRecord,1> rootScope{{{0U,128,129}}};
+            const auto rootEvidence=RpPrivateMatchedImpulseStudy::derive(rootView,rootReference,
+                rootBinding,rootScope,{{0U,112,145}},
+                {2,12,2,4,8,1e-4,1e-10,128,10000,true},channels*frames,1U);
+            QVERIFY(rootEvidence&&rootEvidence->study()->records.size()==1U&&
+                rootEvidence->study()->records[0].begin==128);
+            // Negatives: wrong scope, absent admission, revoked admission,
+            // incoherent root intent/pin.
+            const std::array<ImpulseReferenceRecord,1> rootWrongScope{{{0U,127,128}}};
+            QVERIFY(!RpPrivateMatchedImpulseStudy::derive(rootView,rootReference,rootBinding,
+                rootWrongScope,{{0U,112,145}},{2,12,2,4,8,1e-4,1e-10,128,10000,true},
+                channels*frames,1U));
+            QVERIFY(!RpPrivateMatchedImpulseStudy::derive(rootView,rootReference,
+                {rootPin->digest(),*rootReferenceDigest,std::weak_ptr<const void>{}},
+                rootScope,{{0U,112,145}},{2,12,2,4,8,1e-4,1e-10,128,10000,true},
+                channels*frames,1U));
+            auto revokedIndependent=std::make_shared<const int>(107);
+            auto revokedEvidence=RpPrivateMatchedImpulseStudy::derive(rootView,rootReference,
+                {rootPin->digest(),*rootReferenceDigest,revokedIndependent},
+                rootScope,{{0U,112,145}},{2,12,2,4,8,1e-4,1e-10,128,10000,true},
+                channels*frames,1U);
+            QVERIFY(revokedEvidence);
+            revokedIndependent.reset();
+            const Serial::Intent wrongRootIntent=std::make_shared<const int>(108);
+            QVERIFY(!rootChain->capture_root_tap(*rootPin,wrongRootIntent,resources));
+            QVERIFY(onlyRoot&&!rootChain->capture_root_tap(*onlyRoot,rootIntent,resources));
+            const auto rootStudy=rootEvidence->study();
             std::shared_ptr<const void> rootRenderGrant=std::make_shared<const int>(104);
             std::shared_ptr<const void> rootStageGrant=std::make_shared<const int>(105);
+            std::optional<RpPrivateImpulseInput> capturedRootInput;
             const RpPrivateImpulseInputAuthority rootAdmit=[&](const RpPrivateImpulseInput& input)
                 ->std::weak_ptr<const void>{
-                if(input.plan!=rootPlan||input.ordinal!=0U||!input.root_first_stage||
-                   !Serial::Plan::same_intent(input.intent,rootIntent)||
-                   input.predecessor!=prepared||input.digest!=rootPin->digest()||
-                   !input.study||input.study.get()==rootStudy.get()||
-                   input.study->records.size()!=1U||input.study->records[0].begin!=128)return {};
+                if(!rootEvidence->matches_input(input))return {};
+                capturedRootInput=input;
                 return rootRenderGrant;
             };
+            // Revoked evidence must not admit a root stage.
+            QVERIFY(!rootChain->prepare_impulse(*rootTap,revokedEvidence->study(),resources,
+                channels*frames,1U,sample(),now,Stage::Profile::balanced,
+                [&](const RpPrivateImpulseInput& input)->std::weak_ptr<const void>{
+                    return revokedEvidence->matches_input(input)?rootRenderGrant
+                        :std::weak_ptr<const void>{};}));
             const auto rootObservation=sample();
             const auto rootBase=resources.outstanding();
             auto rootRequest=rootChain->prepare_impulse(*rootTap,rootStudy,resources,
@@ -17772,6 +17826,17 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QVERIFY(rootResult&&rootResult->candidate()&&rootResult->candidate()!=prepared&&
                 rootResult->digest()!=rootPin->digest()&&
                 rp_native_view_digest(rootResult->candidate()->view())==rootResult->digest());
+            const auto rootBenefit=rootEvidence->verify(*rootResult,rootReference,
+                channels*frames,1U);
+            QVERIFY(rootBenefit&&rootBenefit->improved==1U&&rootBenefit->changed==1U);
+            QVERIFY(capturedRootInput&&rootEvidence->matches_input(*capturedRootInput));
+            auto forgedRoot=*capturedRootInput;forgedRoot.root_first_stage=false;
+            QVERIFY(!rootEvidence->matches_input(forgedRoot)&&
+                !rp_private_impulse_input_valid(forgedRoot,channels*frames,1U));
+            forgedRoot=*capturedRootInput;forgedRoot.ordinal=1U;
+            QVERIFY(!rootEvidence->matches_input(forgedRoot)&&
+                !rp_private_impulse_input_valid(forgedRoot,channels*frames,1U));
+            QVERIFY(!revokedEvidence->matches_input(*capturedRootInput));
             ImpulseReviewPremises rootReview{};
             rootReview.complete=rootReview.current=rootReview.exact_binding=rootReview.policy=true;
             rootReview.candidate_present=rootReview.actual_private_render_verified=true;
