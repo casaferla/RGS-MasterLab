@@ -6,6 +6,7 @@
 #include "rp_dehum_h1_coordinator.hpp"
 #include <functional>
 #include <utility>
+#include <vector>
 
 namespace rgsml::app::internal {
 // Owner-side launch boundary. No correction, implicit decision, transport
@@ -77,10 +78,11 @@ public:
             auto captured=Job::capture(selector_,source_,fanout_,identity_probe,*range.value());
             if(!captured||!may_run()){state_=State::refused;return false;}
             stamp_=std::move(captured);scope_=*range.value();
+            plan_=*policy;window_=0;priorHum_.clear();
             hum_.discard();
-            if(!dc_.start(true,true)){stamp_.reset();scope_.reset();state_=State::refused;return false;}
+            if(!dc_.start(true,true)){stamp_.reset();scope_.reset();plan_.reset();state_=State::refused;return false;}
             owns_=true;state_=State::dc_running;publish_activity(true);return true;
-        }catch(...){stamp_.reset();scope_.reset();state_=State::failed;return false;}
+        }catch(...){stamp_.reset();scope_.reset();plan_.reset();state_=State::failed;return false;}
     }
     // Only the owning GUI thread polls; native coordinators retain
     // cancellation, worker draining, scratch leases and exact readback.
@@ -97,11 +99,7 @@ public:
                 (void)dc_.poll();
                 if(dc_.busy())return;
                 if(!dc_.current_measurement()||!dc_.current_shape()){begin_retirement(State::failed);return;}
-                const auto observation=sample_?sample_():std::nullopt;
-                if(!clock_||!current_owner()||!may_run()||
-                   !hum_.start(*scope_,RpOfflineScanH1Policy::fft_size,
-                       RpOfflineScanH1Policy::frequencies,true,true,H1::Profile::balanced,
-                       false,observation,clock_())){
+                if(!start_hum_window()){
                     begin_retirement(State::refused);return;
                 }
                 state_=State::hum_running;return;
@@ -112,9 +110,26 @@ public:
                 if(!current_owner()||!dc_.current_measurement()||!dc_.current_shape()||!hum_.current()){
                     begin_retirement(State::failed);return;
                 }
+                if(!plan_||window_>=plan_->count){begin_retirement(State::failed);return;}
+                const auto& measured=hum_.current()->channels();
+                if(measured.size()!=hum_.current()->stamp().native_format.channel_count()){
+                    begin_retirement(State::failed);return;
+                }
+                for(const auto& ch:measured){
+                    if(ch.absolute_begin!=plan_->starts[window_]||ch.frame_count!=plan_->support){
+                        begin_retirement(State::failed);return;
+                    }
+                }
+                if(window_+1U<plan_->count){
+                    // Retain compact H1 metadata, not PCM or a duplicate worker lease.
+                    priorHum_.push_back(measured);
+                    ++window_;
+                    if(!start_hum_window()){begin_retirement(State::refused);return;}
+                    return;
+                }
                 const auto dcRecord=dc_.current_record();
                 if(!dcRecord){begin_retirement(State::failed);return;}
-                review_=RpOfflineObservationReview::build(*dcRecord,hum_.current()->channels(),*dc_.current_shape());
+                review_=RpOfflineObservationReview::build(*dcRecord,hum_.current()->channels(),*dc_.current_shape(),std::move(priorHum_));
                 if(!review_){begin_retirement(State::failed);return;}
                 ++reviewRevision_;
                 state_=State::observed;publish_activity(false);return;
@@ -144,19 +159,34 @@ private:
     std::uint64_t reviewRevision_{};
     std::optional<Job> stamp_;
     std::optional<core::FrameRange> scope_;
+    std::optional<RpOfflineScanH1Policy> plan_;
+    std::size_t window_{};
+    std::vector<std::vector<analysis::DehumH1Observation>> priorHum_;
+    [[nodiscard]] bool start_hum_window(){
+        if(!plan_||window_>=plan_->count||!clock_||!current_owner()||!may_run())return false;
+        const auto begin=plan_->starts[window_];
+        const auto end=begin+plan_->support;
+        const auto range=core::FrameRange::create(core::FrameIndex{static_cast<std::int64_t>(begin)},
+            core::FrameIndex{static_cast<std::int64_t>(end)});
+        if(!range)return false;
+        const auto observation=sample_?sample_():std::nullopt;
+        return hum_.start(*range.value(),RpOfflineScanH1Policy::fft_size,
+            RpOfflineScanH1Policy::frequencies,true,true,H1::Profile::balanced,
+            false,observation,clock_());
+    }
     State state_=State::idle,retirement_=State::cancelled;
     [[nodiscard]] bool current_owner()const {
         return stamp_&&scope_&&stamp_->owner_current(selector_,source_,fanout_,identity_probe);
     }
     void begin_retirement(State terminal){
-        review_.reset();
+        review_.reset();priorHum_.clear();
         retirement_=terminal;state_=State::cancelling;
         dc_.discard();hum_.discard();
         if(!dc_.busy()&&!hum_.busy())finish_retirement();
     }
     void finish_retirement(){
         dc_.discard();hum_.discard();
-        stamp_.reset();scope_.reset();owns_=false;state_=retirement_;publish_activity(false);
+        stamp_.reset();scope_.reset();plan_.reset();priorHum_.clear();owns_=false;state_=retirement_;publish_activity(false);
     }
     bool owns_=false;
     [[nodiscard]] bool owner()const noexcept {
