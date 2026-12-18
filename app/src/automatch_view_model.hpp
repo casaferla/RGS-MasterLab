@@ -47,6 +47,8 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(bool canCopyHistoryDiagnostics READ can_copy_history_diagnostics NOTIFY changed)
     Q_PROPERTY(QVariantList historyGlobalMatch READ history_global_match NOTIFY changed)
     Q_PROPERTY(QString historyStatusText READ history_status_text NOTIFY changed)
+    Q_PROPERTY(QVariantList restoredGlobalMatch READ restored_global_match NOTIFY changed)
+    Q_PROPERTY(bool canCopyRestoredMeasurement READ can_copy_restored_measurement NOTIFY changed)
     Q_PROPERTY(QVariantList achievedMatch READ achieved_match NOTIFY changed)
     Q_PROPERTY(QVariantList globalActualMatch READ global_actual_match NOTIFY changed)
     Q_PROPERTY(QVariantList globalUnchangedMatch READ global_unchanged_match NOTIFY changed)
@@ -120,6 +122,10 @@ public:
     [[nodiscard]] QString history_diagnostics_text()const;
     [[nodiscard]] QVariantList history_global_match()const;
     [[nodiscard]] QString history_status_text()const;
+    [[nodiscard]] QVariantList restored_global_match()const;
+    [[nodiscard]] QString restored_measurement_text()const;
+    [[nodiscard]] bool can_copy_restored_measurement()const;
+    Q_INVOKABLE bool copyRestoredMeasurement()const;
     Q_INVOKABLE bool copyHistoryVerification()const;
     Q_INVOKABLE bool copyHistoryDiagnostics()const;
     [[nodiscard]] QString elapsed_time_text()const;

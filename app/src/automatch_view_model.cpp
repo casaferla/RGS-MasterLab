@@ -293,7 +293,8 @@ bool AutoMatchViewModel::adoption_pending()const {
 }
 bool AutoMatchViewModel::can_cancel()const {
     if(!owner()||publishing_)return false;
-    if(canonical_selected())return can::ProductUiProjection{*canonicalAction_}.can_cancel();
+    if(canonical_selected())return canonicalAction_->restored_history().busy()||
+        can::ProductUiProjection{*canonicalAction_}.can_cancel();
     return action_.phase()==Action::Phase::searching||action_.can_adopt()||action_.phase()==Action::Phase::verifying;
 }
 bool AutoMatchViewModel::can_change_canonical_history(bool redo)const {
@@ -605,14 +606,18 @@ bool AutoMatchViewModel::copyVerificationDiagnostics()const {
 }
 bool AutoMatchViewModel::history_context_current()const {
     if(!owner()||retirePreviousProject_||!canonical_selected()||!historyEvidence_.active||
-       busy()||can_adopt()||transfer_ready())return false;
+       publishing_||action_.busy()||transfer_busy()||can_adopt()||transfer_ready()||
+       (canonicalAction_->busy()&&!canonicalAction_->restored_history().busy()))return false;
     const auto prepared=historyEvidence_.prepared.lock();
     if(!prepared||selector_.prepared_realization_snapshot()!=prepared||
        gold_.selection_revision()!=historyEvidence_.referenceRevision)return false;
     const auto& project=product_.upstream.project;
     // Rendering a history transition does not turn its archive into current evidence.
-    return project.private_m12_audition_publication()==ProjectSessionViewModel::M12AuditionPublication::pending||
-        can_undo()||can_redo();
+    if(project.private_m12_audition_publication()==ProjectSessionViewModel::M12AuditionPublication::pending)
+        return true;
+    const auto now=fanout_.current_owner_snapshot();
+    return now&&(project.can_change_private_canonical_history(false,now->epoch)||
+        project.can_change_private_canonical_history(true,now->epoch));
 }
 AutoMatchViewModel::HistoryEvidence AutoMatchViewModel::capture_history_evidence()const {
     HistoryEvidence next;
@@ -650,10 +655,58 @@ QVariantList AutoMatchViewModel::history_global_match()const {
 }
 QString AutoMatchViewModel::history_status_text()const {
     if(!history_context_current())return {};
-    return product_.upstream.project.private_m12_audition_publication()==
-        ProjectSessionViewModel::M12AuditionPublication::pending?
-        QStringLiteral("History restored: rendering current DSP chain"):
-        QStringLiteral("History restored: current match not remeasured");
+    if(product_.upstream.project.private_m12_audition_publication()==
+        ProjectSessionViewModel::M12AuditionPublication::pending)
+        return QStringLiteral("History restored: rendering current DSP chain");
+    using Phase=can::RestoredProductObservationController::Phase;
+    const auto& restored=canonicalAction_->restored_history();
+    if(restored.observation())
+        return QStringLiteral("History restored: current PCM measured (not M13 verified)");
+    if(restored.phase()==Phase::measuring)
+        return QStringLiteral("History restored: independently measuring current PCM");
+    if(restored.phase()==Phase::cancelled)
+        return QStringLiteral("History restored: current measurement cancelled");
+    if(restored.phase()==Phase::unavailable)
+        return QStringLiteral("History restored: current PCM measurement unavailable");
+    return QStringLiteral("History restored: current match not remeasured");
+}
+QVariantList AutoMatchViewModel::restored_global_match()const {
+    if(!history_context_current())return {};
+    const auto* observation=canonicalAction_->restored_history().observation();
+    if(!observation)return {};
+    const a::m08_frozen::AmountConfig display{1.0,{1.0,1.0,1.0,1.0},0U};
+    return a::measured_ui_reporting(display,observation->reporting);
+}
+bool AutoMatchViewModel::can_copy_restored_measurement()const {
+    return history_context_current()&&canonicalAction_->restored_history().observation();
+}
+QString AutoMatchViewModel::restored_measurement_text()const {
+    if(!can_copy_restored_measurement())return {};
+    const auto* observation=canonicalAction_->restored_history().observation();
+    if(!observation)return {};
+    QString report=QStringLiteral("RGS MasterLab AutoMatch — RESTORED CURRENT PCM MEASUREMENT\n"
+        "Independent descriptive measurement; not M13 verification, Apply or release authority.\n");
+    report+=QStringLiteral("PROCESSED native PCM SHA256: %1\n").arg(QString::fromStdString(observation->pcm_sha256));
+    report+=QStringLiteral("Realization: %1; publication epoch: %2\n")
+        .arg(static_cast<qulonglong>(observation->realization.value))
+        .arg(static_cast<qulonglong>(observation->publication_epoch));
+    const auto rows=restored_global_match();
+    static constexpr const char* names[]={"Total","Tonal","Dynamics","Stereo","Loudness"};
+    for(qsizetype i=0;i<rows.size()&&i<5;++i){
+        const auto row=rows[i].toMap();
+        report+=QStringLiteral("%1: %2\n").arg(QString::fromLatin1(names[i]))
+            .arg(row.value(QStringLiteral("available")).toBool()?
+                QString::number(row.value(QStringLiteral("achieved")).toDouble(),'g',17)+QStringLiteral("%"):
+                QStringLiteral("unavailable"));
+    }
+    return report;
+}
+bool AutoMatchViewModel::copyRestoredMeasurement()const {
+    if(!qobject_cast<QGuiApplication*>(QCoreApplication::instance()))return false;
+    const auto text=restored_measurement_text();
+    auto* clipboard=QGuiApplication::clipboard();
+    if(text.isEmpty()||!clipboard)return false;
+    clipboard->setText(text);return true;
 }
 bool AutoMatchViewModel::copyHistoryVerification()const {
     if(!qobject_cast<QGuiApplication*>(QCoreApplication::instance()))return false;
@@ -936,6 +989,9 @@ bool AutoMatchViewModel::change_canonical_history(bool redo) {
     // Snapshot while the prior action still owns its exact numerical evidence.
     // On a redo of the same retired action keep the existing historical report.
     auto retained=history_context_current()?historyEvidence_:capture_history_evidence();
+    auto measurementSource=canonicalAction_->history_measurement_source();
+    const auto priorProcessed=selector_.processed_realization_snapshot();
+    const auto priorRealization=selector_.processed_realization_id();
     publishing_=true;
     auto& project=product_.upstream.project;
     const auto result=project.change_private_canonical_history_for_qualification(redo,now->epoch);
@@ -950,8 +1006,11 @@ bool AutoMatchViewModel::change_canonical_history(bool redo) {
     // The ordinary graph is already changed. Reconciliation failure must
     // not imply that Undo/Redo was rolled back or restore obsolete evidence.
     const auto reconciled=internal::M18ProductCompleteBinding::reconcile_after_product_mutation(product_,fanout_);
-    if(reconciled){project.request_private_m12_audition_refresh();error_.clear();}
-    else error_=QString::fromStdString(reconciled.error()->message());
+    if(reconciled){
+        project.request_private_m12_audition_refresh();
+        canonicalAction_->begin_history_observation(redo,std::move(measurementSource),priorProcessed,priorRealization);
+        error_.clear();
+    }else error_=QString::fromStdString(reconciled.error()->message());
     publishing_=false;
     refresh();return true;
 }
