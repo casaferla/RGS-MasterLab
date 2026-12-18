@@ -15130,7 +15130,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(!Policy::make(0,65536));
         const auto boundary=Policy::make(48000,9600);
         const auto bounded=Policy::make(48000,static_cast<std::int64_t>(frames));
-        QVERIFY(boundary&&boundary->support==9600U&&bounded&&bounded->support==65536U);
+        QVERIFY(boundary&&boundary->support==9600U&&boundary->count==1U&&
+            bounded&&bounded->support==65536U&&bounded->count==3U);
+        const auto twoWindows=Policy::make(48000,131072);
+        QVERIFY(twoWindows&&twoWindows->count==2U&&twoWindows->starts[0]==65536U&&twoWindows->starts[1]==0U);
         RpDcAnalysisCoordinator scanDc{selector,source,fanout};
         RpDehumH1Coordinator scanHum{selector,source,fanout,resources};
         bool scanAdmitted=true;
@@ -15214,6 +15217,29 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(firstHum.value(QStringLiteral("tap")).toString(),QStringLiteral("initial_prepared"));
         QCOMPARE(firstHum.value(QStringLiteral("end_frame_exclusive")).toString(),QStringLiteral("65536"));
         QVERIFY(firstHum.value(QStringLiteral("requested_hz")).isDouble()&&firstHum.value(QStringLiteral("measured_hz")).isDouble());
+        const auto humWindows=initialJson.value(QStringLiteral("hum_windows")).toArray();
+        QCOMPARE(humWindows.size(),qsizetype{3});
+        const std::array<std::uint64_t,3> expectedHumBegins{0U,4287232U,8574464U};
+        for(std::size_t wi=0;wi<expectedHumBegins.size();++wi){
+            const auto window=humWindows.at(static_cast<qsizetype>(wi)).toObject();
+            QCOMPARE(window.value(QStringLiteral("tap")).toString(),QStringLiteral("prepared"));
+            QCOMPARE(window.value(QStringLiteral("begin_frame")).toString(),
+                QString::number(static_cast<qulonglong>(expectedHumBegins[wi])));
+            QCOMPARE(window.value(QStringLiteral("end_frame_exclusive")).toString(),
+                QString::number(static_cast<qulonglong>(expectedHumBegins[wi]+65536U)));
+            const auto channelRows=window.value(QStringLiteral("channels")).toArray();
+            QCOMPARE(channelRows.size(),qsizetype{2});
+            for(const auto& channel:channelRows){
+                const auto bins=channel.toObject().value(QStringLiteral("bins")).toArray();
+                QCOMPARE(bins.size(),qsizetype{2});
+                for(const auto& bin:bins){
+                    const auto psd=bin.toObject().value(QStringLiteral("one_sided_psd"));
+                    QVERIFY(psd.isDouble()&&std::isfinite(psd.toDouble())&&psd.toDouble()>=0.);
+                }
+            }
+        }
+        QCOMPARE(initialJson.value(QStringLiteral("hum_measured_frames_per_channel")).toString(),QStringLiteral("196608"));
+        QCOMPARE(initialJson.value(QStringLiteral("hum_unmeasured_frames_per_channel")).toString(),QStringLiteral("8443392"));
         const auto plateauRow=initialRows.at(6).toObject();
         QCOMPARE(plateauRow.value(QStringLiteral("group")).toString(),QStringLiteral("equal_run"));
         QCOMPARE(plateauRow.value(QStringLiteral("begin_frame")).toString(),QStringLiteral("40"));
@@ -15244,6 +15270,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto finalJson=QJsonDocument::fromJson(finalReport.toUtf8()).object();
         const auto finalRows=finalJson.value(QStringLiteral("rows")).toArray();
         QCOMPARE(finalRows.size(),qsizetype{23});
+        QCOMPARE(finalJson.value(QStringLiteral("hum_windows")).toArray(),humWindows);
         QCOMPARE(finalJson.value(QStringLiteral("decision_counts")).toObject().value(QStringLiteral("dismissed")).toString(),QStringLiteral("17"));
         QCOMPARE(finalRows.at(0).toObject().value(QStringLiteral("decision")).toString(),QStringLiteral("dismissed"));
         auto* reportClipboard=QGuiApplication::clipboard();
@@ -15285,6 +15312,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         const auto scanAfterRoute=session.transport.playback_snapshot();
         QVERIFY(scanAfterEpoch&&scanAfterEpoch->epoch==scanEpoch->epoch&&scanAfterEpoch->identity==scanEpoch->identity&&
             scanAfterRoute&&*scanAfterRoute.value()==*scanRoute.value());
+        qInfo("AH_OFFLINE_HUM_WINDOWS_PASS windows=3 support=196608 immutable=1");
         qInfo("AH_OFFLINE_DIAGNOSTIC_REPORT_PASS rows=23 dismissed=17 freshness=1 clipboard=1");
         qInfo("AH_OFFLINE_UNIFIED_REVIEW_PASS rows=23 native_main=1 decisions=1 digest=1 retirement=1");
         qInfo("AH_OFFLINE_RAW_HYPOTHESES_PASS capacity=8 lower_rail=1 curvature=1 omitted=1 native_main=1 retirement=1");
