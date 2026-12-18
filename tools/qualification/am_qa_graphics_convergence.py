@@ -43,7 +43,8 @@ for expected in (
     'qsTr("REMOVE DSP MODULE")',
     'qsTr("Remove")',
     'qsTr("Cancel")',
-    'qsTr("DSP REMOVAL UNAVAILABLE")',
+    'qsTr("DSP removal unavailable")',
+    'text: removalError.title.toUpperCase()',
     'qsTr("OK")',
     'dspChainRemoveDialogBackground',
     'dspChainRemovalErrorBackground',
@@ -79,3 +80,22 @@ assert 'Historical measurement — not current PCM' in main
 print("AM_QA_HISTORY_STATIC_AUDIT_PASS")
 
 print("AM_QA_GRAPHICS_STATIC_AUDIT_PASS")
+
+# The reset must not route through per-module or preset file setters.
+reset = chain.split('id: resetChainConfirmation', 1)[1].split(
+    'id: removeModuleConfirmation', 1)[0]
+for expected in ('objectName: "dspChainResetConfirmButton"',
+                 'objectName: "dspChainResetCancelButton"',
+                 'root.resetChainAvailable',
+                 'owner.requestResetOrdinaryChain(confirmedToken)',
+                 'owner.cancelOrdinaryChainReset(confirmedToken)',
+                 'confirmationOwner.cancelOrdinaryChainReset(token)'):
+    assert expected in reset, expected
+assert 'owner.prepareOrdinaryChainReset()' in chain
+assert 'objectName: "dspChainResetButton"' in chain
+assert 'objectName: "dspChainResetMenuAction"' in chain
+assert 'root.canChangeChainHistory(false)' in main
+assert 'root.canChangeChainHistory(true)' in main
+assert 'requestChangeOrdinaryRemovalHistory(false)' in main
+assert 'requestChangeOrdinaryRemovalHistory(true)' in main
+print("AM_QA_CHAIN_RESET_STATIC_AUDIT_PASS")
