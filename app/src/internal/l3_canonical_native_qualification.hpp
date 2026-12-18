@@ -25,6 +25,7 @@ struct NativeDraftQualification final {
     // No additional render and no hashing of every exploratory trial.
     std::string fresh_pcm_sha256{};
     std::shared_ptr<const m11_frozen::ProtectionShadow> protection_shadow{};
+    std::optional<double> integrated_lufs;
     [[nodiscard]] bool admissible_diagnostic()const noexcept {
         return target.valid_measured()&&proximity.canonical_population_current&&safety.passes();
     }
@@ -134,8 +135,12 @@ struct NativeDraftQualification final {
     // shadow diagnostics are unavailable or fail to reconcile.
     const auto shadow_evidence=shadow&&shadow->strict==safety.protected_k.is_admissible()?
         std::make_shared<const m11_frozen::ProtectionShadow>(*shadow):nullptr;
+    const auto& measured_lufs=measured.native.actual.levels.integrated_lufs;
+    const auto integrated_lufs=measured_lufs.state==analysis::BasicLevelValueState::AVAILABLE&&
+        measured_lufs.db&&std::isfinite(*measured_lufs.db)?measured_lufs.db:std::nullopt;
     return NativeDraftQualification{job.candidate().candidate_identity,*ticket,
         std::move(target),std::move(proximity),std::move(safety),*residuals,*components,*population,
-        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass,std::move(freshDigest),shadow_evidence};
+        measured.m16_actual_p2_output.global_linear_peak(),independent_ceiling,*context,pass,
+        std::move(freshDigest),shadow_evidence,integrated_lufs};
 }
 } // namespace rgsml::app::l3_automatch::canonical

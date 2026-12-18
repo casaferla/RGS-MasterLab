@@ -9,6 +9,7 @@
 #include "l3_canonical_host_trial_evaluator.hpp"
 #include "l3_canonical_host_trial_budget.hpp"
 #include "l3_canonical_host_engine_result_shape.hpp"
+#include "l3_canonical_experimental_engine_search.hpp"
 #include "l3_canonical_host_native_receipts.hpp"
 #include "l3_canonical_engine_v1_final_adapter.hpp"
 #include "l3_canonical_host_final_assessment.hpp"
@@ -93,7 +94,21 @@ template<class Coordinates>
     }
     HostTrialBudget host_budget(budget.total_attempts-budget.reserved_fresh_attempts);
     HostReceiptStore<NativeDraftQualification> receipts(budget.total_attempts-budget.reserved_fresh_attempts);
+    std::vector<m10_frozen::ExactCacheBytes> experimental_attempted;
     const auto measure=[&](const CandidateDraft& trial)->std::optional<NativeDraftQualification> {
+        if(uses_experimental_host_search(engine.id)) {
+            const auto prior=std::find(experimental_attempted.begin(),experimental_attempted.end(),
+                trial.candidate_identity);
+            if(prior!=experimental_attempted.end()) {
+                const auto receipt=receipts.find_unique([&](const auto& observed){
+                    return observed.candidate_identity==trial.candidate_identity&&observed.context&&
+                        observed.context->matches(*context)&&observed.pass==QualificationPass::candidate&&
+                        observed.admissible_diagnostic();
+                });
+                return receipt?std::optional<NativeDraftQualification>{*receipt}:std::nullopt;
+            }
+            experimental_attempted.push_back(trial.candidate_identity);
+        }
         std::optional<std::uint64_t> trace_execution;
         if(attempt_trace) {
             std::size_t plan=HostAttemptTrace::no_plan;
@@ -196,7 +211,14 @@ template<class Coordinates>
         corrective_l01_target(fixed,amount,requested):std::nullopt;
     const EngineSearchRequest request{baseline,stream,fixed_target,budget,permissions,
         assessment.corrective,independent_ceiling,target_l01};
-    auto search=dispatch_registered_engine(engine,[&]{
+    const auto run_experimental=[&]{
+        const auto kind=engine.id==EngineId::v21?ExperimentalSearchKind::v21:
+            engine.id==EngineId::v3?ExperimentalSearchKind::v3:ExperimentalSearchKind::hybrid;
+        return run_experimental_engine_search(kind,request,baseline,owners,originals,fixed,
+            *context,receipts,measure,coordinates,cancellation);
+    };
+    auto search=uses_experimental_host_search(engine.id)?run_experimental():
+        dispatch_registered_engine(engine,[&]{
         return run_engine_v1_search(request,measure,coordinates,cancellation,parallel,preview);
     },[&]{
         return run_engine_qualification_probe(request,measure,cancellation);
@@ -213,6 +235,8 @@ template<class Coordinates>
             request.budget,request.permissions,measure,coordinates,cancellation,parallel,
             request.corrective,request.independent_ceiling,request.target_l01_db,preview,&fixed,side);
     });
+    if(search&&uses_experimental_host_search(engine.id))
+        search->qualification_attempts=host_budget.issued();
     if(attempt_trace&&search) {
         for(std::size_t i=0;i<stream.size();++i) {
             const auto& entry=stream[i];
@@ -238,6 +262,16 @@ template<class Coordinates>
                     AttemptTraceReason::unknown,entry.request.family);
             }
         }
+        if(uses_experimental_host_search(engine.id)) {
+            std::vector<std::uint64_t> unplanned;
+            for(const auto& event:attempt_trace->snapshot())
+                if(event.execution_issued&&event.plan_ordinal==HostAttemptTrace::no_plan&&
+                   std::find(unplanned.begin(),unplanned.end(),event.execution)==unplanned.end())
+                    unplanned.push_back(event.execution);
+            std::sort(unplanned.begin(),unplanned.end());
+            for(std::size_t i=0;i<unplanned.size();++i)
+                attempt_trace->set_plan_ordinal(unplanned[i],stream.size()+i);
+        }
         if(search->refinement)
             for(std::size_t i=0;i<search->refinement->ledger.attempts.size();++i)
                 attempt_trace->set_plan_ordinal(search->refinement->ledger.attempts[i].trial_identity,
@@ -253,6 +287,7 @@ template<class Coordinates>
     if(out.search.cancelled||out.search.no_improvement)return out;
     if(engine.id==EngineId::qualification_probe)return out;
     if(uses_shared_refinement(engine.id)&&!out.search.refinement)return out;
+    if(uses_experimental_host_search(engine.id)&&!out.search.host_strategy_proposal)return out;
     if(engine.id==EngineId::qualification_seed&&!out.search.screen.winner)return out;
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
     std::optional<CoordinateInventory> qualification_anchor;
@@ -262,18 +297,21 @@ template<class Coordinates>
         qualification_anchor=std::invoke(coordinates,*stream[i].candidate);
         if(!qualification_anchor){out.search.refinement_unavailable=true;return out;}
     }
-    const auto proposal=uses_shared_refinement(engine.id)?adapt_v1_final_proposal(out.search,stream):
+    const auto proposal=uses_shared_refinement(engine.id)||uses_experimental_host_search(engine.id)?
+        adapt_v1_final_proposal(out.search,stream):
         adapt_qualification_seed_proposal(out.search,stream,*qualification_anchor);
     if(!proposal)return {};
     auto assessed=assess_host_final_proposal(*proposal,baseline,owners,fixed,*context,permissions,receipts);
     if(!assessed)return out;
-    out.choice=dispatch_registered_engine(engine,[&]{
-        return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
-    },[]()->std::optional<SearchFinalChoice>{return {};},[]()->std::optional<SearchFinalChoice>{
-        return SearchFinalChoice::seed;
-    },[&]{
-        return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
-    });
+    out.choice=uses_experimental_host_search(engine.id)?
+        choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total):
+        dispatch_registered_engine(engine,[&]{
+            return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
+        },[]()->std::optional<SearchFinalChoice>{return {};},[]()->std::optional<SearchFinalChoice>{
+            return SearchFinalChoice::seed;
+        },[&]{
+            return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
+        });
     if(!out.choice)return out;
     const bool refined=*out.choice==SearchFinalChoice::refined;
     const auto& final_draft=refined?proposal->candidate.draft:proposal->anchor.draft;

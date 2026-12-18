@@ -923,9 +923,19 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
                 error_=QStringLiteral("V2 requires the ordinary direct endpoint.");
                 emit changed();return false;
             }
-            const auto scope=engine_composition_==EngineComposition::v2_product?can::EngineScope::product:
+            const auto experimentalEngine=qEnvironmentVariable("RGSML_L3_EXPERIMENTAL_ENGINE").trimmed();
+            const bool experimental=experimentalEngine==QStringLiteral("V2.1")||
+                experimentalEngine==QStringLiteral("V3")||
+                experimentalEngine==QStringLiteral("V2.1+V3");
+            if(!experimentalEngine.isEmpty()&&!experimental){
+                error_=QStringLiteral("Unknown experimental AutoMatch engine.");
+                emit changed();return false;
+            }
+            const auto scope=experimental?can::EngineScope::qualification:
+                engine_composition_==EngineComposition::v2_product?can::EngineScope::product:
                 can::EngineScope::qualification;
-            const auto engine=can::resolve_engine("V2",1U,scope);
+            const auto engine=can::resolve_engine(
+                experimental?experimentalEngine.toStdString():std::string{"V2"},1U,scope);
             if(!engine){error_=QStringLiteral("V2 engine unavailable.");emit changed();return false;}
             research.engine=*engine;
             research.budget=can::v2_seed_budget();
@@ -934,7 +944,8 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
             research.budget.refinement.balanced_residual_priority=true;
             permissions.allow_existing_activation=true;
             permissions.allow_existing_band_addition=true;
-            qInfo("Sequential native qualification dispatch: engine=V2 scope=%s mask=%u cap=%u seeds=%u",
+            qInfo("Sequential native qualification dispatch: engine=%s scope=%s mask=%u cap=%u seeds=%u",
+                experimental?experimentalEngine.toUtf8().constData():"V2",
                 scope==can::EngineScope::product?"product":"qualification",
                 static_cast<unsigned>(a::candidate_requested_domains(requested)>>a::candidate_domain_shift),
                 research.budget.total_attempts,research.budget.seed_attempts);

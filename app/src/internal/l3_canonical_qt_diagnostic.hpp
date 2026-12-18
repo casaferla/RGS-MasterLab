@@ -55,7 +55,7 @@ struct QtDiagnosticResult final {
         const auto& run=search->experiment;
         if(run.diagnostic_candidate_ready())return true;
         return native_v2_owner_bridge&&existing_instance_search&&mixed_ordinary_search&&
-            run.engine.id==EngineId::v2&&registered_engine(run.engine)&&
+            uses_v2_seed_generation(run.engine.id)&&registered_engine(run.engine)&&
             run.host_summary().reconciled()&&run.host_verified_proposal_ready();
     }
     [[nodiscard]] bool uses_ordinary_instance_scope()const noexcept {
@@ -89,9 +89,9 @@ struct QtDiagnosticResult final {
     const NativeQtProductSession* ordinary_session=nullptr) {
     QtDiagnosticResult out;
     const auto selected_engine=registered_engine(experiment.engine);
-    // Both explicit V2 scopes require the mixed ordinary owner bridge.
-    // Registration alone is never permission to stage or apply a proposal.
-    const bool native_v2=experiment.engine.id==EngineId::v2&&
+    // V2 and experimental V2-family strategies require the same explicitly
+    // qualified mixed ordinary owner bridge. Registration grants no authority.
+    const bool native_v2=uses_v2_seed_generation(experiment.engine.id)&&
         qualify_live_owner_bridge&&ordinary_session&&experiment.mixed_ordinary_search&&
         experiment.existing_instance_ordinary&&!experiment.recover_legacy_ordinary;
     if(!selected_engine||(experiment.engine.id!=EngineId::v1&&!native_v2))return out;

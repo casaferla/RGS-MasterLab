@@ -9,6 +9,35 @@ namespace rgsml::app::l3_automatch::canonical {
 [[nodiscard]] inline bool valid_host_engine_result_shape(
     const SearchExperiment& result,const std::vector<SeedStreamEntry>& stream,
     const SearchBudget& budget) {
+    if(result.host_strategy_proposal) {
+        const auto& proposal=*result.host_strategy_proposal;
+        if(!valid_search_budget(budget)||
+           result.qualification_attempts>budget.total_attempts-budget.reserved_fresh_attempts||
+           result.screen.trials.size()>budget.seed_attempts||
+           result.screen.winner.has_value()!=result.screen.evidence.has_value()||
+           !result.screen.winner||*result.screen.winner>=stream.size()||
+           !stream[*result.screen.winner].candidate||
+           proposal.anchor.candidate_identity!=stream[*result.screen.winner].candidate->candidate_identity||
+           proposal.anchor_ticket.empty()||proposal.candidate_ticket.empty()||
+           proposal.candidate.candidate_identity.empty()||
+           proposal.coordinates.center_identity!=proposal.anchor.candidate_identity||
+           result.refinement||result.original_anchor||result.refinement_seed||
+           result.refinement_evidence)return false;
+        for(std::size_t i=0;i<result.screen.trials.size();++i) {
+            const auto& trial=result.screen.trials[i];
+            if(trial.stream_index>=stream.size()||!stream[trial.stream_index].candidate||
+               (trial.admissible&&!trial.measured))return false;
+            for(std::size_t j=0;j<i;++j)
+                if(result.screen.trials[j].stream_index==trial.stream_index)return false;
+        }
+        const auto& anchor_evidence=*result.screen.evidence;
+        return proposal.anchor_ticket==anchor_evidence.ticket&&
+            proposal.anchor.candidate_identity==anchor_evidence.candidate_identity&&
+            anchor_evidence.pass==QualificationPass::candidate&&anchor_evidence.admissible_diagnostic()&&
+            std::any_of(result.screen.trials.begin(),result.screen.trials.end(),[&](const auto& trial){
+                return trial.stream_index==*result.screen.winner&&trial.admissible;
+            });
+    }
     if(!valid_search_budget(budget)||
        result.qualification_attempts>budget.total_attempts-budget.reserved_fresh_attempts||
        result.screen.trials.size()>budget.seed_attempts||

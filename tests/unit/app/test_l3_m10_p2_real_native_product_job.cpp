@@ -67,6 +67,7 @@
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_canonical_native_search_experiment.hpp"
+#include "internal/l3_canonical_experimental_engine_search.hpp"
 #include "internal/l3_canonical_attempt_trace.hpp"
 #include "internal/l3_canonical_native_gold_ledger.hpp"
 #include "internal/l3_canonical_seed_coordinate_requests.hpp"
@@ -574,6 +575,13 @@ private slots:
         malformed=*unavailable;
         malformed.screen.trials.front().stream_index=stream.size();
         QVERIFY(!canonical::valid_host_engine_result_shape(malformed,stream,budget));
+        auto strategy=*unavailable;
+        const auto anchor=canonical_gain_fixture_inventory(*base,*seed);QVERIFY(anchor);
+        const auto ticket=strategy.screen.evidence->ticket;
+        strategy.host_strategy_proposal=canonical::HostStrategyProposal{*seed,*seed,ticket,ticket,*anchor};
+        QVERIFY(canonical::valid_host_engine_result_shape(strategy,stream,budget));
+        strategy.screen.trials.front().admissible=false;
+        QVERIFY(!canonical::valid_host_engine_result_shape(strategy,stream,budget));
     }
     void canonicalAdaptiveExpansionRetainsMeasuredClusterIdentity() {
         namespace m09=a::m09_frozen;
@@ -2509,6 +2517,35 @@ private slots:
         QVERIFY(canonical::coordinate_probe_rank(F::threshold_dbfs)<canonical::coordinate_probe_rank(F::frequency_hz));
         QVERIFY(canonical::coordinate_probe_rank(F::gain_db)<canonical::coordinate_probe_rank(F::q));
         QVERIFY(canonical::coordinate_probe_rank(F::p2_drive_db)<canonical::coordinate_probe_rank(F::p2_ceiling_db_tp));
+    }
+    void experimentalEngineSelectionIsQualificationOnlyAndProbeGeometryIsBounded() {
+        QVERIFY(canonical::resolve_engine("V2.1",1U,canonical::EngineScope::qualification));
+        QVERIFY(canonical::resolve_engine("V3",1U,canonical::EngineScope::qualification));
+        QVERIFY(canonical::resolve_engine("V2.1+V3",1U,canonical::EngineScope::qualification));
+        QVERIFY(!canonical::resolve_engine("V2.1",1U,canonical::EngineScope::product));
+        canonical::CoordinateInventory inventory;
+        inventory.center_identity={1U};
+        const auto linear=a::m10_frozen::CoordinateTransform::create(
+            a::m10_frozen::Transform::additive_or_linear,-6.0,6.0);
+        const auto logarithmic=a::m10_frozen::CoordinateTransform::create(
+            a::m10_frozen::Transform::positive_time_or_q_log,0.1,10.0);
+        QVERIFY(linear&&logarithmic);
+        const canonical::CoordinateRequest gainRequest{
+            canonical::Slot::input_gain,id("be000000-0000-4000-8000-000000000891"),
+            a::m09_frozen::NativeField::gain_db,{},{},{}};
+        const canonical::CoordinateRequest attackRequest{
+            canonical::Slot::transient,id("be000000-0000-4000-8000-000000000892"),
+            a::m09_frozen::NativeField::attack_amount_db,{},{},{}};
+        inventory.bindings.push_back({gainRequest,*linear,0.0,0.5,0.75,1.0});
+        inventory.bindings.push_back({attackRequest,*logarithmic,1.0,0.5,0.25,1.0});
+        const auto geometry=canonical::experimental_probe_geometry(inventory);
+        QVERIFY(geometry&&geometry->first.size()==2U&&geometry->second.size()==2U);
+        QCOMPARE(geometry->second[0],1);
+        QCOMPARE(geometry->second[1],-1);
+        QVERIFY(std::abs(geometry->first[0]-1.5)<1e-12);
+        QVERIFY(geometry->first[1]>0.0&&std::isfinite(geometry->first[1]));
+        inventory.bindings.pop_back();
+        QVERIFY(!canonical::experimental_probe_geometry(inventory));
     }
     void canonicalOptionalP2DoesNotInventTerminal() {
         const auto base=canonical_fixture(false);QVERIFY(base);

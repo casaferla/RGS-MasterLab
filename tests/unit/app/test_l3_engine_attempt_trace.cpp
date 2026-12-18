@@ -1,5 +1,6 @@
 #include "internal/l3_canonical_attempt_trace.hpp"
 #include "internal/l3_canonical_gold_decomposition.hpp"
+#include "internal/engine_v3/iso_loudness_projection.hpp"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +18,25 @@ using namespace rgsml::app::l3_automatch::canonical;
 } while (false)
 
 int main() {
+    CHECK(resolve_engine("V2.1",1U,EngineScope::qualification));
+    CHECK(resolve_engine("V3",1U,EngineScope::qualification));
+    CHECK(resolve_engine("V2.1+V3",1U,EngineScope::qualification));
+    CHECK(!resolve_engine("V2.1",1U,EngineScope::product));
+    CHECK(!resolve_engine("V3",2U,EngineScope::qualification));
+    CHECK(uses_v2_seed_generation(EngineId::hybrid));
+    const std::array<std::optional<double>,4> fixed_domains{1.0,2.0,0.5,4.0};
+    const std::array<std::optional<double>,4> measured_domains{0.5,1.0,0.25,4.0};
+    const auto tds=rgsml::app::l3_automatch::engine_v3::iso_tds_cost(
+        fixed_domains,measured_domains);
+    CHECK(tds&&*tds>0.0);
+    CHECK(rgsml::app::l3_automatch::engine_v3::iso_level_within(-12.0,-12.049));
+    CHECK(!rgsml::app::l3_automatch::engine_v3::iso_level_within(-12.0,-12.051));
+    const auto projected=rgsml::app::l3_automatch::engine_v3::iso_project_gain(
+        {0.0,0.5},{1.0,2.0},{1,1},0,-12.0,-12.0);
+    CHECK(projected&&projected->size()==2U&&(*projected)[0]==-1.0&&(*projected)[1]==0.5);
+    CHECK(!rgsml::app::l3_automatch::engine_v3::iso_project_gain(
+        {0.0,0.5},{1e-8,2.0},{1,1},0,-12.0,-12.0));
+
     rgsml::app::l3_automatch::m10_frozen::ExactCacheBytes parent{1U};
     rgsml::app::l3_automatch::m10_frozen::ExactCacheBytes candidate_a{2U};
     rgsml::app::l3_automatch::m10_frozen::ExactCacheBytes candidate_b{3U};

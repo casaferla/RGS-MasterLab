@@ -44,7 +44,8 @@ struct MixedOrdinaryNativeSearch final {
     const auto stage=[&](const char* value){if(diagnostic_stage)*diagnostic_stage=value;};
     stage("engine_selection");
     if(!registered_engine(engine)||
-       (!uses_shared_refinement(engine.id)&&engine.id!=EngineId::qualification_seed)||
+       (!uses_shared_refinement(engine.id)&&engine.id!=EngineId::qualification_seed&&
+        !uses_experimental_host_search(engine.id))||
        (!uses_shared_refinement(engine.id)&&parallel))return {};
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     stage("qualification_context");
@@ -72,13 +73,9 @@ struct MixedOrdinaryNativeSearch final {
         effective_budget,allowed,project_ids,p2_policy};
     std::vector<V2FrequencyAuthority> authority;
     stage("seed_dispatch");
-    auto stream=dispatch_registered_engine(engine,[&]{
-        return build_engine_v1_mixed_seeds(seed_request,allocate,derive_bank,cancellation);
-    },[]()->std::optional<MixedOrdinarySeedStream>{return {};},[&]{
-        return build_qualification_existing_seeds(seed_request,cancellation);
-    },[&]{
-        // Capture the immutable M09 interval evidence while deriving the
-        // bank once. V1 and its allocation order stay unchanged.
+    const auto build_v2_seeds=[&]{
+        // All V2-family experiments reuse the same legal host seed bank;
+        // only canonical V2 receives its complement-specific budget.
         std::optional<m09_frozen::NativeFamilySeedBank> retained_bank;
         const auto v2_bank=[&](auto checked_allocate,const auto& protected_ids){
             auto bank=derive_bank(checked_allocate,protected_ids);
@@ -91,8 +88,6 @@ struct MixedOrdinaryNativeSearch final {
             return bank;
         };
         stage("v2_mixed_seeds");
-        // Share one owner allocation collision ledger across the entire
-        // V2 operation, including unscheduled M09/PEQ hypotheses.
         const auto protected_ids=seed_protected_ids(baseline,project_ids);
         if(!protected_ids)return std::optional<MixedOrdinarySeedStream>{};
         std::set<core::Uuid> issued(protected_ids->begin(),protected_ids->end());
@@ -118,13 +113,16 @@ struct MixedOrdinaryNativeSearch final {
            !insert_v2_m19_compensated_tonal_seed(seed_request,*proposed,fixed,amount,cancellation)||
            !insert_v2_backoff_tonal_seed(seed_request,*proposed,cancellation,&fixed,&amount))
             return std::optional<MixedOrdinarySeedStream>{};
-        // Diagnostic headroom experiments retain their predeclared arms.
-        // Ordinary V2 uses the same candidate qualification and budget.
         stage("v2_mbeq_augmentation");
         if(!headroom_experiment&&!insert_v2_mbeq_seed(seed_request,*proposed,fixed,amount,
             operation_allocate,cancellation))return std::optional<MixedOrdinarySeedStream>{};
         return proposed;
-    });
+    };
+    auto stream=dispatch_registered_engine(engine,[&]{
+        return build_engine_v1_mixed_seeds(seed_request,allocate,derive_bank,cancellation);
+    },[]()->std::optional<MixedOrdinarySeedStream>{return {};},[&]{
+        return build_qualification_existing_seeds(seed_request,cancellation);
+    },build_v2_seeds,build_v2_seeds,build_v2_seeds,build_v2_seeds);
     if(!stream)return {};
     if(headroom_experiment){
         stage("operating_headroom_experiment");
@@ -154,7 +152,7 @@ struct MixedOrdinaryNativeSearch final {
         generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,effective_budget,allowed,
         [&](const CandidateDraft& selected)->std::optional<CoordinateInventory>{
             if(auto anchor=out.stream.anchor_for(selected))return anchor;
-            if(engine.id!=EngineId::v2)return {};
+            if(!uses_v2_seed_generation(engine.id))return {};
             return v2_complement_anchor(seed_request,out.stream,selected,authority,cancellation);
         },cancellation,parallel,preview,engine,attempt_trace,gold_diagnostic);
     if(!out.experiment)return {};

@@ -1,0 +1,268 @@
+#pragma once
+#include "engine_v3/iso_loudness_projection.hpp"
+#include "engine_v3/multi_secant_nomination.hpp"
+#include "l3_canonical_engine_final_proposal.hpp"
+#include "l3_canonical_engine_search_contract.hpp"
+#include "l3_canonical_host_final_assessment.hpp"
+#include "l3_canonical_search_experiment.hpp"
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace rgsml::app::l3_automatch::canonical {
+enum class ExperimentalSearchKind : std::uint8_t { v21, v3, hybrid };
+
+struct ExperimentalCandidate final {
+    CandidateDraft draft;
+    NativeDraftQualification evidence;
+};
+
+[[nodiscard]] inline std::optional<std::pair<std::vector<double>,std::vector<int>>>
+experimental_probe_geometry(const CoordinateInventory& inventory) {
+    const auto n=inventory.bindings.size();
+    if(n<2U||n>8U)return {};
+    std::vector<double> radii;
+    std::vector<int> signs;
+    radii.reserve(n);signs.reserve(n);
+    for(const auto& binding:inventory.bindings) {
+        const auto room_up=1.0-binding.initial_u;
+        const auto room_down=binding.initial_u;
+        const int sign=binding.reference_u>binding.initial_u?1:
+            binding.reference_u<binding.initial_u?-1:
+            room_up>=room_down?1:-1;
+        const auto room=sign>0?room_up:room_down;
+        const auto fraction=(std::min)(0.125,room);
+        if(!std::isfinite(fraction)||fraction<=0.0)return {};
+        const auto physical=binding.transform.from_normalized(
+            binding.initial_u+static_cast<double>(sign)*fraction);
+        if(!physical)return {};
+        const auto radius=std::abs(*physical-binding.initial_physical);
+        if(!std::isfinite(radius)||radius<=0.0)return {};
+        radii.push_back(radius);signs.push_back(sign);
+    }
+    return std::pair{std::move(radii),std::move(signs)};
+}
+
+[[nodiscard]] inline bool experimental_receipt_usable(
+    const NativeDraftQualification& evidence,const CandidateDraft& draft) {
+    return evidence.admissible_diagnostic()&&evidence.pass==QualificationPass::candidate&&
+        evidence.candidate_identity==draft.candidate_identity&&!evidence.ticket.empty();
+}
+
+template<class Evaluate,class Coordinates>
+[[nodiscard]] inline std::optional<SearchExperiment> run_experimental_engine_search(
+    ExperimentalSearchKind kind,const EngineSearchRequest& request,
+    const Baseline& baseline,const m10_frozen::P2NativeProductWorkerScope& owners,
+    const OriginalPreparedReferenceNativeFacts& originals,
+    const m11_frozen::NativeFixedPopulation& fixed_population,
+    const QualificationContext& context,
+    const HostReceiptStore<NativeDraftQualification>& receipts,
+    Evaluate&& evaluate,Coordinates&& coordinates,
+    const std::atomic<bool>* cancellation=nullptr) {
+    (void)originals;
+    if(!valid_search_budget(request.budget)||request.budget.complement_attempts||
+       request.budget.peak_repair_attempts||request.budget.tonal_gain_attempts||
+       request.budget.mbeq_repair_attempts)return {};
+    SearchExperiment out;
+    const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
+    const auto screen=screen_canonical_seeds(request.stream,request.fixed,
+        request.budget.seed_attempts,[&](const CandidateDraft& draft) {
+            ++out.qualification_attempts;
+            return std::invoke(evaluate,draft);
+        },cancellation);
+    if(!screen)return {};
+    out.screen=*screen;
+    out.cancelled=screen->cancelled;
+    if(stopped()||out.cancelled)return out;
+    if(!screen->winner||!screen->evidence)return out;
+    const auto winner=*screen->winner;
+    if(winner>=request.stream.size()||!request.stream[winner].candidate)return {};
+    const auto& anchor=*request.stream[winner].candidate;
+    const auto& anchor_evidence=*screen->evidence;
+    if(!experimental_receipt_usable(anchor_evidence,anchor))return {};
+    auto inventory=std::invoke(coordinates,anchor);
+    if(!inventory||inventory->center_identity!=anchor.candidate_identity)return {};
+
+    std::vector<m10_frozen::ExactCacheBytes> seen;
+    seen.reserve(screen->trials.size()+request.budget.refinement.max_attempts);
+    for(const auto& trial:screen->trials) {
+        if(trial.stream_index>=request.stream.size()||!request.stream[trial.stream_index].candidate)return {};
+        seen.push_back(request.stream[trial.stream_index].candidate->candidate_identity);
+    }
+    std::size_t refinement_issues=0U;
+    const auto refinement_limit=(std::min)(
+        static_cast<std::size_t>(request.budget.refinement.max_attempts),
+        static_cast<std::size_t>(request.budget.total_attempts-request.budget.reserved_fresh_attempts)-
+            screen->trials.size());
+    const auto measure_once=[&](const CandidateDraft& draft)->std::optional<NativeDraftQualification> {
+        if(stopped()||draft.candidate_identity.empty())return {};
+        const auto prior=std::find(seen.begin(),seen.end(),draft.candidate_identity);
+        if(prior!=seen.end()) {
+            const auto receipt=receipts.find_unique([&](const auto& observed) {
+                return observed.candidate_identity==draft.candidate_identity&&
+                    observed.context&&observed.context->matches(context)&&
+                    observed.pass==QualificationPass::candidate&&observed.admissible_diagnostic();
+            });
+            return receipt?std::optional<NativeDraftQualification>{*receipt}:std::nullopt;
+        }
+        if(refinement_issues>=refinement_limit)return {};
+        seen.push_back(draft.candidate_identity);
+        ++refinement_issues;
+        return std::invoke(evaluate,draft);
+    };
+
+    const auto geometry=experimental_probe_geometry(*inventory);
+    if(!geometry)return {};
+    const auto& radii=geometry->first;
+    const auto& signs=geometry->second;
+    const auto fixed_cost=m10_frozen::diagnostic_native_target_loss(
+        fixed_population,fixed_population.measured_fixed,context.amount,
+        request.corrective);
+    if(!fixed_cost.valid_measured())return {};
+
+    const auto run_v21=[&]()->std::optional<ExperimentalCandidate> {
+        if(!std::all_of(context.requested.begin(),context.requested.end(),[](bool value){return value;}))
+            return {};
+        std::optional<std::size_t> gain_axis;
+        for(std::size_t i=0;i<inventory->bindings.size();++i) {
+            const auto& binding=inventory->bindings[i];
+            if(binding.request.slot==Slot::input_gain&&
+               binding.request.field==m09_frozen::NativeField::gain_db) {
+                if(gain_axis)return {};
+                gain_axis=i;
+            }
+        }
+        if(!gain_axis||!engine_v3::multi_secant_retained_p2_allowed(
+            baseline,anchor,*inventory,request.permissions,false))return {};
+        const auto target_lufs=anchor_evidence.integrated_lufs;
+        const auto anchor_tds=engine_v3::iso_tds_cost(
+            fixed_cost.domain_loss,anchor_evidence.target.domain_loss);
+        if(!target_lufs||!std::isfinite(*target_lufs)||!anchor_tds)return {};
+        auto best=ExperimentalCandidate{anchor,anchor_evidence};
+        auto best_tds=*anchor_tds;
+        std::vector<double> incumbent(inventory->bindings.size(),0.0);
+        std::optional<double> gain_slope;
+        auto calibration=incumbent;
+        calibration[*gain_axis]=static_cast<double>(signs[*gain_axis]);
+        if(const auto draft=engine_v3::multi_secant_draft(
+            baseline,anchor,*inventory,radii,calibration)) {
+            const auto measured=measure_once(*draft);
+            if(measured&&experimental_receipt_usable(*measured,*draft)&&
+               measured->integrated_lufs&&std::isfinite(*measured->integrated_lufs)) {
+                const auto slope=(*measured->integrated_lufs-*target_lufs)/calibration[*gain_axis];
+                if(std::isfinite(slope)&&std::abs(slope)>=1e-6)gain_slope=slope;
+            }
+        }
+        const auto consider=[&](const std::vector<double>& fractions,std::size_t axis) {
+            const auto draft=engine_v3::multi_secant_draft(
+                baseline,anchor,*inventory,radii,fractions);
+            if(!draft)return;
+            const auto measured=measure_once(*draft);
+            if(!measured||!experimental_receipt_usable(*measured,*draft)||
+               !measured->integrated_lufs||
+               !engine_v3::iso_level_within(measured->integrated_lufs,*target_lufs))return;
+            const auto tds=engine_v3::iso_tds_cost(fixed_cost.domain_loss,measured->target.domain_loss);
+            if(!tds||!(*tds+1e-12<best_tds))return;
+            best={*draft,*measured};best_tds=*tds;incumbent=fractions;
+            (void)axis;
+        };
+        for(const double step:{1.0,0.5}) {
+            for(std::size_t axis=0;axis<inventory->bindings.size();++axis) {
+                if(axis==*gain_axis||stopped()||refinement_issues>=refinement_limit)continue;
+                auto next=incumbent;
+                next[axis]=step*static_cast<double>(signs[axis]);
+                if(next==incumbent)continue;
+                const auto draft=engine_v3::multi_secant_draft(
+                    baseline,anchor,*inventory,radii,next);
+                if(!draft)continue;
+                const auto measured=measure_once(*draft);
+                if(measured&&experimental_receipt_usable(*measured,*draft)&&
+                   measured->integrated_lufs) {
+                    const auto tds=engine_v3::iso_tds_cost(
+                        fixed_cost.domain_loss,measured->target.domain_loss);
+                    if(tds&&engine_v3::iso_level_within(measured->integrated_lufs,*target_lufs)&&
+                       *tds+1e-12<best_tds) {
+                        best={*draft,*measured};best_tds=*tds;incumbent=next;
+                    } else if(gain_slope&&refinement_issues<refinement_limit&&
+                              !engine_v3::iso_level_within(measured->integrated_lufs,*target_lufs)) {
+                        const auto correction=incumbent[*gain_axis]+
+                            (*target_lufs-*measured->integrated_lufs)/ *gain_slope;
+                        if(std::isfinite(correction)&&std::abs(correction)<=1.0&&
+                           !(signs[*gain_axis]<0&&correction>0.0)) {
+                            auto corrected=next;corrected[*gain_axis]=correction;
+                            consider(corrected,axis);
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    };
+
+    const auto run_v3=[&]()->std::optional<ExperimentalCandidate> {
+        if(!std::all_of(context.requested.begin(),context.requested.end(),[](bool value){return value;})||
+           !engine_v3::multi_secant_retained_p2_allowed(
+               baseline,anchor,*inventory,request.permissions,false))return {};
+        const auto probes=engine_v3::multi_secant_probes(
+            baseline,anchor,*inventory,radii,signs);
+        if(!probes||probes->size()!=inventory->bindings.size()+1U)return {};
+        std::vector<std::string> tickets;
+        tickets.reserve(probes->size());
+        tickets.push_back(anchor_evidence.ticket);
+        std::vector<m10_frozen::ExactCacheBytes> excluded;
+        for(const auto& entry:request.stream)
+            if(entry.candidate&&entry.candidate->candidate_identity!=anchor.candidate_identity)
+                excluded.push_back(entry.candidate->candidate_identity);
+        for(std::size_t i=1;i<probes->size();++i) {
+            if(stopped()||refinement_issues>=refinement_limit)return {};
+            const auto measured=measure_once((*probes)[i]);
+            if(!measured||!experimental_receipt_usable(*measured,(*probes)[i]))return {};
+            tickets.push_back(measured->ticket);
+        }
+        const auto nomination=engine_v3::nominate_multi_secant(
+            baseline,anchor,*inventory,radii,request.permissions,owners,fixed_population,
+            context,receipts,tickets,cancellation,signs,excluded);
+        if(!nomination||stopped()||nomination->draft.candidate_identity==anchor.candidate_identity)return {};
+        const auto measured=measure_once(nomination->draft);
+        if(!measured||!experimental_receipt_usable(*measured,nomination->draft))return {};
+        return ExperimentalCandidate{nomination->draft,*measured};
+    };
+
+    std::optional<ExperimentalCandidate> v21,v3;
+    if(kind==ExperimentalSearchKind::hybrid) {
+        v3=run_v3();
+        if(!stopped())v21=run_v21();
+    }else if(kind==ExperimentalSearchKind::v3) {
+        v3=run_v3();
+    }else {
+        v21=run_v21();
+    }
+    if(stopped()){out.cancelled=true;return out;}
+    auto selected=ExperimentalCandidate{anchor,anchor_evidence};
+    auto selected_total=assess_host_final_proposal(
+        EngineFinalProposal{{anchor,anchor_evidence.ticket},{anchor,anchor_evidence.ticket},*inventory},
+        baseline,owners,fixed_population,context,request.permissions,receipts);
+    if(!selected_total)return {};
+    const auto consider_route=[&](const std::optional<ExperimentalCandidate>& candidate)->bool {
+        if(!candidate)return true;
+        const auto assessed=assess_host_final_proposal(
+            EngineFinalProposal{{anchor,anchor_evidence.ticket},
+                {candidate->draft,candidate->evidence.ticket},*inventory},
+            baseline,owners,fixed_population,context,request.permissions,receipts);
+        if(!assessed)return false;
+        if(choose_final_diagnostic(selected_total->candidate_total,assessed->candidate_total)==
+           SearchFinalChoice::refined) {
+            selected=*candidate;
+            selected_total=assessed;
+        }
+        return true;
+    };
+    if(!consider_route(v21)||!consider_route(v3))return {};
+    out.host_strategy_proposal=HostStrategyProposal{
+        anchor,selected.draft,anchor_evidence.ticket,selected.evidence.ticket,*inventory};
+    return out;
+}
+} // namespace rgsml::app::l3_automatch::canonical
