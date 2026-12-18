@@ -1840,15 +1840,35 @@ ApplicationWindow {
         }
         onRejected: root.m18PendingExportFormatIndex = -1
     }
-    Dialog {
+    StudioProductDialog {
         id: m18ExportFormatDialog
+        accentColor: root.accent
         objectName: "m18ExportFormatDialog"
         parent: Overlay.overlay
         anchors.centerIn: parent
         title: "Export Master · WAV format"
         modal: true
         width: Math.min(420, root.width - 48)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        closePolicy: Popup.CloseOnEscape
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            StudioButton {
+                objectName: "m18ExportFormatCancelButton"
+                text: "Cancel"
+                accentColor: root.accent
+                Layout.bottomMargin: 8
+                onClicked: m18ExportFormatDialog.reject()
+            }
+            StudioButton {
+                objectName: "m18ExportFormatContinueButton"
+                text: "Continue"
+                tone: "primary"
+                accentColor: root.accent
+                Layout.rightMargin: 14; Layout.bottomMargin: 8
+                onClicked: m18ExportFormatDialog.accept()
+            }
+        }
         contentItem: ColumnLayout {
             spacing: 10
             Label {
@@ -1878,8 +1898,9 @@ ApplicationWindow {
 
     // X/Alt+F4 is NOT permission to retry an absent Windows DEVICE.
     // Keep the in-RAM M17 MASTER or explicitly discard on shutdown.
-    Dialog {
+    StudioProductDialog {
         id: m17RecoveryExitDialog
+        accentColor: root.accent
         objectName: "m17RecoveryExitConfirmation"
         modal: true
         focus: true
@@ -1887,11 +1908,11 @@ ApplicationWindow {
         anchors.centerIn: parent
         width: Math.min(500, root.width - 36)
         closePolicy: Popup.CloseOnEscape
-        ColumnLayout {
-            anchors.fill: parent
+        contentItem: ColumnLayout {
             spacing: 12
             Label {
                 Layout.fillWidth: true
+                color: root.textPrimary
                 wrapMode: Text.WordWrap
                 text: "Windows could not verify a safe return from Master "
                     + "listening to the Source device. Your prepared Master "
@@ -1900,13 +1921,16 @@ ApplicationWindow {
             }
             RowLayout {
                 Layout.fillWidth: true
-                Button {
+                StudioButton {
+                    accentColor: root.accent
+                    tone: "primary"
                     objectName: "m17KeepRecoverySessionButton"
                     text: "Keep working"
                     onClicked: m17RecoveryExitDialog.close()
                 }
                 Item { Layout.fillWidth: true }
-                Button {
+                StudioButton {
+                    accentColor: root.error
                     objectName: "m17DiscardRecoverySessionButton"
                     text: "Discard unsaved Master and exit"
                     onClicked: {
@@ -4858,15 +4882,35 @@ ApplicationWindow {
         }
     }
 
-    Dialog {
+    StudioProductDialog {
         id: limitedMemoryConfirmation
+        accentColor: root.accent
         objectName: "transportMasterMemoryConfirmation"
         parent: Overlay.overlay
         anchors.centerIn: parent
         modal: true
         title: "Master listening · memory headroom"
         width: Math.min(460, root.width - 48)
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        closePolicy: Popup.CloseOnEscape
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            StudioButton {
+                objectName: "transportMasterMemoryCancelButton"
+                text: "Cancel"
+                accentColor: root.accent
+                Layout.bottomMargin: 8
+                onClicked: limitedMemoryConfirmation.reject()
+            }
+            StudioButton {
+                objectName: "transportMasterMemoryRetryButton"
+                text: "Retry"
+                tone: "primary"
+                accentColor: root.accent
+                Layout.rightMargin: 14; Layout.bottomMargin: 8
+                onClicked: limitedMemoryConfirmation.accept()
+            }
+        }
         contentItem: Label {
             padding: 12
             color: root.textPrimary
