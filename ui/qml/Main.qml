@@ -2184,7 +2184,7 @@ ApplicationWindow {
                         }
                     }
                 }
-                StudioIconButton { id: zoomOutButton; accentColor: root.accent; objectName: "waveformZoomOutButton"; iconKind: "zoom-out"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: stopButton; KeyNavigation.tab: zoomControl; onClicked: root.displayedWaveform.zoomOut(); Accessible.name: "Zoom out Source waveform" }
+                TransportButton { id: zoomOutButton; accentColor: root.accent; objectName: "waveformZoomOutButton"; iconKind: "zoom-out"; compact: true; diameterOverride: 32; glyphOverride: 18; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: stopButton; KeyNavigation.tab: zoomControl; onClicked: root.displayedWaveform.zoomOut(); Accessible.name: "Zoom out Source waveform" }
                 Slider {
                     id: zoomControl
                     objectName: "waveformZoomControl"
@@ -2201,8 +2201,8 @@ ApplicationWindow {
                     background: Rectangle { x: zoomControl.leftPadding; y: zoomControl.topPadding + zoomControl.availableHeight / 2 - height / 2; width: zoomControl.availableWidth; height: 6; radius: 3; color: "#253642" }
                     handle: Rectangle { x: zoomControl.leftPadding + zoomControl.visualPosition * (zoomControl.availableWidth - width); y: zoomControl.topPadding + zoomControl.availableHeight / 2 - height / 2; width: 14; height: 14; radius: 7; color: zoomControl.enabled ? "#DDE6F3" : "#586773"; border.color: zoomControl.activeFocus ? root.accent : "#253642"; border.width: zoomControl.activeFocus ? 2 : 1 }
                 }
-                StudioIconButton { id: zoomInButton; accentColor: root.accent; objectName: "waveformZoomInButton"; iconKind: "zoom-in"; enabled: root.displayedWaveform.canNavigate && root.displayedWaveform.zoomPosition < 1.0; KeyNavigation.backtab: zoomControl; KeyNavigation.tab: fitSourceButton; onClicked: root.displayedWaveform.zoomIn(); Accessible.name: "Zoom in Source waveform" }
-                StudioIconButton { id: fitSourceButton; accentColor: root.accent; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: auditionTargetSelector.firstTarget; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
+                TransportButton { id: zoomInButton; accentColor: root.accent; objectName: "waveformZoomInButton"; iconKind: "zoom-in"; compact: true; diameterOverride: 32; glyphOverride: 18; enabled: root.displayedWaveform.canNavigate && root.displayedWaveform.zoomPosition < 1.0; KeyNavigation.backtab: zoomControl; KeyNavigation.tab: fitSourceButton; onClicked: root.displayedWaveform.zoomIn(); Accessible.name: "Zoom in Source waveform" }
+                TransportButton { id: fitSourceButton; accentColor: root.accent; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; compact: true; diameterOverride: 32; glyphOverride: 18; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: auditionTargetSelector.firstTarget; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
                 Item { objectName: "controlStripElasticCenter"; Layout.fillWidth: true }
                 AuditionSourceSelector { id: auditionTargetSelector; enabled: true; masteringWorkspace: root.masteringWorkspace; targetSwitchHandler: function(target) { return root.requestAuditionTarget(target) }; objectName: "headerAuditionTargetSelector"; Layout.preferredWidth: implicitWidth; Layout.alignment: Qt.AlignVCenter; previousTabItem: fitSourceButton; nextTabItem: auditionStartEditor.firstField }
             }
