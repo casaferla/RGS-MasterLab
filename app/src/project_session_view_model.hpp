@@ -427,12 +427,18 @@ private:
     void publish_error(const core::Error& error);
     void clear_error();
     void invalidate_private_canonical_history() noexcept;
-    [[nodiscard]] bool ordinary_topology_edit_available() const;
+    enum class OrdinaryTopologyChange { removal, reset };
+    [[nodiscard]] bool ordinary_topology_edit_available(bool allowUnsavedReset=false) const;
+    [[nodiscard]] QString prepare_ordinary_reset_confirmation();
+    void cancel_ordinary_reset_confirmation(const QString& token);
+    [[nodiscard]] core::Status reset_ordinary_dsp_chain(const QString& token);
+    [[nodiscard]] bool ordinary_reset_history_kind() const noexcept;
     [[nodiscard]] core::Status remove_ordinary_dsp(const dsp::ModuleInstanceId& id);
     [[nodiscard]] bool ordinary_removal_history_available(bool redo) const;
     [[nodiscard]] core::Status change_ordinary_removal_history(bool redo);
     [[nodiscard]] core::Status commit_ordinary_topology_change(
-        MasteringChainState replacement,bool history_step,bool redo);
+        MasteringChainState replacement,bool history_step,bool redo,
+        OrdinaryTopologyChange kind=OrdinaryTopologyChange::removal);
     void on_source_changed();
     void on_gold_changed();
     void on_region_changed();
@@ -477,14 +483,26 @@ private:
     std::uint64_t m12ProductOwnershipEpoch_{1U};
     // One exact, session-local topology Undo/Redo record. Any subsequent
     // unrelated owner/graph/project change makes it inapplicable.
-    struct OrdinaryRemovalHistory final {
+    struct OrdinaryTopologyHistory final {
         std::shared_ptr<const MasteringChainState> before,after,expected;
         project::ProjectSnapshot expectedProject;
         std::shared_ptr<const render::RenderResult> prepared;
         std::uint64_t epoch{};
-        bool removed{true};
+        bool applied{true};
+        OrdinaryTopologyChange kind{OrdinaryTopologyChange::removal};
     };
-    std::optional<OrdinaryRemovalHistory> ordinaryRemovalHistory_;
+    std::optional<OrdinaryTopologyHistory> ordinaryTopologyHistory_;
+    // One consumed owner-scoped confirmation, never a QML-held graph or
+    // mutation lease. A changed owner/graph/prepared PCM forces reconfirmation.
+    struct OrdinaryResetConfirmation final {
+        QString token;
+        std::shared_ptr<const MasteringChainState> graph;
+        std::weak_ptr<const render::RenderResult> prepared;
+        std::uint64_t epoch{};
+        std::optional<core::Uuid> projectId,sourceId;
+    };
+    std::optional<OrdinaryResetConfirmation> ordinaryResetConfirmation_;
+    std::uint64_t ordinaryResetSerial_{};
     std::shared_ptr<const l3_automatch::canonical::CleanHistoryCursor> canonicalHistory_;
     std::uint64_t canonicalHistoryEpoch_{};
     std::shared_ptr<const render::RenderResult> canonicalHistoryPrepared_;

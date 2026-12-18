@@ -43,6 +43,7 @@
 
 #include <QFileInfo>
 #include <QPointer>
+#include <QScopedValueRollback>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QThread>
@@ -647,6 +648,15 @@ ProjectSessionViewModel::ProjectSessionViewModel(
                     core::ErrorCode::InvalidState,"ORDINARY_REMOVE_OWNER_DESTROYED"});
                 return owner->change_ordinary_removal_history(redo);
             });
+        adapterModel_->bindOrdinaryResetHandler(
+            [owner]{return owner&&owner->ordinary_topology_edit_available(true);},
+            [owner]{return owner?owner->prepare_ordinary_reset_confirmation():QString{};},
+            [owner](const QString& token){if(owner)owner->cancel_ordinary_reset_confirmation(token);},
+            [owner](const QString& token){
+                if(!owner)return core::Status::failure(core::Error{
+                    core::ErrorCode::InvalidState,"ORDINARY_RESET_OWNER_DESTROYED"});
+                return owner->reset_ordinary_dsp_chain(token);
+            },[owner]{return owner&&owner->ordinary_reset_history_kind();});
         // Availability follows owner and transport, not only adapter rebuild.
         connect(this,&ProjectSessionViewModel::changed,adapterModel_,
             &DspChainAdapterModel::ordinaryRemovalAvailabilityChanged);
@@ -869,24 +879,27 @@ bool ProjectSessionViewModel::setAutoMatchAmounts(const QVariantList& values)
 
 void ProjectSessionViewModel::invalidate_private_canonical_history() noexcept
 {
-    ordinaryRemovalHistory_.reset();
+    ordinaryTopologyHistory_.reset();
+    ordinaryResetConfirmation_.reset();
     canonicalHistory_.reset();
     canonicalHistoryPrepared_.reset();
     canonicalHistoryEpoch_=0U;
 }
 
-bool ProjectSessionViewModel::ordinary_topology_edit_available() const
+bool ProjectSessionViewModel::ordinary_topology_edit_available(bool allowUnsavedReset) const
 {
     if(QThread::currentThread()!=thread()||m18ProjectOperationActive_||
-       isCommittingProjectOpen_||degraded_||!opened_||!sessionChainMaterialized_||
-       !projectId_||!sourceId_||!masteringChainState_||!previewController_||
+       isCommittingProjectOpen_||degraded_||
+       (!allowUnsavedReset&&(!opened_||!projectId_||!sourceId_))||
+       (opened_&&!sessionChainMaterialized_)||
+       !masteringChainState_||!previewController_||
        !adapterModel_||!playback_||!source_||!source_->source_resource()||
        !m18ProjectSaveBatchBegin_||!masteringChainState_->m18_chain_admission_installed()||
        manualTransferHistory_||m12RetiredReplayIdentity_||
        !m12UndoHistory_.empty()||!m12RedoHistory_.empty()||
        previewController_->private_m12_product_preview_ticket()||
        previewController_->private_manual_transfer_preview_ticket()||
-       opened_->document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
+       (opened_&&opened_->document().referenceMatch!=project::OpaqueJsonValue::empty_object())||
        m12ProductOwnershipEpoch_==(std::numeric_limits<std::uint64_t>::max)())return false;
     const auto transport=playback_->playback_snapshot();
     const auto& provider=previewController_->snapshot_provider();
@@ -894,11 +907,72 @@ bool ProjectSessionViewModel::ordinary_topology_edit_available() const
         provider&&provider()!=nullptr;
 }
 
+QString ProjectSessionViewModel::prepare_ordinary_reset_confirmation()
+{
+    if(QThread::currentThread()!=thread())return {};
+    ordinaryResetConfirmation_.reset();
+    if(!ordinary_topology_edit_available(true)||
+       ordinaryResetSerial_==(std::numeric_limits<std::uint64_t>::max)())return {};
+    const auto& provider=previewController_->snapshot_provider();
+    const auto prepared=provider();
+    const auto token=QString::number(static_cast<qulonglong>(++ordinaryResetSerial_));
+    ordinaryResetConfirmation_=OrdinaryResetConfirmation{token,
+        std::make_shared<const MasteringChainState>(*masteringChainState_),prepared,
+        m12ProductOwnershipEpoch_,projectId_,sourceId_};
+    return token;
+}
+
+void ProjectSessionViewModel::cancel_ordinary_reset_confirmation(const QString& token)
+{
+    if(QThread::currentThread()==thread()&&ordinaryResetConfirmation_&&
+       ordinaryResetConfirmation_->token==token)ordinaryResetConfirmation_.reset();
+}
+
+core::Status ProjectSessionViewModel::reset_ordinary_dsp_chain(const QString& token)
+{
+    const auto fail=[](const char* reason){return core::Status::failure(core::Error{
+        core::ErrorCode::InvalidState,reason});};
+    if(QThread::currentThread()!=thread()||!ordinaryResetConfirmation_||token.isEmpty()||
+       ordinaryResetConfirmation_->token!=token)return fail("ORDINARY_RESET_CONFIRMATION_REQUIRED");
+    auto confirmed=std::move(*ordinaryResetConfirmation_);
+    ordinaryResetConfirmation_.reset();
+    if(!ordinary_topology_edit_available(true)||!confirmed.graph||
+       confirmed.epoch!=m12ProductOwnershipEpoch_||confirmed.projectId!=projectId_||
+       confirmed.sourceId!=sourceId_)return fail("ORDINARY_RESET_CONFIRMATION_STALE");
+    const auto prepared=confirmed.prepared.lock();
+    const auto& live=*masteringChainState_;
+    const auto registry=live.registry_snapshot();
+    if(!prepared||previewController_->snapshot_provider()()!=prepared||!registry||
+       confirmed.graph->registry_snapshot()!=registry||
+       confirmed.graph->chain_id()!=live.chain_id()||
+       confirmed.graph->chain().revision()!=live.chain().revision())
+        return fail("ORDINARY_RESET_CONFIRMATION_STALE");
+    namespace m=l3_automatch::m10_frozen;
+    const auto current=m::exact_native_graph_content(live.chain(),live.execution_bindings(),*registry);
+    const auto expected=m::exact_native_graph_content(confirmed.graph->chain(),
+        confirmed.graph->execution_bindings(),*registry);
+    if(!current||!expected||*current!=*expected)return fail("ORDINARY_RESET_CONFIRMATION_STALE");
+    auto staged=live.prepare_ordinary_reset_state();
+    if(!staged)return core::Status::failure(*staged.error());
+    // An already-default chain neither consumes a Product mutation lease
+    // nor replaces an unrelated genuine Undo/Redo entry.
+    if(staged.value()->chain().revision()==live.chain().revision())
+        return core::Status::success();
+    return commit_ordinary_topology_change(std::move(*staged.value()),false,false,
+        OrdinaryTopologyChange::reset);
+}
+
+bool ProjectSessionViewModel::ordinary_reset_history_kind() const noexcept
+{
+    return QThread::currentThread()==thread()&&ordinaryTopologyHistory_&&
+        ordinaryTopologyHistory_->kind==OrdinaryTopologyChange::reset;
+}
+
 bool ProjectSessionViewModel::ordinary_removal_history_available(bool redo) const
 {
-    if(!ordinary_topology_edit_available()||!ordinaryRemovalHistory_)return false;
-    const auto& h=*ordinaryRemovalHistory_;
-    if(redo==h.removed||h.epoch!=m12ProductOwnershipEpoch_||
+    if(!ordinary_topology_edit_available()||!ordinaryTopologyHistory_)return false;
+    const auto& h=*ordinaryTopologyHistory_;
+    if(redo==h.applied||h.epoch!=m12ProductOwnershipEpoch_||
        !h.expected||!opened_||
        !l3_automatch::m12_frozen::m12_exact_project_snapshot_equal(h.expectedProject,*opened_))
         return false;
@@ -927,7 +1001,7 @@ core::Status ProjectSessionViewModel::change_ordinary_removal_history(bool redo)
 {
     if(!ordinary_removal_history_available(redo))return core::Status::failure(core::Error{
         core::ErrorCode::InvalidState,"ORDINARY_REMOVE_HISTORY_STALE"});
-    const auto& h=*ordinaryRemovalHistory_;
+    const auto& h=*ordinaryTopologyHistory_;
     const auto target=redo?h.after:h.before;
     const auto registry=masteringChainState_->registry_snapshot();
     const auto revision=masteringChainState_->chain().revision();
@@ -939,21 +1013,26 @@ core::Status ProjectSessionViewModel::change_ordinary_removal_history(bool redo)
         revision+1U,{nodes.begin(),nodes.end()});
     if(!graph)return core::Status::failure(*graph.error());
     const auto primary=l3_automatch::canonical::ordinary_primary_identity_of(*target);
-    auto staged=MasteringChainState::restore_ordinary_instance_graph(registry,target->chain_id(),
-        *graph.value(),target->execution_bindings(),primary.ids);
+    auto staged=h.kind==OrdinaryTopologyChange::reset
+        ?masteringChainState_->prepare_explicit_manual_preset_state(*graph.value(),target->execution_bindings())
+        :MasteringChainState::restore_ordinary_instance_graph(registry,target->chain_id(),
+            *graph.value(),target->execution_bindings(),primary.ids);
     if(!staged)return core::Status::failure(*staged.error());
-    return commit_ordinary_topology_change(std::move(*staged.value()),true,redo);
+    return commit_ordinary_topology_change(std::move(*staged.value()),true,redo,h.kind);
 }
 
 core::Status ProjectSessionViewModel::commit_ordinary_topology_change(
-    MasteringChainState replacement,bool history_step,bool redo)
+    MasteringChainState replacement,bool history_step,bool redo,OrdinaryTopologyChange kind)
 {
     namespace can=l3_automatch::canonical;
     namespace m=l3_automatch::m12_frozen;
     const auto fail=[](const char* reason){return core::Status::failure(core::Error{
         core::ErrorCode::InvalidState,reason});};
-    if(!ordinary_topology_edit_available()||
-       (history_step&&!ordinary_removal_history_available(redo)))return fail("ORDINARY_REMOVE_STALE_OWNER");
+    const bool reset=kind==OrdinaryTopologyChange::reset;
+    if(!ordinary_topology_edit_available(reset)||
+       (history_step&&(!ordinary_removal_history_available(redo)||
+           !ordinaryTopologyHistory_||ordinaryTopologyHistory_->kind!=kind)))
+        return fail("ORDINARY_TOPOLOGY_STALE_OWNER");
     const auto before=std::make_shared<const MasteringChainState>(*masteringChainState_);
     const auto registry=before->registry_snapshot();
     const auto prior_revision=before->chain().revision();
@@ -962,6 +1041,17 @@ core::Status ProjectSessionViewModel::commit_ordinary_topology_change(
        replacement.chain().revision()!=prior_revision+1U||
        !can::ordinary_primary_identity_equal(can::ordinary_primary_identity_of(*before),
            can::ordinary_primary_identity_of(replacement)))return fail("ORDINARY_REMOVE_PRIMARY_CHANGED");
+    // Protected P2 is outside reset authority, even when active. Check
+    // the whole retained terminal node and payload before acquiring a lease.
+    if(reset&&before->streaming_p2_preview_instance_id()){
+        const auto id=*before->streaming_p2_preview_instance_id();
+        const auto priorTerminal=before->chain().find_instance(id);
+        const auto nextTerminal=replacement.chain().find_instance(id);
+        if(!priorTerminal||!nextTerminal||
+           priorTerminal.value()->get()!=nextTerminal.value()->get()||
+           before->execution_binding(id)!=replacement.execution_binding(id))
+            return fail("ORDINARY_RESET_PROTECTED_TERMINAL_CHANGED");
+    }
     const auto priorGraph=l3_automatch::m10_frozen::exact_native_graph_content(before->chain(),
         before->execution_bindings(),*registry);
     const auto nextGraph=l3_automatch::m10_frozen::exact_native_graph_content(replacement.chain(),
@@ -970,9 +1060,12 @@ core::Status ProjectSessionViewModel::commit_ordinary_topology_change(
     const auto& provider=previewController_->snapshot_provider();
     const auto prepared=provider();
     const auto transport=playback_->playback_snapshot();
-    const auto oldHistory=ordinaryRemovalHistory_;
+    const auto oldHistory=ordinaryTopologyHistory_;
     const auto beforeOpened=opened_;
-    const auto stem=QString::fromStdString(opened_->document().displayName);
+    const auto beforeMaterialized=sessionChainMaterialized_;
+    auto stem=opened_?QString::fromStdString(opened_->document().displayName):
+        QFileInfo(source_->display_name()).completeBaseName();
+    if(stem.isEmpty())stem=QStringLiteral("Untitled");
     const auto epoch=m12ProductOwnershipEpoch_;
     {
         M18ScopedProjectOperation operation{&m18ProjectOperationActive_};
@@ -980,12 +1073,22 @@ core::Status ProjectSessionViewModel::commit_ordinary_topology_change(
         if(!lease||!*lease.value())return fail("ORDINARY_REMOVE_OWNER_BUSY");
         const auto held=*lease.value();
         Q_UNUSED(held);
+        // current_snapshot may first allocate unsaved Project identities.
+        // Leave those identities unchanged if staging/readback is denied.
+        QScopedValueRollback projectIdentity(projectId_);
+        QScopedValueRollback sourceIdentity(sourceId_);
+        QScopedValueRollback goldIdentity(goldId_);
+        QScopedValueRollback referenceIdentity(referenceId_);
+        QScopedValueRollback regionIdentity(regionId_);
+        QScopedValueRollback referenceRegionIdentity(referenceRegionId_);
         const auto now=playback_->playback_snapshot();
         const auto live=current_snapshot(stem);
         const auto actual=l3_automatch::m10_frozen::exact_native_graph_content(
             masteringChainState_->chain(),masteringChainState_->execution_bindings(),*registry);
         if(!transport||!now||*transport.value()!=*now.value()||provider()!=prepared||
-           epoch!=m12ProductOwnershipEpoch_||!live||!actual||*actual!=*priorGraph||
+           epoch!=m12ProductOwnershipEpoch_||!live||
+           live.value()->document().referenceMatch!=project::OpaqueJsonValue::empty_object()||
+           !actual||*actual!=*priorGraph||
            masteringChainState_->chain().revision()!=prior_revision||
            (history_step&&(!oldHistory||!m::m12_exact_project_snapshot_equal(
                oldHistory->expectedProject,*live.value()))))
@@ -994,30 +1097,57 @@ core::Status ProjectSessionViewModel::commit_ordinary_topology_change(
         auto after=current_snapshot(stem);
         const auto installed=l3_automatch::m10_frozen::exact_native_graph_content(
             masteringChainState_->chain(),masteringChainState_->execution_bindings(),*registry);
-        if(!after||!installed||*installed!=*nextGraph||provider()!=prepared) {
+        const auto afterTransport=playback_->playback_snapshot();
+        // Reset has identical topology. Independently compare every other
+        // persisted field (including terminal services and unknown entries)
+        // by substituting only the original MANUAL mastering chain.
+        bool preserved=true;
+        if(reset&&after){
+            auto normalized=after.value()->document();
+            const auto priorChain=std::find_if(live.value()->document().chains.begin(),
+                live.value()->document().chains.end(),[&](const auto& entry){
+                    return entry.chainId==before->chain_id();});
+            const auto newChain=std::find_if(normalized.chains.begin(),normalized.chains.end(),
+                [&](const auto& entry){return entry.chainId==before->chain_id();});
+            if(priorChain==live.value()->document().chains.end()||newChain==normalized.chains.end())
+                preserved=false;
+            else{
+                *newChain=*priorChain;
+                const auto check=project::ProjectSnapshot::create(std::move(normalized),after.value()->optional_entries());
+                preserved=check&&m::m12_exact_project_snapshot_equal(*check.value(),*live.value());
+            }
+        }
+        if(!after||!installed||*installed!=*nextGraph||provider()!=prepared||
+           !afterTransport||*afterTransport.value()!=*transport.value()||!preserved) {
             masteringChainState_->adopt_chain_after_authorized_project_open(*before);
             opened_=beforeOpened;
-            return fail("ORDINARY_REMOVE_READBACK_ROLLED_BACK");
+            sessionChainMaterialized_=beforeMaterialized;
+            return fail("ORDINARY_TOPOLOGY_READBACK_ROLLED_BACK");
         }
         // The disk archive changes only on explicit Save. The live project
         // carrier and exact graph are published together under the same lease.
         opened_=*after.value();
+        sessionChainMaterialized_=true;
+        projectIdentity.commit();sourceIdentity.commit();goldIdentity.commit();
+        referenceIdentity.commit();regionIdentity.commit();referenceRegionIdentity.commit();
         ++m12ProductOwnershipEpoch_;
         invalidate_private_canonical_history();
         m12ExactReplayReadback_.reset();
         auto expected=std::make_shared<const MasteringChainState>(*masteringChainState_);
-        if(history_step)ordinaryRemovalHistory_=OrdinaryRemovalHistory{
+        if(history_step)ordinaryTopologyHistory_=OrdinaryTopologyHistory{
             oldHistory->before,oldHistory->after,expected,*opened_,prepared,
-            m12ProductOwnershipEpoch_,redo};
-        else ordinaryRemovalHistory_=OrdinaryRemovalHistory{
-            before,expected,expected,*opened_,prepared,m12ProductOwnershipEpoch_,true};
+            m12ProductOwnershipEpoch_,redo,kind};
+        else ordinaryTopologyHistory_=OrdinaryTopologyHistory{
+            before,expected,expected,*opened_,prepared,m12ProductOwnershipEpoch_,true,kind};
     }
     // Rebuild outside the lease, then request the actual authoritative PCM.
     // The old editor pointer is no longer used by the initiating QML row.
     adapterModel_->refreshFromAuthority();
     previewController_->request_preview();
-    statusText_=history_step?(redo?QStringLiteral("DSP removal redone"):QStringLiteral("DSP removal undone")):
-        QStringLiteral("DSP module removed");
+    statusText_=reset?(history_step?(redo?QStringLiteral("DSP chain reset redone"):
+        QStringLiteral("DSP chain reset undone")):QStringLiteral("DSP chain reset")):
+        (history_step?(redo?QStringLiteral("DSP removal redone"):QStringLiteral("DSP removal undone")):
+            QStringLiteral("DSP module removed"));
     clear_error();
     return core::Status::success();
 }
