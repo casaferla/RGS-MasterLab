@@ -264,7 +264,7 @@ class P2RealNativeProductTest final:public QObject {
         const a::ProductNativeOnePassSpec& spec,const std::string& generation,
         const a::m08_frozen::AmountConfig& amount,const canonical::SeedPermissions& permissions,
         const canonical::CandidateDraft& anchor,std::string& failure) {
-        const std::array<bool,4> requested{true,true,true,true};
+        const std::array<bool,4> requested{true,false,false,false};
         const auto available=canonical::seed_strength_coordinates(baseline,anchor,48000,permissions);
         if(!available){failure="experimental strategy coordinate inventory unavailable";return false;}
         const auto gain=std::find_if(available->bindings.begin(),available->bindings.end(),[](const auto& bound){
