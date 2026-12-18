@@ -126,7 +126,8 @@ struct MultiSecantNomination final {
     const std::vector<std::string>& tickets,const std::atomic<bool>* cancellation=nullptr,
     const std::vector<int>& signs={},const std::vector<m10_frozen::ExactCacheBytes>& excluded={},
     const MultiSecantNomination* feedback=nullptr,const std::string& feedback_ticket={},bool retain_p2=false,bool edit_drive=false,
-    bool iso_level=false) {
+    bool iso_level=false,std::size_t* observed_projections=nullptr) {
+    if(observed_projections)*observed_projections=0U;
     namespace c=canonical;
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto n=inventory.bindings.size();
@@ -335,6 +336,7 @@ struct MultiSecantNomination final {
                 }
                 if(trial==incumbent)continue;
                 ++projections;
+                if(observed_projections)*observed_projections=projections;
                 std::array<std::optional<double>,4> projected_domains{};
                 const auto predicted=score(trial,&projected_domains);
                 if(!predicted){++refused;continue;}

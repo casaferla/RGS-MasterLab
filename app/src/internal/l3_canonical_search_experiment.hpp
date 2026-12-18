@@ -45,6 +45,18 @@ struct SearchExperiment final {
     std::optional<RouteComparison> route_comparison;
     std::optional<MbeqRepairRound> mbeq_repairs;
     std::shared_ptr<const HostStrategyProposal> host_strategy_proposal;
+    // Unique host evaluations; cached receipts are not new evaluations.
+    struct ExperimentalBudget final {
+        std::size_t refinement_cap{},v3_cap{},v3_probes{},v3_nomination{},v21_cap{},v21_attempts{};
+        std::size_t nomination_projections{},nomination_projection_cap{};
+        [[nodiscard]] bool reconciled() const noexcept {
+            return v3_probes+v3_nomination<=v3_cap&&v21_attempts<=v21_cap&&
+                v3_cap+v21_cap<=refinement_cap&&v3_nomination<=1U&&
+                nomination_projections<=nomination_projection_cap;
+        }
+    };
+    std::optional<ExperimentalBudget> experimental_budget;
+
     [[nodiscard]] std::size_t refinement_attempts()const noexcept {
         return (refinement?refinement->ledger.attempts.size():0U)+
             (discarded_refinement?discarded_refinement->attempts.size():0U);

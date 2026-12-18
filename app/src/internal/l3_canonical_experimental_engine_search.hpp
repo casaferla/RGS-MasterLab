@@ -125,7 +125,7 @@ template<class Evaluate,class Coordinates>
     const auto& anchor_evidence=*screen->evidence;
     if(!experimental_receipt_usable(anchor_evidence,anchor))return {};
     auto inventory=std::invoke(coordinates,anchor);
-    if(!inventory||inventory->center_identity!=anchor.candidate_identity)return {};
+    if(!inventory||inventory->center_identity!=anchor.candidate_identity){out.refinement_unavailable=true;return out;}
 
     std::vector<m10_frozen::ExactCacheBytes> seen;
     seen.reserve(screen->trials.size()+request.budget.refinement.max_attempts);
@@ -138,6 +138,10 @@ template<class Evaluate,class Coordinates>
         static_cast<std::size_t>(request.budget.refinement.max_attempts),
         static_cast<std::size_t>(request.budget.total_attempts-request.budget.reserved_fresh_attempts)-
             screen->trials.size());
+    out.experimental_budget.emplace();
+    auto& accounting=*out.experimental_budget;
+    accounting.refinement_cap=refinement_limit;
+    std::size_t route_limit=refinement_limit;
     const auto measure_once=[&](const CandidateDraft& draft)->std::optional<NativeDraftQualification> {
         if(stopped()||draft.candidate_identity.empty())return {};
         const auto prior=std::find(seen.begin(),seen.end(),draft.candidate_identity);
@@ -149,20 +153,20 @@ template<class Evaluate,class Coordinates>
             });
             return receipt?std::optional<NativeDraftQualification>{*receipt}:std::nullopt;
         }
-        if(refinement_issues>=refinement_limit)return {};
+        if(refinement_issues>=route_limit)return {};
         seen.push_back(draft.candidate_identity);
         ++refinement_issues;
         return std::invoke(evaluate,draft);
     };
 
     const auto geometry=experimental_probe_geometry(*inventory);
-    if(!geometry)return {};
+    if(!geometry){out.refinement_unavailable=true;return out;}
     const auto& radii=geometry->first;
     const auto& signs=geometry->second;
     const auto fixed_cost=m10_frozen::diagnostic_native_target_loss(
         fixed_population,fixed_population.measured_fixed,context.amount,
         request.corrective);
-    if(!fixed_cost.valid_measured())return {};
+    if(!fixed_cost.valid_measured()){out.refinement_unavailable=true;return out;}
 
     const auto run_v21=[&]()->std::optional<ExperimentalCandidate> {
         if(!std::all_of(context.requested.begin(),context.requested.end(),[](bool value){return value;}))
@@ -265,29 +269,42 @@ template<class Evaluate,class Coordinates>
             if(entry.candidate&&entry.candidate->candidate_identity!=anchor.candidate_identity)
                 excluded.push_back(entry.candidate->candidate_identity);
         for(std::size_t i=1;i<probes->size();++i) {
-            if(stopped()||refinement_issues>=refinement_limit)return {};
+            if(stopped()||refinement_issues>=route_limit)return {};
+            const auto before=refinement_issues;
             const auto measured=measure_once((*probes)[i]);
+            accounting.v3_probes+=refinement_issues-before;
             if(!measured||!experimental_receipt_usable(*measured,(*probes)[i]))return {};
             tickets.push_back(measured->ticket);
         }
+        accounting.nomination_projection_cap=18U*inventory->bindings.size();
         const auto nomination=engine_v3::nominate_multi_secant(
             baseline,anchor,*inventory,radii,request.permissions,owners,fixed_population,
-            context,receipts,tickets,cancellation,signs,excluded);
+            context,receipts,tickets,cancellation,signs,excluded,nullptr,{},false,false,false,
+            &accounting.nomination_projections);
         if(!nomination||stopped()||nomination->draft.candidate_identity==anchor.candidate_identity)return {};
+        const auto before=refinement_issues;
         const auto measured=measure_once(nomination->draft);
+        accounting.v3_nomination+=refinement_issues-before;
         if(!measured||!experimental_receipt_usable(*measured,nomination->draft))return {};
         return ExperimentalCandidate{nomination->draft,*measured};
     };
 
     std::optional<ExperimentalCandidate> v21,v3;
-    if(kind==ExperimentalSearchKind::hybrid) {
+    if(kind!=ExperimentalSearchKind::v21) {
+        accounting.v3_cap=(std::min)(refinement_limit,inventory->bindings.size()+1U);
+        route_limit=accounting.v3_cap;
         v3=run_v3();
-        if(!stopped())v21=run_v21();
-    }else if(kind==ExperimentalSearchKind::v3) {
-        v3=run_v3();
-    }else {
-        v21=run_v21();
     }
+    if(kind!=ExperimentalSearchKind::v3&&!stopped()) {
+        // V3 retains its explicit allocation; V2.1 shares existing receipts
+        // and can spend only the remainder of the same host refinement cap.
+        accounting.v21_cap=refinement_limit-accounting.v3_cap;
+        route_limit=refinement_issues+accounting.v21_cap;
+        const auto before=refinement_issues;
+        v21=run_v21();
+        accounting.v21_attempts=refinement_issues-before;
+    }
+    if(!accounting.reconciled())return {};
     if(stopped()){out.cancelled=true;return out;}
     auto selected=ExperimentalCandidate{anchor,anchor_evidence};
     auto selected_total=assess_host_final_proposal(
@@ -309,6 +326,10 @@ template<class Evaluate,class Coordinates>
         return true;
     };
     if(!consider_route(v21)||!consider_route(v3))return {};
+    if(selected.draft.candidate_identity==anchor.candidate_identity) {
+        out.no_improvement=true;
+        return out;
+    }
     out.host_strategy_proposal=std::make_shared<const HostStrategyProposal>(HostStrategyProposal{
         anchor,selected.draft,anchor_evidence.ticket,selected.evidence.ticket,*inventory});
     return out;

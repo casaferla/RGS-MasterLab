@@ -48,6 +48,14 @@ struct NativeSearchExperiment final {
         return {engine,terminal,evaluation_cap,reserved_fresh,host_trial_calls,
             host_receipts_retained,fresh_attempts,search.parallel_seeds_requested};
     }
+    // Experimental selection is qualification-only. A rejected experiment
+    // names its canonical fallback; it never silently publishes the anchor.
+    // V2 must be run independently by the caller, with its own declared budget.
+    [[nodiscard]] std::optional<EngineId> required_fallback_engine()const noexcept {
+        if(uses_experimental_host_search(engine.id)&&!search.cancelled&&!host_verified_proposal_ready())
+            return EngineId::v2;
+        return {};
+    }
     [[nodiscard]] bool diagnostic_candidate_ready()const noexcept {
         return engine.id==EngineId::v1&&search.refinement&&host_verified_proposal_ready();
     }
@@ -91,6 +99,13 @@ template<class Coordinates>
         trace_context.sample_rate=static_cast<std::uint32_t>(
             context->prepared->view().format().sample_rate().value());
         attempt_trace->begin_invocation(engine,baseline.graph_identity,std::move(trace_context));
+    }
+    if(uses_experimental_host_search(engine.id)&&!fixed_target.valid_measured()){
+        SearchExperiment rejected;
+        rejected.refinement_unavailable=true;
+        rejected.cancelled=stopped();
+        return NativeSearchExperiment{std::move(rejected),{},{},0U,{},{},{},0,engine,0U,0U,
+            budget.total_attempts,budget.reserved_fresh_attempts};
     }
     HostTrialBudget host_budget(budget.total_attempts-budget.reserved_fresh_attempts);
     HostReceiptStore<NativeDraftQualification> receipts(budget.total_attempts-budget.reserved_fresh_attempts);
@@ -235,8 +250,10 @@ template<class Coordinates>
             request.budget,request.permissions,measure,coordinates,cancellation,parallel,
             request.corrective,request.independent_ceiling,request.target_l01_db,preview,&fixed,side);
     });
-    if(search&&uses_experimental_host_search(engine.id))
+    if(search&&uses_experimental_host_search(engine.id)){
         search->qualification_attempts=host_budget.issued();
+        if(search->experimental_budget&&!search->experimental_budget->reconciled())return {};
+    }
     if(attempt_trace&&search) {
         for(std::size_t i=0;i<stream.size();++i) {
             const auto& entry=stream[i];
@@ -313,6 +330,13 @@ template<class Coordinates>
             return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
         });
     if(!out.choice)return out;
+    if(uses_experimental_host_search(engine.id)&&
+       (*out.choice!=SearchFinalChoice::refined||
+        proposal->anchor.draft.candidate_identity==proposal->candidate.draft.candidate_identity)) {
+        out.search.no_improvement=true;
+        out.choice.reset();
+        return out;
+    }
     const bool refined=*out.choice==SearchFinalChoice::refined;
     const auto& final_draft=refined?proposal->candidate.draft:proposal->anchor.draft;
     const auto final_evidence=refined?assessed->candidate_evidence:assessed->anchor_evidence;
