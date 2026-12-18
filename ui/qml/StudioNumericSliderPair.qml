@@ -14,6 +14,7 @@ ColumnLayout {
     property alias labelText: numericField.labelText
     property alias unitText: numericField.unitText
     property alias fieldName: numericField.fieldName
+    property alias emptyCommitsZero: numericField.emptyCommitsZero
     property alias rawText: numericField.rawText
     property alias compactFieldWidth: numericField.compactFieldWidth
     property alias compact: numericField.compact

@@ -10,6 +10,8 @@ Item {
     property string rawText: ""
     property var viewModel: null
     property bool compact: false
+    // Opt in per zero-valid field; empty stays literal until a dirty commit.
+    property bool emptyCommitsZero: false
     // Opt-in dense knob companion; defaults preserve all existing DSP fields.
     property bool showLabel: true
     property int inputHorizontalMargin: 8
@@ -20,6 +22,9 @@ Item {
     // Desktop interaction guidance. Android/touch presentation may replace or
     // suppress mouse-specific wording without changing parameter semantics.
     property string interactionHint: ""
+    readonly property string commitInteractionHint: emptyCommitsZero
+        ? interactionHint + (interactionHint.length > 0 ? "\n" : "") + "Clear and commit to set zero."
+        : interactionHint
     // Accepted Enter commits leave every numeric editor, without
     // moving focus to a potentially activating button.
     property Item commitFocusTarget: control
@@ -50,7 +55,7 @@ Item {
     function stageText() {
         if (!viewModel || !textDirty) return false
         // Both common decimal conventions are accepted; grouping is not.
-        const token = input.text.trim()
+        const token = emptyCommitsZero && input.text.length === 0 ? "0" : input.text.trim()
         const value = /^[+-]?(?:\d+,\d*|,\d+)$/.test(token)
             ? token.replace(",", ".") : token
         let accepted = false
@@ -151,11 +156,11 @@ Item {
                     id: numericTooltipDwell
                     anchors.fill: parent
                     canShow: control.validationTooltip.length > 0
-                        || control.interactionHint.length > 0
+                        || control.commitInteractionHint.length > 0
                     interacting: input.activeFocus
                 }
                 ToolTip.text: control.validationTooltip.length > 0
-                    ? control.validationTooltip : control.interactionHint
+                    ? control.validationTooltip : control.commitInteractionHint
                 ToolTip.visible: numericTooltipDwell.ready
                 ToolTip.delay: 0
 
@@ -218,7 +223,7 @@ Item {
                     Accessible.name: control.labelText + " numeric input field"
                     Accessible.description: control.isInvalid
                         ? (control.viewModel ? control.viewModel.validationMessage : "")
-                        : control.interactionHint
+                        : control.commitInteractionHint
                 }
             }
 
