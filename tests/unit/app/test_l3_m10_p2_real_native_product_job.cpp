@@ -5312,10 +5312,12 @@ private slots:
                 invalidBudget,v2Consent,mixedAllocate,{},std::nullopt,nullptr,nullptr,nullptr,*v2Engine,
                 nullptr,nullptr,nullptr,nullptr,&dynamicsAudit));
             QVERIFY(!dynamicsAudit);
+            const auto experimentalAnchor=canonical_gain_fixture_draft(*expandedBase,0.5);
+            QVERIFY(experimentalAnchor);
             std::string experimentalFailure;
             const auto experimentalPass=runExperimentalNativeStrategyWitness(*expandedBase,expandedOwners,
                 *pair.value(),*expandedFixed,spec,expandedGeneration,amount,v2Consent,
-                *expandedSearch->experiment->selected_candidate,experimentalFailure);
+                *experimentalAnchor,experimentalFailure);
             QVERIFY2(experimentalPass,experimentalFailure.c_str());
             qInfo("V2 shared native qualification: seeds=%zu existing=%zu additive=%zu attempts=%zu fresh PASS, no Product publication",
                 v2->stream.entries.size(),v2->stream.existing,v2->stream.additive,v2Run.total_attempts());
