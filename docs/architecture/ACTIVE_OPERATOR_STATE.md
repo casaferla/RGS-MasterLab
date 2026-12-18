@@ -1507,6 +1507,10 @@ Original shared Google Drive historical normative requirements and frozen Final 
 
 # RGS MasterLab — ACTIVE OPERATOR STATE
 
+## 2026-12-18 — Engine witness legal companion-axis fixture
+- Product-only [CI 50399121842](https://github.com/casaferla/RGS-MasterLab/actions/runs/50399121842) on exact SHA `3a701757de0661e1e9b6df006bdcec863370ac4a` passed compilation but the early native gate failed its experimental fixture precondition: the anchor changed only Input Gain, so its coordinate inventory had no second legal axis. The strategy code correctly refused a one-axis witness.
+- The fixture now adds a neutral active PEQ coordinate plus the measured Input Gain coordinate, with explicit qualification-only permission; it retains the same host budget, receipts, and fresh-replay checks. No Product behavior, default, authority, or gate changed. Re-run Product-only CI on the corrected staging SHA.
+
 ## 2026-12-18 — Engine witness expanded-graph fixture recovery
 - Product-only [CI 50397976250](https://github.com/casaferla/RGS-MasterLab/actions/runs/50397976250) on exact SHA `d735481f37cd9fa3f5498b2c5f424e6dee24d461` passed the early QML focus gate and compiled the Product native target, but the early native gate reported 8 passed / 1 failed. Failure was `experimentalAnchor` in the absent-P2 fixture, before the V2.1/V3/hybrid witness: its helper called singleton-only `canonical::draft()` on an expanded ordinary graph.
 - The fixture helper now uses existing identity-based `canonical::draft_by_instance()`. This preserves the same input-gain edit while supporting the expanded graph; no engine code, authority, or test gate changed. Re-run Product-only CI on the corrected staging SHA.

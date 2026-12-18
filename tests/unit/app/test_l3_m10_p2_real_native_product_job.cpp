@@ -5312,11 +5312,19 @@ private slots:
                 invalidBudget,v2Consent,mixedAllocate,{},std::nullopt,nullptr,nullptr,nullptr,*v2Engine,
                 nullptr,nullptr,nullptr,nullptr,&dynamicsAudit));
             QVERIFY(!dynamicsAudit);
-            const auto experimentalAnchor=canonical_gain_fixture_draft(*expandedBase,0.5);
+            const auto experimentalGain=dsp::GainParameters::create(0.5);QVERIFY(experimentalGain);
+            auto experimentalPermissions=v2Consent;
+            experimentalPermissions.allow_payload_change[1]=true;
+            experimentalPermissions.allow_activation[1]=true;
+            const std::array<canonical::SlotEdit,2> experimentalEdits{{
+                {canonical::Slot::input_gain,expandedBase->bindings[0].instance_id,*experimentalGain.value(),false},
+                {canonical::Slot::peq,expandedBase->bindings[1].instance_id,expandedBase->bindings[1].parameters,false}
+            }};
+            const auto experimentalAnchor=canonical::draft_by_instance(*expandedBase,experimentalEdits);
             QVERIFY(experimentalAnchor);
             std::string experimentalFailure;
             const auto experimentalPass=runExperimentalNativeStrategyWitness(*expandedBase,expandedOwners,
-                *pair.value(),*expandedFixed,spec,expandedGeneration,amount,v2Consent,
+                *pair.value(),*expandedFixed,spec,expandedGeneration,amount,experimentalPermissions,
                 *experimentalAnchor,experimentalFailure);
             QVERIFY2(experimentalPass,experimentalFailure.c_str());
             qInfo("V2 shared native qualification: seeds=%zu existing=%zu additive=%zu attempts=%zu fresh PASS, no Product publication",
