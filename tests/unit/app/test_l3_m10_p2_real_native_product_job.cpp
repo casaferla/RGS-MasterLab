@@ -256,6 +256,69 @@ namespace canonical=a::canonical;
 }
 class P2RealNativeProductTest final:public QObject {
     Q_OBJECT
+    [[nodiscard]] bool runExperimentalNativeStrategyWitness(
+        const canonical::Baseline& baseline,
+        const a::m10_frozen::P2NativeProductWorkerScope& owners,
+        const canonical::OriginalPreparedReferenceNativeFacts& originals,
+        const a::m11_frozen::NativeFixedPopulation& fixed,
+        const canonical::ProductNativeOnePassSpec& spec,const std::string& generation,
+        const a::m08_frozen::AmountConfig& amount,const canonical::SeedPermissions& permissions,
+        const canonical::CandidateDraft& anchor,std::string& failure) {
+        const std::array<bool,4> requested{true,true,true,true};
+        const auto available=canonical::seed_strength_coordinates(baseline,anchor,48000,permissions);
+        if(!available){failure="experimental strategy coordinate inventory unavailable";return false;}
+        const auto gain=std::find_if(available->bindings.begin(),available->bindings.end(),[](const auto& bound){
+            return bound.request.slot==canonical::Slot::input_gain&&
+                bound.request.field==a::m09_frozen::NativeField::gain_db;
+        });
+        const auto other=std::find_if(available->bindings.begin(),available->bindings.end(),[](const auto& bound){
+            return bound.request.slot!=canonical::Slot::input_gain;
+        });
+        if(gain==available->bindings.end()||other==available->bindings.end()){
+            failure="experimental strategy requires a measured gain axis and one legal companion axis";
+            return false;
+        }
+        auto inventory=*available;
+        inventory.bindings={*gain,*other};
+        if(!canonical::experimental_probe_geometry(inventory)){
+            failure="experimental strategy probe geometry unavailable";
+            return false;
+        }
+        const std::vector<canonical::SeedStreamEntry> stream{
+            {{},canonical::SeedDisposition::ready,anchor}};
+        canonical::SearchBudget budget;
+        budget.total_attempts=8U;
+        budget.seed_attempts=1U;
+        budget.refinement.max_attempts=6U;
+        budget.refinement.step=1.0/12.0;
+        for(const auto* name:{"V2.1","V3","V2.1+V3"}) {
+            const auto engine=canonical::resolve_engine(name,1U,canonical::EngineScope::qualification);
+            if(!engine){failure=std::string{name}+": engine registration unavailable";return false;}
+            canonical::HostAttemptTrace trace(canonical::HostAttemptTrace::max_events);
+            const auto result=canonical::run_native_search_experiment(baseline,stream,owners,originals,
+                fixed,spec,generation,amount,requested,0.0,true,budget,permissions,
+                [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
+                    if(selected.candidate_identity!=anchor.candidate_identity)return {};
+                    return inventory;
+                },nullptr,nullptr,nullptr,*engine,&trace);
+            if(!result||result->engine.id!=engine->id||!result->host_summary().reconciled()||
+               result->host_trial_calls<2U||result->total_attempts()>budget.total_attempts||
+               result->fresh_attempts!=1U||!result->host_verified_proposal_ready()||
+               !result->fresh||!result->fresh->conformance().native_numerical_evidence_passed()||
+               result->authorizes_apply()){
+                failure=std::string{name}+": native strategy, host receipt, fresh replay or budget did not reconcile";
+                return false;
+            }
+            const auto events=trace.snapshot();
+            if(events.empty()||events.front().engine.id!=engine->id||trace.truncated()){
+                failure=std::string{name}+": engine attempt trace missing or truncated";
+                return false;
+            }
+            qInfo("Experimental native %s: host attempts=%zu total=%zu fresh PASS; qualification only",
+                name,result->host_trial_calls,result->total_attempts());
+        }
+        return true;
+    }
 private slots:
     void canonicalPeqCoordinatePreservesUnrelatedUserBands() {
         namespace m09=a::m09_frozen;
@@ -5249,6 +5312,11 @@ private slots:
                 invalidBudget,v2Consent,mixedAllocate,{},std::nullopt,nullptr,nullptr,nullptr,*v2Engine,
                 nullptr,nullptr,nullptr,nullptr,&dynamicsAudit));
             QVERIFY(!dynamicsAudit);
+            std::string experimentalFailure;
+            const auto experimentalPass=runExperimentalNativeStrategyWitness(*expandedBase,expandedOwners,
+                *pair.value(),*expandedFixed,spec,expandedGeneration,amount,v2Consent,
+                *expandedSearch->experiment->selected_candidate,experimentalFailure);
+            QVERIFY2(experimentalPass,experimentalFailure.c_str());
             qInfo("V2 shared native qualification: seeds=%zu existing=%zu additive=%zu attempts=%zu fresh PASS, no Product publication",
                 v2->stream.entries.size(),v2->stream.existing,v2->stream.additive,v2Run.total_attempts());
         }
