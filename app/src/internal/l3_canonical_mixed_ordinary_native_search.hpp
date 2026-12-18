@@ -35,7 +35,9 @@ struct MixedOrdinaryNativeSearch final {
     std::optional<m09_frozen::NativeP2CoordinatePolicy> p2_policy={},
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     IncumbentPreview* preview=nullptr,EngineSelection engine={},const char** diagnostic_stage=nullptr,
-    OperatingHeadroomExperiment* headroom_experiment=nullptr) {
+    OperatingHeadroomExperiment* headroom_experiment=nullptr,HostAttemptTrace* attempt_trace=nullptr,
+    std::optional<NativeGoldLedger>* gold_diagnostic=nullptr) {
+    if(gold_diagnostic)gold_diagnostic->reset();
     const auto stage=[&](const char* value){if(diagnostic_stage)*diagnostic_stage=value;};
     stage("engine_selection");
     if(!registered_engine(engine)||
@@ -148,7 +150,7 @@ struct MixedOrdinaryNativeSearch final {
             if(auto anchor=out.stream.anchor_for(selected))return anchor;
             if(engine.id!=EngineId::v2)return {};
             return v2_complement_anchor(seed_request,out.stream,selected,authority,cancellation);
-        },cancellation,parallel,preview,engine);
+        },cancellation,parallel,preview,engine,attempt_trace,gold_diagnostic);
     if(!out.experiment)return {};
     stage("completed");
     return out;

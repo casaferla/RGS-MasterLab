@@ -5140,11 +5140,16 @@ private slots:
             auto v2Consent=mixedConsent;
             v2Consent.allow_existing_activation=true;
             v2Consent.allow_existing_band_addition=true;
+            canonical::HostAttemptTrace v2Trace(canonical::HostAttemptTrace::max_events);
+            std::optional<canonical::NativeGoldLedger> v2Gold;
             const auto v2=canonical::run_mixed_ordinary_native_search(*expandedBase,expandedOwners,
                 *pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,true,
-                v2Budget,v2Consent,mixedAllocate,{},std::nullopt,nullptr,nullptr,nullptr,*v2Engine);
+                v2Budget,v2Consent,mixedAllocate,{},std::nullopt,nullptr,nullptr,nullptr,*v2Engine,
+                nullptr,nullptr,&v2Trace,&v2Gold);
             QVERIFY(v2&&v2->experiment&&!v2->stream.entries.empty());
             const auto& v2Run=*v2->experiment;
+            QVERIFY(!v2Trace.snapshot().empty());
+            QVERIFY(v2Trace.snapshot().front().engine.id==canonical::EngineId::v2);
             QVERIFY(!v2->diagnostic_candidate_ready()&&!v2->authorizes_apply());
             QVERIFY(v2Run.engine.id==canonical::EngineId::v2);
             QVERIFY(v2Run.host_summary().reconciled());
