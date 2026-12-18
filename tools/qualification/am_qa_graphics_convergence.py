@@ -99,3 +99,52 @@ assert 'root.canChangeChainHistory(true)' in main
 assert 'requestChangeOrdinaryRemovalHistory(false)' in main
 assert 'requestChangeOrdinaryRemovalHistory(true)' in main
 print("AM_QA_CHAIN_RESET_STATIC_AUDIT_PASS")
+
+# UI-07/08: one native Button command face; exact owner actions retained.
+transport = read("ui/qml/TransportButton.qml")
+for name in ("transportCommandRim", "transportCommandFace",
+             "transportCommandGlyph", "transportCommandFocusRing"):
+    assert f'objectName: "{name}"' in transport
+assert "readonly property int focusHaloExtra: 0" in transport
+assert "Button {" in transport and "MouseArea {" not in transport
+for name, action in (
+    ("waveformZoomOutButton", "root.displayedWaveform.zoomOut()"),
+    ("waveformZoomInButton", "root.displayedWaveform.zoomIn()"),
+    ("waveformFitSourceButton", "root.displayedWaveform.fitSource()"),
+):
+    cmd = main.split(f'objectName: "{name}"', 1)[1].split("}", 1)[0]
+    assert "diameterOverride: 32" in cmd and action in cmd
+assert "onClicked: root.toggleCurrentTransport()" in main
+assert "onClicked: root.stopCurrentTransport()" in main
+assert "onMoved: root.displayedWaveform.setZoomPosition(value)" in main
+for dialog in ("prepareAdviceDialog", "m18ExportFormatDialog",
+               "m17RecoveryExitDialog", "limitedMemoryConfirmation"):
+    assert f"StudioProductDialog {{\n        id: {dialog}" in main
+assert "onAccepted: root.listenToPreparedMaster(true)" in main
+assert "onAccepted: root.requestVerifiedWavExport(root.m18ExportFormatIndex)" in main
+assert "onClicked: limitedMemoryConfirmation.reject()" in main
+assert "onClicked: limitedMemoryConfirmation.accept()" in main
+assert "root.m17ConfirmedDiscardExit = true" in main
+assert "standardButtons: Dialog.Ok | Dialog.Cancel" not in main
+shell = read("ui/qml/StudioProductDialog.qml")
+assert 'color: "#0F1820"' in shell and "control.accentColor" in shell
+# UX-09: opt-in at per-field UI seam, never the native parameter validator.
+field = read("ui/qml/StudioNumericField.qml")
+assert "property bool emptyCommitsZero: false" in field
+assert 'emptyCommitsZero && input.text.length === 0 ? "0"' in field
+assert "if (!viewModel || !textDirty) return false" in field
+assert "property alias emptyCommitsZero: numericField.emptyCommitsZero" in read(
+    "ui/qml/StudioNumericSliderPair.qml")
+import re
+for editor, valid in (
+    ("StereoMsEditor.qml", {"widthPercent", "lowBandWidthPercent", "midGainDb", "sideGainDb"}),
+    ("ParametricEqEditor.qml", {"gain"}),
+    ("DynamicEqEditor.qml", {"gain"}),
+    ("CompressorEditor.qml", {"thresholdDbfs", "kneeDb", "lookAheadMs", "mixPercent", "makeupGainDb"}),
+):
+    actual = set(re.findall(r'fieldName: "([^"]+)"\s+emptyCommitsZero: true', read("ui/qml/" + editor)))
+    assert actual == valid, (editor, actual)
+p2 = read("ui/qml/StreamingTruePeakLimiterEditor.qml")
+assert 'control === driveEntry && control.text.length === 0 ? "0"' in p2
+assert "if (observed !== canonical)" in p2
+print("AM_QA_P3_STATIC_AUDIT_PASS")
