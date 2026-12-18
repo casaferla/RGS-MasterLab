@@ -2198,8 +2198,32 @@ ApplicationWindow {
                     onMoved: root.displayedWaveform.setZoomPosition(value)
                     Accessible.name: "Continuous Source waveform zoom"
                     Binding { target: zoomControl; property: "value"; value: root.displayedWaveform.zoomPosition; when: !zoomControl.pressed }
-                    background: Rectangle { x: zoomControl.leftPadding; y: zoomControl.topPadding + zoomControl.availableHeight / 2 - height / 2; width: zoomControl.availableWidth; height: 6; radius: 3; color: "#253642" }
-                    handle: Rectangle { x: zoomControl.leftPadding + zoomControl.visualPosition * (zoomControl.availableWidth - width); y: zoomControl.topPadding + zoomControl.availableHeight / 2 - height / 2; width: 14; height: 14; radius: 7; color: zoomControl.enabled ? "#DDE6F3" : "#586773"; border.color: zoomControl.activeFocus ? root.accent : "#253642"; border.width: zoomControl.activeFocus ? 2 : 1 }
+                    background: Rectangle {
+                        x: zoomControl.leftPadding
+                        y: zoomControl.topPadding + (zoomControl.availableHeight - height) / 2
+                        width: zoomControl.availableWidth
+                        height: 8; radius: 4; color: "#15232D"; border.color: "#324A5B"; clip: true
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 1
+                            height: 4
+                            width: Math.max(0, (parent.width - 2) * zoomControl.visualPosition)
+                            radius: 2
+                            color: zoomControl.enabled ? root.accent : "#586773"
+                        }
+                    }
+                    handle: Rectangle {
+                        x: zoomControl.leftPadding + zoomControl.visualPosition * (zoomControl.availableWidth - width)
+                        y: zoomControl.topPadding + (zoomControl.availableHeight - height) / 2
+                        width: 16; height: width; radius: width / 2
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: zoomControl.enabled ? (zoomControl.pressed ? "#324A5B" : "#DDE6F3") : "#586773" }
+                            GradientStop { position: 1; color: "#263844" }
+                        }
+                        border.color: zoomControl.activeFocus ? root.accent : "#425663"
+                        border.width: zoomControl.activeFocus ? 2 : 1
+                    }
                 }
                 TransportButton { id: zoomInButton; accentColor: root.accent; objectName: "waveformZoomInButton"; iconKind: "zoom-in"; compact: true; diameterOverride: 32; glyphOverride: 18; enabled: root.displayedWaveform.canNavigate && root.displayedWaveform.zoomPosition < 1.0; KeyNavigation.backtab: zoomControl; KeyNavigation.tab: fitSourceButton; onClicked: root.displayedWaveform.zoomIn(); Accessible.name: "Zoom in Source waveform" }
                 TransportButton { id: fitSourceButton; accentColor: root.accent; objectName: "waveformFitSourceButton"; iconKind: "fit-source"; compact: true; diameterOverride: 32; glyphOverride: 18; enabled: root.displayedWaveform.canNavigate && !root.displayedWaveform.fullFit; KeyNavigation.backtab: zoomInButton; KeyNavigation.tab: auditionTargetSelector.firstTarget; onClicked: root.displayedWaveform.fitSource(); Accessible.name: "Fit complete Source waveform" }
