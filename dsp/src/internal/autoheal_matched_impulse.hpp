@@ -71,4 +71,40 @@ matched_impulse_records(MatchedImpulsePlanes b,MatchedImpulsePlanes a,
         return out;
     }catch(...){return {};}
 }
+struct MatchedImpulseBenefit final {std::size_t improved{},equal{},changed{};};
+// Exact absolute distance comparison in binary64 integer units; pointwise
+// non-worsening plus actual strict improvement implies strict SSE gain.
+// This is a conservative conditional certificate, not a local risk/impact
+// policy, audibility, intent review or render/stage authority.
+[[nodiscard]] inline std::optional<MatchedImpulseBenefit>
+matched_impulse_benefit(MatchedImpulsePlanes b,MatchedImpulsePlanes a,MatchedImpulsePlanes candidate,
+    std::span<const ImpulseReferenceRecord> mask,std::size_t sampleCap,std::size_t recordCap,
+    const std::atomic<bool>* cancel=nullptr){
+    using namespace matched_impulse_detail;
+    if(!geometry(b,a,mask,sampleCap,recordCap,cancel)||candidate.size()!=b.size())return {};
+    for(std::size_t ch=0;ch<b.size();++ch)if(candidate[ch].size()!=b[ch].size())return {};
+    MatchedImpulseBenefit result{};
+    std::size_t pos=0;
+    for(std::size_t ch=0;ch<b.size();++ch)for(std::size_t i=0;i<b[ch].size();++i){
+        const auto x=b[ch][i],r=a[ch][i],y=candidate[ch][i];
+        if(stopped(cancel)||!std::isfinite(x)||!std::isfinite(r)||!std::isfinite(y))return {};
+        const bool selected=contains(mask,pos,ch,static_cast<std::int64_t>(i));
+        if(!selected){
+            if(!same(x,y)||!same(x,r))return {};
+            continue;
+        }
+        if(x==r)return {}; // exact derived mask only, not a broad write permit
+        if(same(x,y))continue;
+        if(x==y)return {}; // signed-zero-only edit not a demonstrated improvement
+        const auto before=dehum_impact_exact_detail::delta(r,x);
+        const auto after=dehum_impact_exact_detail::delta(r,y);
+        if(!before||!after)return {};
+        const int cmp=dehum_impact_exact_detail::compare(*after,*before);
+        if(cmp>0)return {};
+        ++result.changed;
+        if(cmp<0)++result.improved;else ++result.equal;
+    }
+    if(stopped(cancel)||!result.improved)return {};
+    return result;
+}
 }
