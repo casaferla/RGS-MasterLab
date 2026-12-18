@@ -17858,6 +17858,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
             qInfo("AH_C2_ROOT_TYPED_STAGE_PASS root=1 ordinal=0 downstream_refused=1 complete=1");
         }
+        // Root stage scratch/candidate lease is deferred like downstream
+        // stages: collect it before the live-charge invariant below.
+        QCOMPARE(resources.collect(),std::size_t{1});
         qInfo("AH_OFFLINE_PILOT_NOOP_RETIRE_PASS");
         QCOMPARE(resources.outstanding(),liveCharges);
         QCOMPARE(fanout.current_owner_snapshot()->epoch,epoch->epoch);

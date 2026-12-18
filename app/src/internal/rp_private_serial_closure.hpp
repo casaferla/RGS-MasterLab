@@ -144,8 +144,11 @@ public:
         try{
             const auto view=pin.carrier()->view();
             const auto& stamp=root_.stamp();
-            if(view.format()!=stamp.native_format||view.absolute_range()!=stamp.source_range||
-               !pin.carrier()->runtime_restore_candidate()||!pin.carrier()->signatures().empty())return {};
+            // The root predecessor is the ordinary PREPARED carrier, not a
+            // private runtime-restore candidate: do not require the
+            // downstream candidate marker/signatures here. Exact prefix,
+            // carrier, digest, format and range above are the root binding.
+            if(view.format()!=stamp.native_format||view.absolute_range()!=stamp.source_range)return {};
             const auto actual=rp_native_view_digest(view,cancel);
             if(!actual||*actual!=pin.digest()||stopped(cancel)||!prefix_current(pin,cancel))return {};
             stageResources_=&resources;

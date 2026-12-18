@@ -38,7 +38,11 @@ struct RpPrivateImpulseInput final {
 {
     if((cancel&&cancel->load(std::memory_order_acquire))||!input.plan||!input.study||
        !input.predecessor||(input.ordinal==0U)!=input.root_first_stage||input.prefix_generation.expired()||
-       !input.predecessor->runtime_restore_candidate()||!input.predecessor->signatures().empty())return false;
+       // Downstream predecessors are private runtime-restore candidates;
+       // the AH-C2 root predecessor is ordinary PREPARED, bound exactly by
+       // the closure root tap and matched-evidence authority instead.
+       (!input.root_first_stage&&(!input.predecessor->runtime_restore_candidate()||
+           !input.predecessor->signatures().empty())))return false;
     const auto* expected=input.plan->at(input.ordinal);
     if(!expected||!RpPrivateSerialPlan::same_intent(*expected,input.intent))return false;
     const auto view=input.predecessor->view();
