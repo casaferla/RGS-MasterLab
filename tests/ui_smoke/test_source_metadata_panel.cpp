@@ -4295,6 +4295,13 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         QStringLiteral("transportMasterMemoryConfirmation"));
     QVERIFY(memoryDialog);
     QVERIFY(!memoryDialog->property("visible").toBool());
+    for(auto* dialog:{recoveryExitDialog,memoryDialog}) {
+        QVERIFY(dialog->findChild<QObject*>(QStringLiteral("studioProductDialogBackground")));
+        QVERIFY(dialog->findChild<QObject*>(QStringLiteral("studioProductDialogAccent")));
+    }
+    QVERIFY(memoryDialog->findChild<QObject*>(QStringLiteral("transportMasterMemoryCancelButton")));
+    QVERIFY(memoryDialog->findChild<QObject*>(QStringLiteral("transportMasterMemoryRetryButton")));
+    QVERIFY(recoveryExitDialog->findChild<QObject*>(QStringLiteral("m17KeepRecoverySessionButton")));
     // Consent is contextual, not a permanently visible checkbox.
     QVERIFY(root->findChild<QObject*>(
         QStringLiteral("transportMasterMemoryConsent")) == nullptr);
@@ -4766,6 +4773,19 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(playPause->property("height").toInt(), 56);
     const int focusEnvelope = playPause->property("width").toInt() + playPause->property("focusHaloExtra").toInt();
     QVERIFY2(focusEnvelope <= 68, "Play/Pause complete external focus envelope must fit transport strip");
+    for(auto* object:{playPause,stop,zoomOut,zoomIn,fitSource}) {
+        auto* button=qobject_cast<QQuickItem*>(object);
+        QVERIFY(button);
+        for(const auto* name:{"transportCommandRim","transportCommandFace",
+                 "transportCommandFocusRing","transportCommandGlyph"}) {
+            auto* face=button->findChild<QQuickItem*>(QString::fromLatin1(name));
+            QVERIFY2(face,name);
+            const auto mapped=face->mapRectToItem(button,face->boundingRect());
+            QVERIFY(mapped.width()>0&&mapped.height()>0);
+            QVERIFY(mapped.left()>=-0.01&&mapped.top()>=-0.01&&
+                mapped.right()<=button->width()+0.01&&mapped.bottom()<=button->height()+0.01);
+        }
+    }
     QCOMPARE(transportTimeModule->property("width").toInt(), 246);
     QCOMPARE(transportTimeModule->property("height").toInt(), 38);
     QVERIFY(fitRegion && loopRegion && clearRegion);
