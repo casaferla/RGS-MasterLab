@@ -5635,6 +5635,64 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(session.selector.processed_realization_snapshot()==actual&&session.selector.processed_realization_id()==actualId);
                 QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
                 qInfo("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS; provisional only");
+                // The real Windows Product wires both PCM seams. This fixture has
+                // only a fake prepare callback; model the stopped sink's atomic
+                // replacement explicitly, without bypassing the selector or renderer.
+                struct HistoryDeviceWitness final {
+                    std::shared_ptr<const void> pcmOwner;
+                    std::optional<audio::AudioBufferView> pcmView;
+                    unsigned handoffs{0U};
+                };
+                const auto historyDevice=std::make_shared<HistoryDeviceWitness>();
+                session.transport.set_pcm_prepare_handler([&session,historyDevice](
+                    audio::AudioBufferView incomingPcm,std::shared_ptr<const void> incomingLease,
+                    std::optional<core::RealizationId> incomingId)->core::Status {
+                    if(!incomingLease||(incomingId&&!incomingId->value)||
+                       incomingPcm.frame_count().value()<=0)
+                        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+                            "CANONICAL_HISTORY_PREPARE_REQUIRES_PCM_OWNER"});
+                    session.observed->state=core::PlaybackState::STOPPED;
+                    session.observed->position=incomingPcm.absolute_start_frame();
+                    session.observed->duration=incomingPcm.frame_count();
+                    session.observed->loop.reset();
+                    session.observed->audibleRealization={};
+                    if(incomingId)
+                        session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,incomingId};
+                    historyDevice->pcmView=incomingPcm;
+                    historyDevice->pcmOwner=std::move(incomingLease);
+                    return core::Status::success();
+                });
+                session.transport.set_pcm_handoff_handler([&session,historyDevice](
+                    audio::AudioBufferView incomingPcm,std::shared_ptr<const void> incomingLease,
+                    std::optional<core::RealizationId> incomingId)->core::Status {
+                    const auto priorSinkSnapshot=session.observed->snapshot();
+                    const auto priorSinkPcm=session.selector.processed_realization_snapshot();
+                    if(!incomingLease||!incomingId||!incomingId->value||
+                       !priorSinkSnapshot||!priorSinkSnapshot.value()->duration||
+                       priorSinkSnapshot.value()->state!=core::PlaybackState::STOPPED||
+                       priorSinkSnapshot.value()->audibleRealization.phase!=core::AudibleHandoffPhase::NEW||
+                       !priorSinkSnapshot.value()->audibleRealization.realizationId||
+                       priorSinkSnapshot.value()->audibleRealization.realizationId!=session.selector.processed_realization_id()||
+                       priorSinkSnapshot.value()->audibleRealization.realizationId==incomingId||
+                       !priorSinkPcm||historyDevice->pcmOwner.get()!=priorSinkPcm.get()||
+                       !historyDevice->pcmView||incomingLease.get()==historyDevice->pcmOwner.get()||
+                       incomingPcm.format()!=historyDevice->pcmView->format()||
+                       incomingPcm.absolute_range()!=historyDevice->pcmView->absolute_range()||
+                       incomingPcm.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+                       incomingPcm.frame_count().value()<=0||
+                       priorSinkSnapshot.value()->position<incomingPcm.absolute_start_frame()||
+                       priorSinkSnapshot.value()->position>incomingPcm.absolute_end_frame())
+                        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+                            "CANONICAL_HISTORY_HANDOFF_REQUIRES_CURRENT_PROCESSED"});
+                    // Keep the existing stopped transport, cue and loop; publish
+                    // only the new immutable PCM owner and realization identity.
+                    session.observed->duration=incomingPcm.frame_count();
+                    session.observed->audibleRealization={core::AudibleHandoffPhase::NEW,incomingId};
+                    historyDevice->pcmView=incomingPcm;
+                    historyDevice->pcmOwner=std::move(incomingLease);
+                    ++historyDevice->handoffs;
+                    return core::Status::success();
+                });
                 // A/B/reference listening does not replace the exact PCM or graph.
                 // The strict transaction epoch remains retired; only readback may survive.
                 for(const auto target:{app::AuditionTarget::PROCESSED,app::AuditionTarget::PREPARED,
@@ -5651,6 +5709,14 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 QVERIFY(!fanout.canonical_epoch_probe()(readback->publication_epoch()));
                 QVERIFY(fanout.canonical_epoch_probe(true)(readback->publication_epoch()));
                 qInfo("Canonical audition closure: exact PCM and five scores retained across A/B/reference");
+                QVERIFY(session.selector.active_target()==app::AuditionTarget::PROCESSED);
+                QVERIFY(historyDevice->pcmOwner.get()==actual.get()&&historyDevice->pcmView);
+                QVERIFY(session.observed->audibleRealization.phase==core::AudibleHandoffPhase::NEW);
+                QCOMPARE(session.observed->audibleRealization.realizationId,actualId);
+                const auto historyCue=core::FrameIndex{actual->view().absolute_start_frame().value()+257};
+                QVERIFY(historyCue<actual->view().absolute_end_frame());
+                QVERIFY(session.transport.seek_source_frame(historyCue));
+                QVERIFY(session.observed->position==historyCue);
                 // A later artistic amount edit is a preference, not a DSP mutation.
                 const QVariantList nextAmounts{61,73,0,89,97};
                 QVERIFY(session.project.setAutoMatchAmounts(nextAmounts));
@@ -5659,6 +5725,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 auto priorRender=actual;
                 for(unsigned historyStep=0;historyStep<2U;++historyStep) {
                     const bool redo=historyStep!=0U;
+                    const auto priorHistoryId=session.selector.processed_realization_id();
+                    const auto priorHandoffs=historyDevice->handoffs;
                     const auto epoch=fanout.current_owner_snapshot();
                     QVERIFY(epoch);
                     QVERIFY(session.project.can_change_private_canonical_history(redo,epoch->epoch));
@@ -5691,25 +5759,45 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     auto previousDetail=session.project.private_m12_audition_publication_detail();
                     qInfo("Canonical live-owner history render dispatch: redo=%d %s",
                         redo?1:0,qPrintable(previousDetail));
-                    const auto historyReady=[&]{
+                    const auto historyCompleted=[&]{
                         const auto detail=session.project.private_m12_audition_publication_detail();
                         if(detail!=previousDetail){
                             qInfo("Canonical live-owner history render transition: redo=%d elapsed_ms=%lld %s",
                                 redo?1:0,static_cast<long long>(historyRenderClock.elapsed()),qPrintable(detail));
                             previousDetail=detail;
                         }
-                        return session.project.private_m12_audition_publication()==
-                            app::ProjectSessionViewModel::M12AuditionPublication::ready;
+                        const auto publication=session.project.private_m12_audition_publication();
+                        return publication==app::ProjectSessionViewModel::M12AuditionPublication::ready||
+                            publication==app::ProjectSessionViewModel::M12AuditionPublication::failed;
                     };
-                    QTRY_VERIFY2_WITH_TIMEOUT(historyReady(),
+                    QTRY_VERIFY2_WITH_TIMEOUT(historyCompleted(),
                         qPrintable(QStringLiteral("history redo=%1 elapsed_ms=%2; %3")
                             .arg(redo?1:0).arg(historyRenderClock.elapsed())
                             .arg(session.project.private_m12_audition_publication_detail())),180000);
+                    QVERIFY2(session.project.private_m12_audition_publication()==
+                        app::ProjectSessionViewModel::M12AuditionPublication::ready,
+                        qPrintable(session.project.private_m12_audition_publication_detail()));
                     const auto historyRender=session.selector.processed_realization_snapshot();
                     QVERIFY(historyRender&&historyRender!=priorRender);
+                    const auto historyId=session.selector.processed_realization_id();
+                    QVERIFY(historyId&&historyId!=priorHistoryId);
+                    QCOMPARE(historyDevice->handoffs,priorHandoffs+1U);
+                    QVERIFY(historyDevice->pcmOwner.get()==historyRender.get()&&historyDevice->pcmView);
+                    QVERIFY(session.observed->audibleRealization.phase==core::AudibleHandoffPhase::NEW);
+                    QCOMPARE(session.observed->audibleRealization.realizationId,historyId);
+                    QVERIFY(session.observed->position==historyCue);
+                    QVERIFY(session.observed->state==core::PlaybackState::STOPPED);
+                    QVERIFY(historyDevice->pcmView->format()==historyRender->view().format());
+                    QVERIFY(historyDevice->pcmView->absolute_range()==historyRender->view().absolute_range());
+                    for(std::size_t historyChannel=0;historyChannel<historyRender->view().format().channel_count();++historyChannel){
+                        const auto deliveredHistory=historyDevice->pcmView->channel(historyChannel);
+                        const auto acceptedHistory=historyRender->view().channel(historyChannel);
+                        QVERIFY(deliveredHistory&&acceptedHistory&&deliveredHistory.value()->data()==acceptedHistory.value()->data());
+                    }
                     const auto comparison=can::compare_pcm(redo?predicted.value()->view():processed->view(),historyRender->view());
                     QVERIFY(comparison&&comparison->bit_identical());
                     QVERIFY(session.selector.prepared_realization_snapshot()==prepared);
+                    qInfo("Canonical live-owner history handoff: redo=%d exact PCM owner and cue retained",redo?1:0);
                     priorRender=historyRender;
                 }
                 const auto afterHistory=session.project.capture_private_m12_search_baseline();
