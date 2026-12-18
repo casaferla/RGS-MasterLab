@@ -303,6 +303,14 @@ Rectangle {
     Menu {
         id: topologyHistoryMenu
         MenuItem {
+            objectName: "dspChainResetMenuAction"
+            visible: root.resetChainVisible
+            enabled: root.resetChainAvailable
+            text: qsTr("Reset DSP Chain")
+            onTriggered: root.openResetChainConfirmation()
+        }
+        MenuSeparator { visible: root.resetChainVisible }
+        MenuItem {
             text: root.resetHistory ? "Undo DSP chain reset" : "Undo DSP removal"
             enabled: !!root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
                 && root.removalCapabilityGeneration >= 0 && root.adapterModel.canChangeOrdinaryRemovalHistory(false)
@@ -493,6 +501,24 @@ Rectangle {
                 font.weight: Font.Bold
             }
             Item { Layout.fillWidth: true }
+            StudioIconButton {
+                objectName: "dspChainResetButton"
+                visible: root.resetChainVisible
+                enabled: root.resetChainAvailable
+                iconKind: "preset-reset"
+                controlSize: 19
+                iconSize: 18
+                familyHeaderUtility: true
+                accentColor: "#6CBCCF"
+                Layout.preferredWidth: 19
+                Layout.preferredHeight: 22
+                Accessible.name: qsTr("Reset DSP Chain")
+                ToolTip.text: qsTr("Reset DSP Chain")
+                ToolTip.visible: hovered && resetTooltipDwell.ready
+                ToolTip.delay: 0
+                StudioTooltipDwell { id: resetTooltipDwell; anchors.fill: parent }
+                onClicked: root.openResetChainConfirmation()
+            }
             DspPresetHeaderActions {
                 objectName: "dspChainPresetHeaderActions"
                 Layout.preferredWidth: 45
