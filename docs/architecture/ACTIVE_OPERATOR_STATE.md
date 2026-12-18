@@ -1507,6 +1507,10 @@ Original shared Google Drive historical normative requirements and frozen Final 
 
 # RGS MasterLab — ACTIVE OPERATOR STATE
 
+## 2026-12-18 — Engine witness namespace fix, second compile gate
+- Product-only [CI 50397236304](https://github.com/casaferla/RGS-MasterLab/actions/runs/50397236304) failed at exact SHA `90603f2a1645077afd4c535f979497878ba373e8` during Release compilation, before the native witness ran. The first namespace error was corrected; this build exposed a second: `ProductNativeOnePassSpec` was incorrectly placed in `canonical` instead of enclosing `l3_automatch`. Parser/undeclared-name messages after that are cascades.
+- The new local correction changes the helper signature to `a::ProductNativeOnePassSpec`; together with the prior `a::OriginalPreparedReferenceNativeFacts` correction, both enclosing-namespace types are qualified. Recheck/push only this staging branch and rerun Product-only CI before treating the witness as executed or qualified.
+
 ## 2026-12-18 — Engine native witness compile recovery
 - Sole writer remains `staging/engine-v2-v3-product-no-ci-20261218`, live HEAD `a9da00d1a98a4f82cdd7138f251289f8363269c5`. Product-only [CI 50396180009](https://github.com/casaferla/RGS-MasterLab/actions/runs/50396180009) is terminal failure on that exact SHA: early QML focus passed; Release build failed compiling the new native strategy witness because `OriginalPreparedReferenceNativeFacts` was incorrectly qualified as a member of `canonical`. The resulting `find_if` and undeclared-name errors were compiler cascades; the witness itself did not execute.
 - Staging correction changes only the test signature to the existing `a::OriginalPreparedReferenceNativeFacts` type. The exact branch remains distinct from read-only research refs and draft PR #103; no Engine promotion, FQ, deployment, default-engine change, Apply authority, physical listening, or main merge. A new Product-only CI on the corrected staging SHA is required before calling the V2.1/V3/hybrid witness qualified.

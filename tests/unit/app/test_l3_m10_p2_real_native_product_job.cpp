@@ -261,7 +261,7 @@ class P2RealNativeProductTest final:public QObject {
         const a::m10_frozen::P2NativeProductWorkerScope& owners,
         const a::OriginalPreparedReferenceNativeFacts& originals,
         const a::m11_frozen::NativeFixedPopulation& fixed,
-        const canonical::ProductNativeOnePassSpec& spec,const std::string& generation,
+        const a::ProductNativeOnePassSpec& spec,const std::string& generation,
         const a::m08_frozen::AmountConfig& amount,const canonical::SeedPermissions& permissions,
         const canonical::CandidateDraft& anchor,std::string& failure) {
         const std::array<bool,4> requested{true,true,true,true};
