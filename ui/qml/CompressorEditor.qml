@@ -814,6 +814,7 @@ Item {
                                     objectName: "compressorThresholdField"
                                     compactFieldWidth: root.compactNumericFieldWidth
                                     fieldName: "thresholdDbfs"
+                                    emptyCommitsZero: true
                                     labelText: "THRESHOLD"
                                     unitText: "dBFS"
                                     rawText: root.viewModel ? root.viewModel.thresholdText : "-24.0"
@@ -884,6 +885,7 @@ Item {
                                     objectName: "compressorKneeField"
                                     compactFieldWidth: root.compactNumericFieldWidth
                                     fieldName: "kneeDb"
+                                    emptyCommitsZero: true
                                     labelText: "KNEE"
                                     unitText: "dB"
                                     rawText: root.viewModel ? root.viewModel.kneeText : "6.0"
@@ -1021,6 +1023,7 @@ Item {
                                     objectName: "compressorLookAheadField"
                                     compactFieldWidth: root.compactNumericFieldWidth
                                     fieldName: "lookAheadMs"
+                                    emptyCommitsZero: true
                                     labelText: "LOOKAHEAD"
                                     unitText: "ms"
                                     rawText: root.viewModel ? root.viewModel.lookAheadText : "5.0"
@@ -1053,6 +1056,7 @@ Item {
                                     objectName: "compressorMixField"
                                     compactFieldWidth: root.compactNumericFieldWidth
                                     fieldName: "mixPercent"
+                                    emptyCommitsZero: true
                                     labelText: "MIX"
                                     unitText: "%"
                                     rawText: root.viewModel ? root.viewModel.mixPercentText : "100.0"
@@ -1085,6 +1089,7 @@ Item {
                                     objectName: "compressorMakeupField"
                                     compactFieldWidth: root.compactNumericFieldWidth
                                     fieldName: "makeupGainDb"
+                                    emptyCommitsZero: true
                                     labelText: "MAKE-UP"
                                     unitText: "dB"
                                     rawText: root.viewModel ? root.viewModel.makeupGainText : "0.0"
