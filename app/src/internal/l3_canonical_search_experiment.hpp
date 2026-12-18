@@ -55,7 +55,7 @@ struct SearchExperiment final {
                 nomination_projections<=nomination_projection_cap;
         }
     };
-    std::optional<ExperimentalBudget> experimental_budget;
+    std::shared_ptr<ExperimentalBudget> experimental_budget;
 
     [[nodiscard]] std::size_t refinement_attempts()const noexcept {
         return (refinement?refinement->ledger.attempts.size():0U)+

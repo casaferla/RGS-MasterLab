@@ -3362,6 +3362,10 @@ endif()
 # section count (MSVC C1128). Test target only, no DSP/FP option change.
 if(MSVC)
     target_compile_options(rgsml_l3_m10_p2_real_native_product_tests PRIVATE /bigobj)
+    # Native qualification intentionally retains several complete evidence
+    # graphs in one regression. Match the project-session test stack reserve;
+    # leave production executables and every assertion unchanged.
+    target_link_options(rgsml_l3_m10_p2_real_native_product_tests PRIVATE /STACK:8388608)
 endif()
 rgsml_apply_project_warnings(rgsml_l3_m10_p2_real_native_product_tests)
 add_test(NAME rgsml_l3_m10_p2_real_native_product_tests

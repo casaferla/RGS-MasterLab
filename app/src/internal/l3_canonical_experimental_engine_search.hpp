@@ -138,7 +138,7 @@ template<class Evaluate,class Coordinates>
         static_cast<std::size_t>(request.budget.refinement.max_attempts),
         static_cast<std::size_t>(request.budget.total_attempts-request.budget.reserved_fresh_attempts)-
             screen->trials.size());
-    out.experimental_budget.emplace();
+    out.experimental_budget=std::make_shared<SearchExperiment::ExperimentalBudget>();
     auto& accounting=*out.experimental_budget;
     accounting.refinement_cap=refinement_limit;
     std::size_t route_limit=refinement_limit;

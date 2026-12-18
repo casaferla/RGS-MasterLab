@@ -100,13 +100,6 @@ template<class Coordinates>
             context->prepared->view().format().sample_rate().value());
         attempt_trace->begin_invocation(engine,baseline.graph_identity,std::move(trace_context));
     }
-    if(uses_experimental_host_search(engine.id)&&!fixed_target.valid_measured()){
-        SearchExperiment rejected;
-        rejected.refinement_unavailable=true;
-        rejected.cancelled=stopped();
-        return NativeSearchExperiment{std::move(rejected),{},{},0U,{},{},{},0,engine,0U,0U,
-            budget.total_attempts,budget.reserved_fresh_attempts};
-    }
     HostTrialBudget host_budget(budget.total_attempts-budget.reserved_fresh_attempts);
     HostReceiptStore<NativeDraftQualification> receipts(budget.total_attempts-budget.reserved_fresh_attempts);
     std::vector<m10_frozen::ExactCacheBytes> experimental_attempted;
@@ -226,7 +219,8 @@ template<class Coordinates>
         corrective_l01_target(fixed,amount,requested):std::nullopt;
     const EngineSearchRequest request{baseline,stream,fixed_target,budget,permissions,
         assessment.corrective,independent_ceiling,target_l01};
-    const auto run_experimental=[&]{
+    const auto run_experimental=[&]() -> std::optional<SearchExperiment>{
+        if(!fixed_target.valid_measured())return std::optional<SearchExperiment>{std::in_place};
         const auto kind=engine.id==EngineId::v21?ExperimentalSearchKind::v21:
             engine.id==EngineId::v3?ExperimentalSearchKind::v3:ExperimentalSearchKind::hybrid;
         return run_experimental_engine_search(kind,request,baseline,owners,originals,fixed,
@@ -252,6 +246,10 @@ template<class Coordinates>
     });
     if(search&&uses_experimental_host_search(engine.id)){
         search->qualification_attempts=host_budget.issued();
+        if(!fixed_target.valid_measured()){
+            search->refinement_unavailable=true;
+            search->cancelled=stopped();
+        }
         if(search->experimental_budget&&!search->experimental_budget->reconciled())return {};
     }
     if(attempt_trace&&search) {

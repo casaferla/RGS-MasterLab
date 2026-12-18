@@ -294,6 +294,9 @@ class P2RealNativeProductTest final:public QObject {
                 owners,fixed,generation,amount,requested,0.0);
             const auto fixedAssessment=a::m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
             std::string fixedTargetDetail;
+            for(std::size_t domain=0;domain<4U;++domain)
+                qInfo("Engine Fixed domain %zu corrective=%d coverage=%.12g",domain,
+                    fixedAssessment.corrective[domain]?1:0,fixedAssessment.coverage[domain].value_or(-1.0));
             const auto fixedTarget=a::m10_frozen::diagnostic_native_target_loss(
                 fixed,fixed.measured_fixed,amount,fixedAssessment.corrective,&fixedTargetDetail);
             const auto result=canonical::run_native_search_experiment(baseline,stream,owners,originals,
@@ -5314,6 +5317,7 @@ private slots:
                 expandedBase->chain,expandedBase->bindings,*block.value(),true};
             const std::string expandedGeneration="canonical-native-fixture-expanded-generation",
                 expandedTicket="canonical-native-fixed-expanded";
+            qInfo("Canonical existing instance native search: measuring expanded Fixed");
             const auto expandedFixed=m10::measure_current_product_fixed(expandedOwners,*pair.value(),spec,expandedGeneration,
                 expandedTicket,1U,true,true,[&](const a::M10P2FullNativeEvidence& measured){
                     return m10::build_current_native_definitions(definitions,*pair.value(),measured,stamp,expandedTicket,spec);
@@ -5324,6 +5328,7 @@ private slots:
             expandedBudget.refinement=integratedBudget.refinement;
             expandedBudget.refinement.step=1.0/12.0;
             auto expandedConsent=allow;expandedConsent.allow_ordinary_additions=true;
+            qInfo("Canonical existing instance native search: begin authenticated expanded graph");
             const auto expandedSearch=canonical::run_existing_instance_native_search(*expandedBase,expandedOwners,
                 *pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,true,expandedBudget,expandedConsent);
             QVERIFY(expandedSearch&&expandedSearch->diagnostic_candidate_ready()&&!expandedSearch->authorizes_apply());
