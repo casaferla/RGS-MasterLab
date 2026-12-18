@@ -1507,6 +1507,10 @@ Original shared Google Drive historical normative requirements and frozen Final 
 
 # RGS MasterLab — ACTIVE OPERATOR STATE
 
+## 2026-12-18 — Engine witness expanded-graph fixture recovery
+- Product-only [CI 50397976250](https://github.com/casaferla/RGS-MasterLab/actions/runs/50397976250) on exact SHA `d735481f37cd9fa3f5498b2c5f424e6dee24d461` passed the early QML focus gate and compiled the Product native target, but the early native gate reported 8 passed / 1 failed. Failure was `experimentalAnchor` in the absent-P2 fixture, before the V2.1/V3/hybrid witness: its helper called singleton-only `canonical::draft()` on an expanded ordinary graph.
+- The fixture helper now uses existing identity-based `canonical::draft_by_instance()`. This preserves the same input-gain edit while supporting the expanded graph; no engine code, authority, or test gate changed. Re-run Product-only CI on the corrected staging SHA.
+
 ## 2026-12-18 — Engine witness namespace fix, second compile gate
 - Product-only [CI 50397236304](https://github.com/casaferla/RGS-MasterLab/actions/runs/50397236304) failed at exact SHA `90603f2a1645077afd4c535f979497878ba373e8` during Release compilation, before the native witness ran. The first namespace error was corrected; this build exposed a second: `ProductNativeOnePassSpec` was incorrectly placed in `canonical` instead of enclosing `l3_automatch`. Parser/undeclared-name messages after that are cascades.
 - The new local correction changes the helper signature to `a::ProductNativeOnePassSpec`; together with the prior `a::OriginalPreparedReferenceNativeFacts` correction, both enclosing-namespace types are qualified. Recheck/push only this staging branch and rerun Product-only CI before treating the witness as executed or qualified.

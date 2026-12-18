@@ -227,7 +227,7 @@ namespace canonical=a::canonical;
     const canonical::Baseline& baseline,double gain_db) {
     const auto gain=dsp::GainParameters::create(gain_db);if(!gain)return {};
     const canonical::SlotEdit edit{canonical::Slot::input_gain,baseline.bindings[0].instance_id,*gain.value(),false};
-    return canonical::draft(baseline,std::span<const canonical::SlotEdit>{&edit,1});
+    return canonical::draft_by_instance(baseline,std::span<const canonical::SlotEdit>{&edit,1});
 }
 [[nodiscard]] std::optional<canonical::CoordinateInventory> canonical_gain_fixture_inventory(
     const canonical::Baseline& baseline,const canonical::CandidateDraft& candidate) {
