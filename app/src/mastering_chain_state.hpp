@@ -282,6 +282,10 @@ public:
     // authorize and journal the topology transaction before adoption.
     [[nodiscard]] core::Result<MasteringChainState> prepare_ordinary_removal_state(
         const dsp::ModuleInstanceId& id) const;
+    // Nonpublishing whole-chain reset: retain instance topology and protected
+    // terminal payload; use the existing typed draft validator. A chain
+    // already at defaults returns its original revision (no history entry).
+    [[nodiscard]] core::Result<MasteringChainState> prepare_ordinary_reset_state() const;
 
     // User-requested MANUAL preset restoration: one actual owner-gated
     // transaction, never an L3 automatic replacement or M12 receipt.

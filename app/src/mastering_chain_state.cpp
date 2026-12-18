@@ -1,8 +1,10 @@
 #include "mastering_chain_state.hpp"
 #include "internal/l3_canonical_ordinary_additions.hpp"
+#include "internal/dsp_ordinary_chain_reset.hpp"
 #include <rgsml/dsp/multiband_eq_defaults.hpp>
 
 #include <algorithm>
+#include <limits>
 
 #include <rgsml/core/error.hpp>
 
@@ -1019,6 +1021,52 @@ core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_removal_
        !l3_automatch::m10_frozen::exact_native_graph_content(after.chain_,expected,*registry_))
         return fail("ORDINARY_REMOVE_REMAINING_BINDINGS_NOT_EXACT");
     return R::success(std::move(after));
+}
+
+core::Result<MasteringChainState> MasteringChainState::prepare_ordinary_reset_state() const
+{
+    using R=core::Result<MasteringChainState>;
+    const auto fail=[](const char* reason){return R::failure(Error{ErrorCode::InvalidState,reason});};
+    const auto before=execution_bindings();
+    const auto instances=chain_.instances();
+    if(!registry_||instances.empty()||instances.size()!=before.size()||
+       !additional_band_ids_current()||
+       !l3_automatch::m10_frozen::exact_native_graph_content(chain_,before,*registry_))
+        return fail("ORDINARY_RESET_INVALID_BASE");
+    std::vector<ModuleInstance> nodes(instances.begin(),instances.end());
+    auto bindings=before;
+    for(std::size_t i=0;i<nodes.size();++i){
+        auto& node=nodes[i];
+        if(node.owner()!=ModuleOwner::USER||node.provenance()!=ModuleProvenance::MANUAL||
+           node.link_state()!=ModuleLinkState::UNLINKED||node.semantic_node_id())
+            return fail("ORDINARY_RESET_NON_MANUAL_NODE");
+        if(node.module_type_id()==kStreamingP2TypeId){
+            // Preserve the installed real terminal instance including flags,
+            // payload, position and ID; never use its GUI default.
+            if(!streaming_p2_preview_id_||node.instance_id()!=*streaming_p2_preview_id_)
+                return fail("ORDINARY_RESET_UNOWNED_TERMINAL");
+            continue;
+        }
+        const auto payload=internal::ordinary_reset_payload(bindings[i].parameters,
+            native_mbeq_id_&&node.instance_id()==*native_mbeq_id_);
+        if(!payload)return fail("ORDINARY_RESET_TYPED_DEFAULT_UNAVAILABLE");
+        bindings[i].parameters=payload->parameters;
+        node.set_enabled(true);
+        node.set_user_bypass(payload->bypass);
+    }
+    if(bindings==before&&std::equal(nodes.begin(),nodes.end(),instances.begin(),instances.end()))
+        return R::success(*this);
+    if(chain_.revision()==(std::numeric_limits<std::uint64_t>::max)())
+        return fail("ORDINARY_RESET_REVISION_EXHAUSTED");
+    const auto graph=ProcessingChain::restore(*registry_,chain_.context(),
+        chain_.revision()+1U,std::move(nodes));
+    if(!graph)return R::failure(*graph.error());
+    auto next=prepare_explicit_manual_preset_state(*graph.value(),bindings);
+    if(!next)return next;
+    if(next.value()->execution_bindings()!=bindings||
+       !l3_automatch::m10_frozen::exact_native_graph_content(next.value()->chain(),bindings,*registry_))
+        return fail("ORDINARY_RESET_STAGED_BINDINGS_NOT_EXACT");
+    return next;
 }
 
 core::Result<MasteringChainState> MasteringChainState::prepare_explicit_manual_preset_state(
