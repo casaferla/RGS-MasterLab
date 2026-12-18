@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_engine_registry.hpp"
 #include "l3_m10_exact_native_graph_content.hpp"
+#include "l3_m09_abstract_family_enumeration.hpp"
 #include <rgsml/core/sha256.hpp>
 #include <algorithm>
 #include <array>
@@ -49,8 +50,11 @@ struct AttemptTraceEvent final {
     AttemptTraceValue value{AttemptTraceValue::unknown};
     AttemptTraceReason reason{AttemptTraceReason::unknown};
     m10_frozen::ExactCacheBytes parent_identity{}, candidate_identity{};
+    // Producer request only; it is not an inventory of the resulting graph.
+    std::optional<m09_frozen::AbstractFamilyChoice> request_family;
     std::string candidate_fingerprint,raw_reason;
-    bool identity_truncated{}, reason_truncated{};
+    // An issued evaluation can still fail before budget claim or render.
+    bool execution_issued{},identity_truncated{},reason_truncated{};
 };
 
 class HostAttemptTrace final {
@@ -94,7 +98,8 @@ public:
 
     [[nodiscard]] std::uint64_t begin_attempt(
         const m10_frozen::ExactCacheBytes& candidate_identity,
-        std::size_t plan_ordinal=no_plan) {
+        std::size_t plan_ordinal=no_plan,
+        std::optional<m09_frozen::AbstractFamilyChoice> family={}) {
         std::lock_guard lock(mutex_);
         const auto execution=next_execution_++;
         if(events_.size()>=event_limit_){truncated_=true;return execution;}
@@ -106,6 +111,8 @@ public:
         event.stage=AttemptTraceStage::generation;
         event.value=AttemptTraceValue::observed;
         event.reason=AttemptTraceReason::none;
+        event.execution_issued=true;
+        event.request_family=family;
         event.parent_identity=parent_identity_;
         event.candidate_identity=candidate_identity;
         event.candidate_fingerprint=identity_fingerprint(candidate_identity);
@@ -156,13 +163,17 @@ public:
         std::lock_guard lock(mutex_);
         const auto fingerprint=identity_fingerprint(candidate_identity);
         for(auto it=events_.rbegin();it!=events_.rend();++it)
-            if(it->stage==AttemptTraceStage::generation&&
+            if(it->execution_issued&&it->stage==AttemptTraceStage::generation&&
                it->candidate_fingerprint==fingerprint)return it->execution;
         return {};
     }
 
     void record_unissued(const m10_frozen::ExactCacheBytes& candidate_identity,
-                         std::size_t plan_ordinal,std::string raw_reason) {
+                         std::size_t plan_ordinal,std::string raw_reason,
+                         AttemptTraceStage stage=AttemptTraceStage::schedule,
+                         AttemptTraceValue value=AttemptTraceValue::unknown,
+                         AttemptTraceReason reason=AttemptTraceReason::unknown,
+                         std::optional<m09_frozen::AbstractFamilyChoice> family={}) {
         std::lock_guard lock(mutex_);
         const auto execution=next_execution_++;
         if(events_.size()>=event_limit_){truncated_=true;return;}
@@ -171,11 +182,13 @@ public:
         event.execution=execution;
         event.plan_ordinal=plan_ordinal;
         event.engine=engine_;
-        event.stage=AttemptTraceStage::schedule;
-        event.value=AttemptTraceValue::unknown;
-        event.reason=AttemptTraceReason::unknown;
+        event.stage=stage;
+        event.value=value;
+        event.reason=reason;
+        event.request_family=family;
         event.parent_identity=parent_identity_;
         event.candidate_identity=candidate_identity;
+        if(!candidate_identity.empty())event.candidate_fingerprint=identity_fingerprint(candidate_identity);
         event.identity_truncated=identity_truncated_||candidate_identity.size()>max_identity_bytes;
         if(candidate_identity.size()>max_identity_bytes)event.candidate_identity.clear();
         if(raw_reason.size()>max_reason_bytes){

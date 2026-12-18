@@ -121,6 +121,7 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <tuple>
 #include <cstdint>
 #include <memory>
 #include <limits>
@@ -2023,6 +2024,21 @@ private slots:
             [&](const canonical::CandidateDraft& selected){return stream.anchor_for(selected);},
             nullptr,nullptr,nullptr,*engine,&attemptTrace,&goldLedger);
         QVERIFY(traced&&traced->selected_candidate&&traced->fresh);
+        auto tracedEntries=stream.entries;
+        canonical::SeedRequest excludedRequest;
+        excludedRequest.family.macro=a::m09_frozen::MacroMode::linked_max;
+        excludedRequest.family.micro=a::m09_frozen::MicroMode::attack;
+        tracedEntries.push_back({excludedRequest,canonical::SeedDisposition::duplicate,{}});
+        tracedEntries.push_back({excludedRequest,canonical::SeedDisposition::budget_excluded,{}});
+        tracedEntries.push_back({excludedRequest,canonical::SeedDisposition::not_available,{}});
+        canonical::HostAttemptTrace exclusionTrace(canonical::HostAttemptTrace::max_events);
+        const auto withExclusions=canonical::run_native_search_experiment(*base,tracedEntries,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,budget,allow,
+            [&](const canonical::CandidateDraft& selected){return stream.anchor_for(selected);},
+            nullptr,nullptr,nullptr,*engine,&exclusionTrace);
+        QVERIFY(withExclusions&&withExclusions->selected_candidate&&withExclusions->fresh);
+        QVERIFY(withExclusions->selected_candidate->candidate_identity==full->selected_candidate->candidate_identity);
+        QVERIFY(!exclusionTrace.truncated()&&exclusionTrace.ordering_complete());
         QVERIFY(traced->selected_candidate->candidate_identity==full->selected_candidate->candidate_identity);
         QCOMPARE(traced->host_trial_calls,full->host_trial_calls);
         QCOMPARE(traced->search.qualification_attempts,full->search.qualification_attempts);
@@ -2046,6 +2062,20 @@ private slots:
                         event.plan_ordinal,event.candidate_identity.size(),event.identity_truncated?1:0);
         }
         QVERIFY(attemptTrace.ordering_complete());
+        const auto exclusionEvents=exclusionTrace.snapshot();
+        for(const auto [offset,reason,value]:{
+            std::tuple{0U,canonical::AttemptTraceReason::duplicate,canonical::AttemptTraceValue::rejected},
+            std::tuple{1U,canonical::AttemptTraceReason::cap_excluded,canonical::AttemptTraceValue::rejected},
+            std::tuple{2U,canonical::AttemptTraceReason::unknown,canonical::AttemptTraceValue::unknown}}) {
+            const auto it=std::find_if(exclusionEvents.begin(),exclusionEvents.end(),[&](const auto& event){
+                return event.plan_ordinal==stream.entries.size()+offset;
+            });
+            QVERIFY(it!=exclusionEvents.end());
+            QVERIFY(!it->execution_issued&&it->request_family&&
+                it->request_family->macro==excludedRequest.family.macro&&
+                it->request_family->micro==excludedRequest.family.micro);
+            QVERIFY(it->reason==reason&&it->value==value);
+        }
         QVERIFY(std::any_of(traceEvents.begin(),traceEvents.end(),[](const auto& event){
             return event.stage==canonical::AttemptTraceStage::fresh&&
                 event.value==canonical::AttemptTraceValue::observed;

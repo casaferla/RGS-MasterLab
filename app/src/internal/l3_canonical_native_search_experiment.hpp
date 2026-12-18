@@ -101,7 +101,10 @@ template<class Coordinates>
                 if(stream[i].candidate&&stream[i].candidate->candidate_identity==trial.candidate_identity){
                     plan=i;break;
                 }
-            trace_execution=attempt_trace->begin_attempt(trial.candidate_identity,plan);
+            const auto family=plan==HostAttemptTrace::no_plan?
+                std::optional<m09_frozen::AbstractFamilyChoice>{}:
+                std::optional{stream[plan].request.family};
+            trace_execution=attempt_trace->begin_attempt(trial.candidate_identity,plan,family);
             attempt_trace->record(*trace_execution,AttemptTraceStage::schedule,
                 AttemptTraceValue::observed);
         }
@@ -129,7 +132,7 @@ template<class Coordinates>
                     AttemptTraceValue::rejected,
                     failure_detail=="job_recreate"?AttemptTraceReason::job_recreate:
                     failure_detail=="cancelled"?AttemptTraceReason::cancelled:
-                    failure_detail=="render_analysis_or_m16"?AttemptTraceReason::render_failed:
+                    failure_detail=="render_analysis_or_m16"?AttemptTraceReason::unknown:
                     failure_detail.starts_with("native_target_cost")?AttemptTraceReason::native_target_cost:
                         AttemptTraceReason::producer_rejected,
                     failure_detail);
@@ -211,12 +214,29 @@ template<class Coordinates>
             request.corrective,request.independent_ceiling,request.target_l01_db,preview,&fixed,side);
     });
     if(attempt_trace&&search) {
-        for(std::size_t i=0;i<stream.size();++i)if(stream[i].candidate) {
-            const auto& identity=stream[i].candidate->candidate_identity;
-            attempt_trace->set_plan_ordinal(identity,i);
-            if(!attempt_trace->latest_execution(identity))
-                attempt_trace->record_unissued(identity,i,
-                    "no host evaluation observed; exclusion cause not inferred");
+        for(std::size_t i=0;i<stream.size();++i) {
+            const auto& entry=stream[i];
+            if(entry.candidate) {
+                const auto& identity=entry.candidate->candidate_identity;
+                attempt_trace->set_plan_ordinal(identity,i);
+                if(!attempt_trace->latest_execution(identity))
+                    attempt_trace->record_unissued(identity,i,
+                        "no host evaluation observed; exclusion cause not inferred",
+                        AttemptTraceStage::schedule,AttemptTraceValue::unknown,
+                        AttemptTraceReason::unknown,entry.request.family);
+            } else if(entry.disposition==SeedDisposition::duplicate) {
+                attempt_trace->record_unissued({},i,"producer reported duplicate",
+                    AttemptTraceStage::generation,AttemptTraceValue::rejected,
+                    AttemptTraceReason::duplicate,entry.request.family);
+            } else if(entry.disposition==SeedDisposition::budget_excluded) {
+                attempt_trace->record_unissued({},i,"producer reported budget exclusion",
+                    AttemptTraceStage::schedule,AttemptTraceValue::rejected,
+                    AttemptTraceReason::cap_excluded,entry.request.family);
+            } else {
+                attempt_trace->record_unissued({},i,"producer did not provide a candidate",
+                    AttemptTraceStage::generation,AttemptTraceValue::unknown,
+                    AttemptTraceReason::unknown,entry.request.family);
+            }
         }
         if(search->refinement)
             for(std::size_t i=0;i<search->refinement->ledger.attempts.size();++i)

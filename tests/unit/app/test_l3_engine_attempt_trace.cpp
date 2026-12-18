@@ -69,6 +69,33 @@ int main() {
     const auto large_events=identity_bounded.snapshot();
     CHECK(large_events.size()==2U&&large_events.front().identity_truncated);
 
+    HostAttemptTrace exclusions(4U);
+    exclusions.begin_invocation({},parent);
+    rgsml::app::l3_automatch::m09_frozen::AbstractFamilyChoice family;
+    family.macro=rgsml::app::l3_automatch::m09_frozen::MacroMode::linked_max;
+    family.micro=rgsml::app::l3_automatch::m09_frozen::MicroMode::attack;
+    exclusions.record_unissued({},1U,"producer reported duplicate",
+        AttemptTraceStage::generation,AttemptTraceValue::rejected,
+        AttemptTraceReason::duplicate,family);
+    exclusions.record_unissued(large_identity,2U,"no observation",
+        AttemptTraceStage::generation,AttemptTraceValue::unknown,
+        AttemptTraceReason::unknown,family);
+    CHECK(!exclusions.latest_execution(large_identity));
+    const auto issued=exclusions.begin_attempt(candidate_b,3U,family);
+    exclusions.record(issued,AttemptTraceStage::claim,AttemptTraceValue::observed);
+    const auto excluded=exclusions.snapshot();
+    CHECK(excluded.size()==4U&&exclusions.ordering_complete());
+    CHECK(!excluded[0].execution_issued&&excluded[0].candidate_identity.empty());
+    CHECK(excluded[0].request_family&&excluded[0].request_family->macro==family.macro&&
+        excluded[0].request_family->micro==family.micro);
+    CHECK(excluded[0].reason==AttemptTraceReason::duplicate);
+    CHECK(!excluded[1].execution_issued&&excluded[1].identity_truncated&&
+        excluded[1].candidate_fingerprint==large_events.front().candidate_fingerprint);
+    CHECK(excluded[2].execution_issued&&excluded[3].execution_issued&&
+        excluded[3].request_family&&excluded[3].request_family->micro==family.micro);
+    exclusions.record_unissued({},4U,"overflow");
+    CHECK(exclusions.truncated()&&!exclusions.ordering_complete());
+
     const std::vector<native_gold_detail::LossPair> rows{{0.4,0.1},{0.6,0.15}};
     const auto gold=native_gold_detail::decompose_ordinary(rows,1.0,1.0,0.5,50.0);
     CHECK(gold&&gold->contributions_pp.size()==2U);
