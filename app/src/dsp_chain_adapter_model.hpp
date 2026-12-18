@@ -80,6 +80,17 @@ public:
     Q_INVOKABLE bool requestRemoveOrdinaryModule(const QString& instanceId);
     Q_INVOKABLE bool canChangeOrdinaryRemovalHistory(bool redo) const;
     Q_INVOKABLE bool requestChangeOrdinaryRemovalHistory(bool redo);
+    using OrdinaryResetPrepare=std::function<QString()>;
+    using OrdinaryResetCancel=std::function<void(const QString&)>;
+    using OrdinaryResetHandler=std::function<core::Status(const QString&)>;
+    void bindOrdinaryResetHandler(OrdinaryRemovalAvailability available,
+        OrdinaryResetPrepare prepare,OrdinaryResetCancel cancel,
+        OrdinaryResetHandler handler,OrdinaryRemovalAvailability resetHistory);
+    Q_INVOKABLE bool canResetOrdinaryChain() const;
+    Q_INVOKABLE QString prepareOrdinaryChainReset();
+    Q_INVOKABLE void cancelOrdinaryChainReset(const QString& token);
+    Q_INVOKABLE bool requestResetOrdinaryChain(const QString& token);
+    Q_INVOKABLE bool ordinaryHistoryIsReset() const;
 
     // Call after canonical Product owner is constructed, before Main QML.
     // Three independent non-processing GUI rows, never project DSP instances.
@@ -109,6 +120,7 @@ public:
 signals:
     void changed();
     void ordinaryRemovalRejected(const QString& reason);
+    void ordinaryResetRejected(const QString& reason);
     void ordinaryRemovalAvailabilityChanged();
 
 private:
@@ -141,6 +153,10 @@ private:
     OrdinaryRemovalAvailability ordinaryRemovalAvailable_;
     OrdinaryRemovalHistoryAvailability ordinaryRemovalHistoryAvailable_;
     OrdinaryRemovalHistoryHandler ordinaryRemovalHistoryHandler_;
+    OrdinaryRemovalAvailability ordinaryResetAvailable_,ordinaryResetHistory_;
+    OrdinaryResetPrepare ordinaryResetPrepare_;
+    OrdinaryResetCancel ordinaryResetCancel_;
+    OrdinaryResetHandler ordinaryResetHandler_;
     QString workflowContext_;
 
     std::vector<std::unique_ptr<DspModuleAdapter>> moduleAdapters_;

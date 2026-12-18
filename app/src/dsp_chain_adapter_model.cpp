@@ -388,6 +388,54 @@ bool DspChainAdapterModel::requestChangeOrdinaryRemovalHistory(bool redo)
     return true;
 }
 
+void DspChainAdapterModel::bindOrdinaryResetHandler(OrdinaryRemovalAvailability available,
+    OrdinaryResetPrepare prepare,OrdinaryResetCancel cancel,
+    OrdinaryResetHandler handler,OrdinaryRemovalAvailability resetHistory)
+{
+    ordinaryResetAvailable_=std::move(available);
+    ordinaryResetPrepare_=std::move(prepare);
+    ordinaryResetCancel_=std::move(cancel);
+    ordinaryResetHandler_=std::move(handler);
+    ordinaryResetHistory_=std::move(resetHistory);
+    emit changed();
+}
+
+bool DspChainAdapterModel::canResetOrdinaryChain() const
+{
+    return ordinaryResetAvailable_&&ordinaryResetPrepare_&&ordinaryResetCancel_&&ordinaryResetHandler_&&
+        ordinaryResetAvailable_();
+}
+
+QString DspChainAdapterModel::prepareOrdinaryChainReset()
+{
+    const auto token=canResetOrdinaryChain()?ordinaryResetPrepare_():QString{};
+    if(token.isEmpty())
+        emit ordinaryResetRejected(QStringLiteral("Stop playback and check the current ordinary DSP chain."));
+    return token;
+}
+
+void DspChainAdapterModel::cancelOrdinaryChainReset(const QString& token)
+{
+    if(ordinaryResetCancel_&&!token.isEmpty())ordinaryResetCancel_(token);
+}
+
+bool DspChainAdapterModel::requestResetOrdinaryChain(const QString& token)
+{
+    if(!ordinaryResetHandler_||token.isEmpty())return false;
+    const auto handler=ordinaryResetHandler_; // owner may rebuild native adapters
+    const auto status=handler(token);
+    if(!status){
+        emit ordinaryResetRejected(QString::fromStdString(status.error()->message()));
+        return false;
+    }
+    return true;
+}
+
+bool DspChainAdapterModel::ordinaryHistoryIsReset() const
+{
+    return ordinaryResetHistory_&&ordinaryResetHistory_();
+}
+
 void DspChainAdapterModel::setLegacyMonitorRowVisible(bool visible)
 {
     if(legacyMonitorRowVisible_==visible)return;
