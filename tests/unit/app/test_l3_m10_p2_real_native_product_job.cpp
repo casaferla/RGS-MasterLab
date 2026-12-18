@@ -295,6 +295,11 @@ class P2RealNativeProductTest final:public QObject {
             const auto engine=canonical::resolve_engine(name,1U,canonical::EngineScope::qualification);
             if(!engine){failure=std::string{name}+": engine registration unavailable";return false;}
             canonical::HostAttemptTrace trace(canonical::HostAttemptTrace::max_events);
+            const auto context=canonical::qualification_context(
+                owners,fixed,generation,amount,requested,0.0);
+            const auto fixedAssessment=a::m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
+            const auto fixedTarget=a::m10_frozen::diagnostic_native_target_loss(
+                fixed,fixed.measured_fixed,amount,fixedAssessment.corrective);
             const auto result=canonical::run_native_search_experiment(baseline,stream,owners,originals,
                 fixed,spec,generation,amount,requested,0.0,true,budget,permissions,
                 [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
@@ -314,7 +319,14 @@ class P2RealNativeProductTest final:public QObject {
                 failure=std::string{name}+": host search returned no result; issued="+
                     std::to_string(issued)+" receipts="+std::to_string(receipts)+
                     " trace_events="+std::to_string(events.size())+
-                    " trace_truncated="+std::to_string(trace.truncated());
+                    " trace_truncated="+std::to_string(trace.truncated())+
+                    " invocation="+std::to_string(trace.invocation())+
+                    " engine_registered="+std::to_string(canonical::registered_engine(*engine).has_value())+
+                    " budget_valid="+std::to_string(canonical::valid_search_budget(budget))+
+                    " context_valid="+std::to_string(context.has_value())+
+                    " fixed_valid="+std::to_string(fixedAssessment.valid_current)+
+                    " fixed_all_met="+std::to_string(fixedAssessment.all_requested_targets_met)+
+                    " fixed_target_valid="+std::to_string(fixedTarget.valid_measured());
                 if(lastEvaluation)failure+=" last_eval_value="+
                     std::to_string(static_cast<unsigned>(lastEvaluation->value))+" reason="+
                     std::to_string(static_cast<unsigned>(lastEvaluation->reason))+" raw="+

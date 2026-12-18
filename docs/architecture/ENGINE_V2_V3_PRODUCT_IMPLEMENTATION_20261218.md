@@ -47,7 +47,7 @@ Product-only CI [50399121842](https://github.com/casaferla/RGS-MasterLab/actions
 
 Product-only CI [50400300486](https://github.com/casaferla/RGS-MasterLab/actions/runs/50400300486) on exact SHA `75c0e76baf72dec498cb898ee62d9aaf73710b1d` compiled and passed the earlier fixture preconditions, then the native V2.1 witness failed its combined result assertion. The check is split into named invariants (host result, summary reconciliation, evaluation count, cap, fresh replay, verified proposal, and no Apply authority) so the next attempt reports the precise failed condition. No strategy acceptance condition has been relaxed.
 
-Product-only CI [50401236564](https://github.com/casaferla/RGS-MasterLab/actions/runs/50401236564) on exact SHA `99e320fdaf4d016c3d1716afe20c36bfac79f896` passed compilation but `run_native_search_experiment` returned no result for V2.1. The fixture now appends bounded trace counts and the last host evaluation outcome to that failure, distinguishing an unevaluated precondition from native refusal or host result validation. No product algorithm or acceptance gate is changed.
+Product-only CI [50401236564](https://github.com/casaferla/RGS-MasterLab/actions/runs/50401236564) on exact SHA `99e320fdaf4d016c3d1716afe20c36bfac79f896` passed compilation but `run_native_search_experiment` returned no result for V2.1. The next run observed zero issued evaluations, zero receipts and zero trace events, so the wrapper exited before recording a host trial. The fixture now also reports trace invocation and the engine/budget/context/Fixed preconditions to localize that early return. No product algorithm or acceptance gate is changed.
 
 ## PO addendum and subsequent queue
 

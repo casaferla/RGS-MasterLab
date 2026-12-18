@@ -1507,6 +1507,10 @@ Original shared Google Drive historical normative requirements and frozen Final 
 
 # RGS MasterLab — ACTIVE OPERATOR STATE
 
+## 2026-12-18 — Engine V2.1 early-return localization
+- Product-only [CI 50402422417](https://github.com/casaferla/RGS-MasterLab/actions/runs/50402422417) on exact SHA `e858d767b3f771a583cd363dce8af7534b3ca139` passed compilation but V2.1 returned no result with zero issued evaluations, receipts, and trace events. This places failure before any host trial; V3/hybrid did not run.
+- The fixture adds trace invocation and engine/budget/context/Fixed precondition values to the failure message. Continue only from the resulting evidence; do not change gate criteria or guess a Product fallback.
+
 ## 2026-12-18 — Engine V2.1 host result diagnostic
 - Product-only [CI 50401236564](https://github.com/casaferla/RGS-MasterLab/actions/runs/50401236564) on exact SHA `99e320fdaf4d016c3d1716afe20c36bfac79f896` passed compilation but `run_native_search_experiment` returned no result for V2.1. The native witness failed before V3/hybrid; no claim about algorithm quality or qualification.
 - The test now includes bounded trace execution/receipt counts and the last host evaluation status/reason when the wrapper returns no result. Use that evidence to isolate the refusal or result-shape rejection; preserve all gates.
