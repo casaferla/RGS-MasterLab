@@ -3535,6 +3535,66 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
         const auto finalBindings=session.masteringChainState->execution_bindings();
         QVERIFY(protectedTerminalCurrent());
+        // Reuse the canonical live Product owner, not a surrogate reset
+        // engine. Require real publication and exact PCM restoration.
+        auto& resetModel=*session.adapterModel;
+        QVERIFY(session.project.private_canonical_clean_route_available());
+        QVERIFY(resetModel.canResetOrdinaryChain());
+        const auto resetRevision=session.masteringChainState->chain().revision();
+        const auto resetPrepared=session.selector.prepared_realization_snapshot();
+        const auto resetToken=resetModel.prepareOrdinaryChainReset();
+        QVERIFY(!resetToken.isEmpty()&&resetModel.requestResetOrdinaryChain(resetToken));
+        QCOMPARE(session.masteringChainState->chain().revision(),resetRevision+1U);
+        QVERIFY(ids()==initialIds&&protectedTerminalCurrent());
+        QVERIFY(session.selector.prepared_realization_snapshot()==resetPrepared);
+        QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+        QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+            app::ProjectSessionViewModel::M12AuditionPublication::ready&&
+            session.selector.processed_realization_snapshot()!=finalEdited,180000);
+        const auto resetPcm=session.selector.processed_realization_snapshot();
+        QVERIFY(resetPcm);
+        const auto resetDelta=can::compare_pcm(finalEdited->view(),resetPcm->view());
+        QVERIFY(resetDelta&&!resetDelta->bit_identical());
+        QVERIFY(resetModel.ordinaryHistoryIsReset()&&resetModel.canChangeOrdinaryRemovalHistory(false));
+        QVERIFY(resetModel.requestChangeOrdinaryRemovalHistory(false));
+        QCOMPARE(session.masteringChainState->chain().revision(),resetRevision+2U);
+        QVERIFY(session.masteringChainState->execution_bindings()==finalBindings);
+        QVERIFY(ids()==initialIds&&protectedTerminalCurrent());
+        QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+        QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+            app::ProjectSessionViewModel::M12AuditionPublication::ready&&
+            session.selector.processed_realization_snapshot()!=resetPcm,180000);
+        const auto undoResetPcm=session.selector.processed_realization_snapshot();
+        QVERIFY(undoResetPcm);
+        const auto undoResetParity=can::compare_pcm(finalEdited->view(),undoResetPcm->view());
+        QVERIFY(undoResetParity&&undoResetParity->bit_identical());
+        QVERIFY(resetModel.requestChangeOrdinaryRemovalHistory(true));
+        QCOMPARE(session.masteringChainState->chain().revision(),resetRevision+3U);
+        QVERIFY(ids()==initialIds&&protectedTerminalCurrent());
+        QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+        QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+            app::ProjectSessionViewModel::M12AuditionPublication::ready&&
+            session.selector.processed_realization_snapshot()!=undoResetPcm,180000);
+        const auto redoResetPcm=session.selector.processed_realization_snapshot();
+        QVERIFY(redoResetPcm);
+        const auto redoResetParity=can::compare_pcm(resetPcm->view(),redoResetPcm->view());
+        QVERIFY(redoResetParity&&redoResetParity->bit_identical());
+        QVERIFY(resetModel.requestChangeOrdinaryRemovalHistory(false));
+        QCOMPARE(session.masteringChainState->chain().revision(),resetRevision+4U);
+        QVERIFY(session.masteringChainState->execution_bindings()==finalBindings);
+        QVERIFY(ids()==initialIds&&protectedTerminalCurrent());
+        QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
+        QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+            app::ProjectSessionViewModel::M12AuditionPublication::ready&&
+            session.selector.processed_realization_snapshot()!=redoResetPcm,180000);
+        const auto restoredResetPcm=session.selector.processed_realization_snapshot();
+        QVERIFY(restoredResetPcm);
+        const auto restoredResetParity=can::compare_pcm(finalEdited->view(),restoredResetPcm->view());
+        QVERIFY(restoredResetParity&&restoredResetParity->bit_identical());
+        QVERIFY(!vm.can_undo()&&!vm.can_redo()&&vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
+        QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+        QVERIFY(session.selector.prepared_realization_snapshot()==resetPrepared);
+        qInfo("AM_QA_CHAIN_RESET_PASS atomic=1 undo_redo_bit_exact=1 protected_terminal=1");
         const QVariantList savedAmounts{67,81,73,92,55};
         QVERIFY(session.project.setAutoMatchAmounts(savedAmounts));
         qInfo("Canonical ViewModel fine tuning: native ordinary Dynamic EQ and Transient Shaper, stable IDs and fresh publication");
