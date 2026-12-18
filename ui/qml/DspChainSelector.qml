@@ -43,6 +43,104 @@ Rectangle {
         function onOrdinaryRemovalAvailabilityChanged() { root.removalCapabilityGeneration += 1 }
     }
 
+    readonly property bool resetChainVisible: !!root.adapterModel
+        && typeof root.adapterModel.canResetOrdinaryChain === "function"
+        && root.adapterModel.workflowContext === "Mastering"
+    readonly property bool resetChainAvailable: resetChainVisible
+        && removalCapabilityGeneration >= 0
+        && (!root.autoMatchModel || (!root.autoMatchModel.busy && !root.autoMatchModel.canAdopt))
+        && root.adapterModel.canResetOrdinaryChain()
+    readonly property bool resetHistory: !!root.adapterModel && removalCapabilityGeneration >= 0
+        && typeof root.adapterModel.ordinaryHistoryIsReset === "function"
+        && root.adapterModel.ordinaryHistoryIsReset()
+
+    function openResetChainConfirmation() {
+        if (!resetChainAvailable) return
+        const owner = root.adapterModel
+        const token = owner.prepareOrdinaryChainReset()
+        if (!token || token.length === 0) return
+        resetChainConfirmation.confirmationOwner = owner
+        resetChainConfirmation.token = token
+        resetChainConfirmation.open()
+    }
+
+    Dialog {
+        id: resetChainConfirmation
+        objectName: "dspChainResetConfirmation"
+        property var confirmationOwner: null
+        property string token: ""
+        title: qsTr("Reset DSP Chain")
+        modal: true
+        width: 380
+        padding: 14
+        anchors.centerIn: Overlay.overlay
+        background: Rectangle {
+            color: root.dialogSurfaceColor
+            border.color: Qt.alpha(root.dialogAccentColor, 0.72)
+            border.width: 1
+            radius: 7
+        }
+        header: Rectangle {
+            implicitHeight: 36
+            color: root.dialogRaisedColor
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                anchors.leftMargin: 14
+                text: qsTr("RESET DSP CHAIN")
+                color: root.dialogAccentColor
+                font.family: "Segoe UI"
+                font.pixelSize: 11
+                font.weight: Font.DemiBold
+            }
+        }
+        contentItem: Label {
+            objectName: "dspChainResetDialogMessage"
+            text: qsTr("Restore the ordinary DSP settings to their defaults? Module order and identities are retained. The protected limiter and services are unchanged. You can Undo or Redo this reset.")
+            color: root.dialogTextColor
+            font.family: "Segoe UI"
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+        }
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            StudioButton {
+                objectName: "dspChainResetCancelButton"
+                text: qsTr("Cancel")
+                tone: "secondary"
+                accentColor: root.dialogAccentColor
+                minimumControlWidth: 88
+                onClicked: resetChainConfirmation.reject()
+            }
+            StudioButton {
+                objectName: "dspChainResetConfirmButton"
+                text: qsTr("Reset")
+                tone: "primary"
+                accentColor: root.dialogAccentColor
+                minimumControlWidth: 88
+                enabled: root.resetChainAvailable
+                onClicked: resetChainConfirmation.accept()
+            }
+        }
+        onRejected: {
+            if (confirmationOwner && token.length > 0) confirmationOwner.cancelOrdinaryChainReset(token)
+            token = ""
+            confirmationOwner = null
+        }
+        onAccepted: {
+            const owner = confirmationOwner
+            const confirmedToken = token
+            token = ""
+            confirmationOwner = null
+            Qt.callLater(function() {
+                if (!owner) return
+                if (root.adapterModel !== owner) owner.cancelOrdinaryChainReset(confirmedToken)
+                else owner.requestResetOrdinaryChain(confirmedToken)
+            })
+        }
+    }
+
     Dialog {
         id: removeModuleConfirmation
         objectName: "dspChainRemoveConfirmation"
@@ -157,7 +255,7 @@ Rectangle {
                     color: root.dialogAccentColor
                 }
                 Label {
-                    text: qsTr("DSP REMOVAL UNAVAILABLE")
+                    text: removalError.title.toUpperCase()
                     color: root.dialogAccentColor
                     font.family: "Segoe UI"
                     font.pixelSize: 11
@@ -190,19 +288,28 @@ Rectangle {
     Connections {
         target: root.adapterModel
         ignoreUnknownSignals: true
-        function onOrdinaryRemovalRejected(reason) { removalError.reason = reason; removalError.open() }
+        function onOrdinaryRemovalRejected(reason) {
+            removalError.title = qsTr("DSP removal unavailable")
+            removalError.reason = reason
+            removalError.open()
+        }
+        function onOrdinaryResetRejected(reason) {
+            removalError.title = qsTr("DSP chain reset unavailable")
+            removalError.reason = reason
+            removalError.open()
+        }
     }
 
     Menu {
         id: topologyHistoryMenu
         MenuItem {
-            text: "Undo DSP removal"
+            text: root.resetHistory ? "Undo DSP chain reset" : "Undo DSP removal"
             enabled: !!root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
                 && root.removalCapabilityGeneration >= 0 && root.adapterModel.canChangeOrdinaryRemovalHistory(false)
             onTriggered: Qt.callLater(function() { root.adapterModel.requestChangeOrdinaryRemovalHistory(false) })
         }
         MenuItem {
-            text: "Redo DSP removal"
+            text: root.resetHistory ? "Redo DSP chain reset" : "Redo DSP removal"
             enabled: !!root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
                 && root.removalCapabilityGeneration >= 0 && root.adapterModel.canChangeOrdinaryRemovalHistory(true)
             onTriggered: Qt.callLater(function() { root.adapterModel.requestChangeOrdinaryRemovalHistory(true) })
