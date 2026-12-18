@@ -180,6 +180,24 @@ void MasteringChainStateTest::multibandEqOrdinaryOwnerAndExactIdentity()
     QVERIFY(reopened&&reopened.value()->native_mbeq_instance_id()==mb);
     QVERIFY(reopened.value()->execution_bindings()==native.value()->execution_bindings());
     QVERIFY(!reopened.value()->is_removable_ordinary_addition(mb));
+    // Native reset preserves the 32-band identity and produces one revision.
+    QVERIFY(native.value()->set_instance_parameters(mb,*edited.value()));
+    QVERIFY(native.value()->set_user_bypass(mb,false));
+    const auto resetBefore=native.value()->execution_bindings();
+    const auto resetRevision=native.value()->chain().revision();
+    auto reset=native.value()->prepare_ordinary_reset_state();
+    QVERIFY(reset);
+    QCOMPARE(reset.value()->chain().revision(),resetRevision+1U);
+    QCOMPARE(native.value()->chain().revision(),resetRevision);
+    QVERIFY(native.value()->execution_bindings()==resetBefore);
+    QCOMPARE(reset.value()->module_count(),native.value()->module_count());
+    QVERIFY(reset.value()->native_mbeq_instance_id()==mb);
+    QVERIFY(reset.value()->execution_binding(mb)->parameters==ModuleParameterPayload{*neutral.value()});
+    QVERIFY(*reset.value()->is_bypassed(mb).value());
+    const auto resetAgain=reset.value()->prepare_ordinary_reset_state();
+    QVERIFY(resetAgain);
+    QCOMPARE(resetAgain.value()->chain().revision(),reset.value()->chain().revision());
+    QVERIFY(resetAgain.value()->execution_bindings()==reset.value()->execution_bindings());
     nativePrimary.native_mbeq=peq;
     QVERIFY(!MasteringChainState::restore_ordinary_instance_graph(
         reg,chainId,native.value()->chain(),native.value()->execution_bindings(),nativePrimary,{}));
