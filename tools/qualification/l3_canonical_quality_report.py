@@ -587,14 +587,58 @@ def process_memory(report):
     return values
 
 
+def split_live_owner_history_trace(rows):
+    """Keep the original certificate closed; validate its added history trace separately."""
+    certificate, trace = [], []
+    for row in rows:
+        if row.startswith(("history render ", "history handoff:")):
+            trace.append(row)
+        else:
+            certificate.append(row)
+    if not trace:
+        return certificate, False  # Historical six-record reports remain readable.
+
+    # A trace-bearing report must account for both native history renders,
+    # including the exact stopped-sink handoff. No generic prefix filtering:
+    # unknown, malformed, missing, duplicated or out-of-order rows fail closed.
+    detail = r"preview=([A-Z_]+); generation=([0-9]+); exact_bindings=(yes|no); error=(.*)"
+    cursor = 0
+
+    def consume(pattern):
+        nonlocal cursor
+        match = re.fullmatch(pattern, trace[cursor]) if cursor < len(trace) else None
+        if not match:
+            raise ValueError("incomplete or contradictory live owner history trace")
+        cursor += 1
+        return match
+
+    for redo in (0, 1):
+        consume(rf"history render begin: redo={redo} revision=[0-9]+ " + detail)
+        terminal = consume(rf"history render dispatch: redo={redo} " + detail)
+        while cursor < len(trace) and trace[cursor].startswith("history render transition:"):
+            if terminal.group(1) != "RENDERING" or terminal.group(4):
+                raise ValueError("live owner history transition after terminal state")
+            transition = consume(rf"history render transition: redo={redo} elapsed_ms=[0-9]+ " + detail)
+            if transition.groups() == terminal.groups():
+                raise ValueError("duplicate live owner history transition")
+            terminal = transition
+        if terminal.group(1) != "READY" or terminal.group(3) != "yes" or terminal.group(4):
+            raise ValueError("live owner history render did not reach exact READY")
+        consume(rf"history handoff: redo={redo} exact PCM owner and cue retained")
+    if cursor != len(trace):
+        raise ValueError("unexpected live owner history trace record")
+    return certificate, True
+
+
 def live_owner_evidence(report):
     prefix = "Canonical live-owner "
-    rows = [line.split(prefix, 1)[1].strip()
-            for line in report.splitlines() if prefix in line]
+    all_rows = [line.split(prefix, 1)[1].strip()
+                for line in report.splitlines() if prefix in line]
+    rows, has_history_trace = split_live_owner_history_trace(all_rows)
     numerical = report.count("Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS; provisional only")
     if not rows:
-        if numerical:
-            raise ValueError("actual numerical marker without live owner evidence")
+        if numerical or has_history_trace:
+            raise ValueError("actual numerical or history trace without live owner evidence")
         return None
     registry = "registry: exact original Product authority"
     staged = "checkpoint: staged, exact, nonpublishing"
@@ -602,8 +646,8 @@ def live_owner_evidence(report):
     if rows.count(registry) != 1:
         raise ValueError("missing or duplicate live registry authority")
     if rows.count(inconclusive) == 1 and len(rows) == 2:
-        if numerical:
-            raise ValueError("actual numerical marker contradicts inconclusive checkpoint")
+        if numerical or has_history_trace:
+            raise ValueError("actual numerical or history trace contradicts inconclusive checkpoint")
         return dict(status="inconclusive-no-qualified-candidate",
                     authorizes_product_apply=False, authorizes_verified=False)
     if rows.count(staged) != 1:

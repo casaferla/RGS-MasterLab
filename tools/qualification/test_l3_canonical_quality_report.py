@@ -109,6 +109,53 @@ class QualityReportTests(unittest.TestCase):
             bind_provenance(summary(report() + "\n" + inconclusive), manifest)
 
 
+    def test_live_owner_history_trace_preserves_closed_certificate(self):
+        manifest = dict(schema="rgsml.music-replay-provenance/1", wav_sha256=EXPECTED,
+                        profile="canonical-live-owner", commit="c"*40, executable_sha256="e"*64,
+                        run_id=655, run_attempt=1)
+        evidence = [
+            "Canonical live-owner registry: exact original Product authority",
+            "Canonical live-owner checkpoint: staged, exact, nonpublishing",
+            "Canonical live-owner publication: actual PCM bit-identical, NOT_VERIFIED, samples=123",
+            "Canonical live-owner history: actual Undo Redo PCM bit-identical, stable ordinary IDs",
+            "Canonical live-owner fresh PCM SHA256: " + "a"*64,
+            "Canonical live-owner persistence: real .rgsml SaveAs and Open, PCM bit-identical, old history retired",
+            "Canonical actual numerical: 27 bindings, proximity, M16, protected and stereo PASS; provisional only",
+        ]
+        trace = []
+        for redo, generation in ((0, 5), (1, 6)):
+            trace.extend([
+                f"Canonical live-owner history render begin: redo={redo} revision={14+redo} preview=READY; generation={generation-1}; exact_bindings=no; error=",
+                f"Canonical live-owner history render dispatch: redo={redo} preview=RENDERING; generation={generation}; exact_bindings=no; error=",
+                f"Canonical live-owner history render transition: redo={redo} elapsed_ms=61 preview=READY; generation={generation}; exact_bindings=yes; error=",
+                f"Canonical live-owner history handoff: redo={redo} exact PCM owner and cue retained",
+            ])
+
+        def validate(rows):
+            return bind_provenance(summary(report() + "\n" + "\n".join(rows)), manifest)
+
+        old = validate(evidence)
+        qualified = validate(evidence[:3] + trace + evidence[3:])
+        self.assertEqual(qualified, old)
+        self.assertFalse(qualified["live_owner_bridge"]["authorizes_verified"])
+        for label, bad in (
+            ("missing certificate", evidence[:3] + evidence[4:] + trace),
+            ("duplicate certificate", evidence + evidence[3:4] + trace),
+            ("unknown certificate", evidence + trace + ["Canonical live-owner unknown authority"]),
+            ("missing Undo handoff", evidence + trace[:3] + trace[4:]),
+            ("duplicate Redo handoff", evidence + trace + trace[-1:]),
+            ("duplicate READY transition", evidence + trace[:3] + trace[2:3] + trace[3:]),
+            ("wrong order", evidence + trace[4:] + trace[:4]),
+            ("malformed trace", evidence + trace + ["Canonical live-owner history render unknown"]),
+            ("false READY", evidence + [r.replace("exact_bindings=yes", "exact_bindings=no") for r in trace]),
+            ("renderer ERROR", evidence + [r.replace("preview=READY; generation=5; exact_bindings=yes; error=",
+                                                        "preview=ERROR; generation=5; exact_bindings=no; error=seam unavailable")
+                                            for r in trace]),
+        ):
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                validate(bad)
+
+
     def test_provenance_is_required_and_bound(self):
         manifest = dict(schema="rgsml.music-replay-provenance/1", wav_sha256=EXPECTED,
                         profile="quality", commit="c"*40, executable_sha256="e"*64,
