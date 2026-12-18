@@ -131,7 +131,7 @@ struct NativeGoldLedger final {
                     target.effective_mass+=row.effective_weight;
                     const double prepared_residual=(*row.prepared_z-*row.reference_z)/row.scale;
                     const double prepared_loss=row.effective_weight*
-                        m08_frozen::robust_residual_loss(prepared_residual);
+                        robust_residual_loss(prepared_residual);
                     if(!std::isfinite(prepared_residual)||!std::isfinite(prepared_loss)) {
                         row.status=NativeGoldRowStatus::numeric_invalid;
                     } else if(!row.candidate_z||!std::isfinite(*row.candidate_z)) {
@@ -140,7 +140,7 @@ struct NativeGoldLedger final {
                     } else {
                         const double candidate_residual=(*row.candidate_z-*row.reference_z)/row.scale;
                         const double candidate_loss=row.effective_weight*
-                            m08_frozen::robust_residual_loss(candidate_residual);
+                            robust_residual_loss(candidate_residual);
                         if(!std::isfinite(candidate_residual)||!std::isfinite(candidate_loss)) {
                             row.status=NativeGoldRowStatus::numeric_invalid;
                         } else {
