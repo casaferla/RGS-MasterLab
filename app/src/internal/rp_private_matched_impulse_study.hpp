@@ -46,6 +46,29 @@ public:
     }
     [[nodiscard]] std::shared_ptr<const RpPrivateImpulseStudy> study()const noexcept{return study_;}
     [[nodiscard]] const Binding& binding()const noexcept{return binding_;}
+    // Required on actual native render before an evidence-bound offer.
+    // The existing typed stage authority and local risk/impact decision
+    // are still required. This result never issues a grant or changes PCM.
+    [[nodiscard]] std::optional<dsp::internal::MatchedImpulseBenefit> verify(
+        const RpPrivateImpulseResult& result,const audio::AudioBufferView& reference,
+        std::size_t sampleCap,std::size_t recordCap,const std::atomic<bool>* cancel=nullptr)const{
+        const auto& input=result.input();
+        if(!matches_input(input)||!result.candidate()||stopped(cancel)||
+           !recordCap||study_->records.size()>recordCap)return {};
+        const auto predecessor=input.predecessor->view(),candidate=result.candidate()->view();
+        if(!bounded(predecessor,sampleCap)||!views_match(predecessor,reference,binding_,cancel)||
+           !same_geometry(predecessor,candidate)||
+           rp_native_view_digest(candidate,cancel)!=std::optional<RpNativePcmDigest>{result.digest()})return {};
+        const auto b=planes(predecessor),a=planes(reference),c=planes(candidate);
+        if(!b||!a||!c)return {};
+        const auto count=predecessor.format().channel_count();
+        auto benefit=dsp::internal::matched_impulse_benefit(
+            std::span<const std::span<const double>>(*b).first(count),
+            std::span<const std::span<const double>>(*a).first(count),
+            std::span<const std::span<const double>>(*c).first(count),
+            study_->records,sampleCap,recordCap,cancel);
+        return benefit&&matches_input(input)&&!stopped(cancel)?benefit:std::nullopt;
+    }
     [[nodiscard]] bool matches_input(const RpPrivateImpulseInput& input)const noexcept{
         if(binding_.independent_admission.expired()||input.prefix_generation.expired()||
            !input.predecessor||!input.study||!input.plan||!input.ordinal||
