@@ -1,8 +1,12 @@
+# 2026-12-18 — AH-C1–C3 consolidated and CI667 ratified
+- Canonical staging `staging/l3-windows-product-artifact-20261126`, code HEAD `1c9fa662abc5a1de50e9b7673029bce1bd03300d`; [CI667 run 50328803790](https://github.com/casaferla/RGS-MasterLab/actions/runs/50328803790) SUCCESS at that exact SHA. The retained Product owner report has 64 passed / 0 failed and exact-once AH-C1, AH-C2 and AH-C3 markers; CI checks C1 explicitly, while C2/C3 are confirmed in the passing report. See [AH-C1–C3 consolidation and migration handover](AUTOHEAL_AH_C1_C3_CONSOLIDATION_20261218.md).
+- Qualification is deterministic fixture/owner integration only: no independently sourced user-track counterpart/provider/rights qualification, no real-track benefit or restoration generalization, no intake UI, and no physical listening. Declick/Decrackle only; no new family. All HOLDs and O2-P1 frozen; first listening remains NOT AUTHORIZED. No productive PREPARED, FQ, or main merge authority.
+
 # 2026-12-18 — AH-C2 pilot (Pino writer, Luca authorized) / root typed stage
 - Branch `pilot/pino-ah-c2-20261218` from CI662 green `27f7dee`; ChatGPT 166 Instant reviewer. Root typed first stage for evidence-bound impulse, downstream root refusal preserved, marker AH_C2_ROOT_TYPED_STAGE_PASS. HOLD/O2-P1 frozen, listening NOT AUTHORIZED, no main/FQ/productive. See [AH-C2 root typed stage](AUTOHEAL_AH_C2_ROOT_TYPED_STAGE_20261218.md).
 
-# 2026-12-18 — Single-Writer 165 / AH-C1 Option A candidate
-- Luca selects Option A: real offline operation for independently supported repairs; unsupported families withheld, extensions after migration. Baseline CI659 green at `d171d319f9455ff15fd517828b80cadaee98d4da`; CI660 [run 50243461702](https://github.com/casaferla/RGS-MasterLab/actions/runs/50243461702) writer workflow invalid, zero jobs; corrected. [AH-C1 evidence candidate](AUTOHEAL_AH_C1_MATCHED_EVIDENCE_20261218.md): exact matched native known-support Declick/Decrackle, local strict C++ + genuine IK fixture positive; integrated Product and new markers pending. Do not declare real-song/production/physical qualification. One complete focused CI on canonical branch with [music=product-only] [rp=owner] [rp=math-linux]. After green, C2 root typed-stage/actual operator path, then C3 real-track and handover. HOLD/O2-P1 frozen, listening NOT AUTHORIZED, no main/FQ, no unrelated work.
+# 2026-12-18 — Single-Writer 165 / AH-C1 Option A candidate (historical checkpoint)
+- Luca selects Option A: real offline operation for independently supported repairs; unsupported families withheld, extensions after migration. Baseline CI659 green at `d171d319f9455ff15fd517828b80cadaee98d4da`; CI660 [run 50243461702](https://github.com/casaferla/RGS-MasterLab/actions/runs/50243461702) writer workflow invalid, zero jobs; corrected. At this checkpoint, the [AH-C1 evidence candidate](AUTOHEAL_AH_C1_MATCHED_EVIDENCE_20261218.md) had exact matched native known-support Declick/Decrackle and local strict C++ + existing IK fixture evidence; integrated Product evidence was pending. This status is superseded by the CI667 consolidation at the top of this file. Real-track/productive/physical qualification remains unclaimed. HOLD/O2-P1 frozen, listening NOT AUTHORIZED, no main/FQ, no unrelated work.
 
 # 2026-12-18 — Single-Writer 165 / CI659 ratified; AH-C1 evidence checkpoint
 - Canonical branch at `d171d319f9455ff15fd517828b80cadaee98d4da` [CI659](https://github.com/casaferla/RGS-MasterLab/actions/runs/50230718985), SUCCESS all four requested jobs. No later promotion. Writer-only AH-C1 code checkpoint `0dee5d90572142fa507fb30036720ea2df613428`: multi-window H1 (five intermediate commits, correction included), static YAML + pure policy PASS; MSVC/QML/owner integration NOT RUN. Not a completed macro-lot.
@@ -1927,8 +1931,9 @@ STAGING-ONLY state for candidate under construction after completed FQ #80 green
 PO-approved Drive decision and recursive authority: https://docs.google.com/document/d/1AR9sySmNw4OYCwfPRcyFaAyZ-iA4S0N1iz-MhNYtTNs/edit ; `M16_NON_BYPASSABLE_ALWAYS_LIT_PO_20261026` ; `RGS_OVERLAPPED_STAGING_PR_CI_ACTIVE_TURN_V1_20261025`. NO unapproved FQ / main merge.
 
 ## AH-C3 counterpart evidence (2026-12-18, Pino writer)
-AH-C2 ratified perimeter A at CI 664 green HEAD d332967. AH-C3 adds
-RpPrivateCounterpartEvidence intake (typed refusals, digest-bound trace,
-Declick/Decrackle only) with Decrackle root witness and consolidated
-AH_C3_COUNTERPART_EVIDENCE_PASS marker. HOLD/O2-P1 frozen, first listening
-NOT AUTHORIZED, ChatGPT 166 Instant reviewer only.
+Historical checkpoint: AH-C2 ratified perimeter A at CI 664 green HEAD
+d332967; AH-C3 added `RpPrivateCounterpartEvidence` intake with typed
+refusals, digest-bound trace, and Declick/Decrackle-only study. Its exact
+integrated evidence and current limits are now recorded in
+[AH-C1–C3 consolidation](AUTOHEAL_AH_C1_C3_CONSOLIDATION_20261218.md).
+HOLD/O2-P1 remain frozen and first listening remains NOT AUTHORIZED.
