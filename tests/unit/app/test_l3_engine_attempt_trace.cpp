@@ -41,6 +41,14 @@ int main() {
     assert(retained.back().reason_truncated);
     assert(retained.back().raw_reason.size()==HostAttemptTrace::max_reason_bytes);
 
+    AttemptTraceContext context;
+    context.fixed_graph.assign(HostAttemptTrace::max_identity_bytes+1U,'x');
+    HostAttemptTrace context_bounded(2U);
+    context_bounded.begin_invocation({},parent,std::move(context));
+    assert(context_bounded.begin_attempt(candidate_a,0U)==0U);
+    assert(context_bounded.context_truncated());
+    assert(context_bounded.ordering_complete());
+
     const std::vector<native_gold_detail::LossPair> rows{{0.4,0.1},{0.6,0.15}};
     const auto gold=native_gold_detail::decompose_ordinary(rows,1.0,1.0,0.5,50.0);
     assert(gold&&gold->contributions_pp.size()==2U);

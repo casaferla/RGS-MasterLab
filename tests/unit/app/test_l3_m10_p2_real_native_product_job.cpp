@@ -2035,8 +2035,17 @@ private slots:
             QVERIFY(traced->search.refinement->ledger.attempts[i].trial_identity==
                 full->search.refinement->ledger.attempts[i].trial_identity);
         QVERIFY(!attemptTrace.truncated());
-        QVERIFY(attemptTrace.ordering_complete());
         const auto traceEvents=attemptTrace.snapshot();
+        if(!attemptTrace.ordering_complete()) {
+            qInfo("Attempt trace incomplete: events=%zu context_truncated=%d",
+                traceEvents.size(),attemptTrace.context_truncated()?1:0);
+            for(const auto& event:traceEvents)
+                if(event.plan_ordinal==canonical::HostAttemptTrace::no_plan||event.identity_truncated)
+                    qInfo("Attempt trace gap: execution=%llu stage=%u plan=%zu identity_bytes=%zu identity_truncated=%d",
+                        static_cast<unsigned long long>(event.execution),static_cast<unsigned>(event.stage),
+                        event.plan_ordinal,event.candidate_identity.size(),event.identity_truncated?1:0);
+        }
+        QVERIFY(attemptTrace.ordering_complete());
         QVERIFY(std::any_of(traceEvents.begin(),traceEvents.end(),[](const auto& event){
             return event.stage==canonical::AttemptTraceStage::fresh&&
                 event.value==canonical::AttemptTraceValue::observed;

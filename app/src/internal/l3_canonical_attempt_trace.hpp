@@ -36,6 +36,7 @@ struct AttemptTraceContext final {
     std::array<bool,4> requested{};
     std::uint64_t amount_revision{};
     std::uint32_t sample_rate{};
+    bool truncated{};
 };
 
 struct AttemptTraceEvent final {
@@ -72,17 +73,17 @@ public:
         parent_identity_=parent_identity;
         identity_truncated_=parent_identity_.size()>max_identity_bytes;
         if(identity_truncated_)parent_identity_.clear();
-        context_truncated_=false;
         context_=std::move(context);
+        context_.truncated=false;
         if(context_.fixed_graph.size()>max_identity_bytes){
-            context_.fixed_graph.clear();context_truncated_=true;
+            context_.fixed_graph.clear();context_.truncated=true;
         }
         if(context_.definition_authority.size()>max_identity_bytes){
-            context_.definition_authority.clear();context_truncated_=true;
+            context_.definition_authority.clear();context_.truncated=true;
         }
         for(auto* value:{&context_.generation,&context_.fixed_ticket})
             if(value->size()>max_reason_bytes){
-                value->resize(max_reason_bytes);context_truncated_=true;
+                value->resize(max_reason_bytes);context_.truncated=true;
             }
         events_.clear();
         next_execution_=0U;
@@ -202,10 +203,13 @@ public:
     }
     [[nodiscard]] bool ordering_complete() const {
         std::lock_guard lock(mutex_);
-        return !truncated_&&!context_truncated_&&
-            std::all_of(events_.begin(),events_.end(),[](const auto& event){
+        return !truncated_&&std::all_of(events_.begin(),events_.end(),[](const auto& event){
             return event.plan_ordinal!=no_plan&&!event.identity_truncated;
         });
+    }
+    [[nodiscard]] bool context_truncated() const {
+        std::lock_guard lock(mutex_);
+        return context_.truncated;
     }
     [[nodiscard]] std::uint64_t invocation() const {
         std::lock_guard lock(mutex_);
@@ -229,7 +233,6 @@ private:
     m10_frozen::ExactCacheBytes parent_identity_;
     bool identity_truncated_{},truncated_{};
     AttemptTraceContext context_{};
-    bool context_truncated_{};
 };
 
 } // namespace rgsml::app::l3_automatch::canonical
