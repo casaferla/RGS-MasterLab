@@ -36,7 +36,8 @@ Item {
         if (root.linkedModule || !root.viewModel) return false
         // Focus alone is never a numerical edit of a rounded projection.
         if (!gainInput.userEdited) return !root.hasError
-        const token = gainInput.text.trim()
+        // Empty means zero only at the dirty commit seam.
+        const token = gainInput.text.length === 0 ? "0" : gainInput.text.trim()
         const normalized = /^[+-]?(?:\d+,\d*|,\d+)$/.test(token)
             ? token.replace(",", ".") : token
         const accepted = root.viewModel.setGainDbText(normalized)
@@ -343,7 +344,7 @@ Item {
                             readOnly: !!root.linkedModule
                             property string interactionHint: root.linkedModule
                                 ? (root.linkedAvailable ? "Exact linked gain: " + String(root.currentGainDb) + " dB (read only)" : "Unavailable")
-                                : "Drag the slider above to adjust\nEnter to apply • Esc to cancel"
+                                : "Drag the slider above to adjust\nClear and commit for 0 dB • Enter to apply • Esc to cancel"
 
                             HoverHandler {
                                 id: gainInputHover
