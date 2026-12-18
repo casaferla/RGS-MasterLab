@@ -1022,6 +1022,7 @@ Window {
         StudioNumericSliderPair {
             x: 10; y: 10
             fieldName: "widthPercent"
+            emptyCommitsZero: true
             labelText: "WIDTH"
             rawText: nativeStereo.draftWidthPercent.toFixed(1)
             viewModel: nativeStereo
@@ -1037,6 +1038,7 @@ Window {
         StudioNumericField {
             x: 210; y: 80
             fieldName: "threshold"
+            emptyCommitsZero: true
             labelText: "THRESHOLD"
             rawText: nativeCompressor.thresholdText
             viewModel: nativeCompressor
@@ -1071,9 +1073,7 @@ Window {
     QTest::keyClick(window,Qt::Key_Delete);
     QCOMPARE(text(),QString{});
     QCOMPARE(preview.preview_generation(),initial+1U);
-    QTest::keyClick(window,Qt::Key_Return);
-    QVERIFY(!vm.validation_message().isEmpty());
-    QCOMPARE(preview.preview_generation(),initial+1U);
+    // Delete remains a local empty token until commit; Escape restores it.
     QTest::keyClick(window,Qt::Key_Escape);
     QTRY_COMPARE(text(),QStringLiteral("90.0"));
     QVERIFY(vm.validation_message().isEmpty());
@@ -1121,6 +1121,43 @@ Window {
     QCOMPARE(compressorVm.threshold_dbfs(),-18.5);
     QCOMPARE(preview.preview_generation(),beforeCompressor+1U);
     qInfo("AM_QA_NATIVE_PEQ_COMPRESSOR_BUFFER_PASS");
+    const auto beforeClear=preview.preview_generation();
+    focus();
+    QTRY_COMPARE(field->property("selectedText").toString(),text());
+    QTest::keyClick(window,Qt::Key_Delete);
+    QCOMPARE(text(),QString{});
+    QCOMPARE(preview.preview_generation(),beforeClear);
+    QVERIFY(vm.width_percent()>0.0);
+    QTest::keyClick(window,Qt::Key_Return);
+    QTRY_COMPARE(text(),QStringLiteral("0.0"));
+    QCOMPARE(vm.width_percent(),0.0);
+    QCOMPARE(preview.preview_generation(),beforeClear+1U);
+    focus();
+    QTRY_COMPARE(field->property("selectedText").toString(),text());
+    QTest::keyClick(window,Qt::Key_Delete);
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(preview.preview_generation(),beforeClear+1U);
+    auto* threshold=root->findChild<QQuickItem*>(QStringLiteral("thresholdInput"));
+    QVERIFY(threshold);
+    threshold->forceActiveFocus();
+    QTRY_COMPARE(threshold->property("selectedText").toString(),threshold->property("text").toString());
+    QTest::keyClick(window,Qt::Key_Backspace);
+    QCOMPARE(compressorVm.threshold_dbfs(),-18.5);
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(compressorVm.threshold_dbfs(),0.0);
+    QCOMPARE(preview.preview_generation(),beforeClear+2U);
+    auto* frequency=root->findChild<QQuickItem*>(QStringLiteral("frequencyInput"));
+    QVERIFY(frequency);
+    frequency->forceActiveFocus();
+    QTRY_COMPARE(frequency->property("selectedText").toString(),frequency->property("text").toString());
+    QTest::keyClick(window,Qt::Key_Delete);
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(eqVm.frequency(),917.0);
+    QVERIFY(!eqVm.validation_field().isEmpty());
+    QCOMPARE(preview.preview_generation(),beforeClear+2U);
+    QTest::keyClick(window,Qt::Key_Escape);
+    QVERIFY(eqVm.validation_field().isEmpty());
+    qInfo("AM_QA_ZERO_VALID_FIELD_COMMIT_PASS");
 }
 
 void ProjectSessionTest::sharedOfflinePreferencePreservesLegacyAndOneLiveRequest()
