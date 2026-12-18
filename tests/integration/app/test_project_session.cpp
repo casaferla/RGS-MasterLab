@@ -15100,11 +15100,37 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(actualBenefit&&actualBenefit->improved==1U&&actualBenefit->changed==1U);
         QVERIFY(!matched_impulse_benefit(observedPlanes,referencePlanes,observedPlanes,
             evidence->study()->records,channels*frames,1U));
+        // The same known source has three joint-component impairments;
+        // qualify the explicit Decrackle mode, without automatic switching.
+        auto crackleReference=counterpart;
+        crackleReference[0][128]+=4096./32768.;
+        crackleReference[0][160]-=4096./32768.;
+        crackleReference[0][162]+=3072./32768.;
+        crackleReference[0][164]-=2048./32768.;
+        const std::array<std::span<const double>,2> cracklePlanes{crackleReference[0],crackleReference[1]};
+        const auto crackleView=audio::AudioBufferView{rawView.format(),rawView.timebase(),
+            rawView.absolute_range(),rawView.frame_count(),cracklePlanes};
+        const auto crackleDigest=rp_native_view_digest(crackleView);
+        QVERIFY(crackleDigest&&*crackleDigest!=*bDigest);
+        const std::array<ImpulseReferenceRecord,1> crackleScope{{{0U,160,165}}};
+        auto jointPolicy=boundPolicy;jointPolicy.singleton_record=false;
+        const auto joint=RpPrivateMatchedImpulseStudy::derive(rawView,crackleView,
+            RpPrivateMatchedImpulseStudy::Binding{*bDigest,*crackleDigest,independent},
+            crackleScope,{{0U,144,177}},jointPolicy,channels*frames,3U);
+        QVERIFY(joint&&joint->study()->records.size()==3U&&joint->study()->mode()==RpPrivateImpulseMode::decrackle);
+        const auto jointSpec=joint->study();
+        const auto jointRepair=impulse_reference_crop(observedPlanes,static_cast<double>(nativeRate),
+            jointSpec->records,jointSpec->domains,jointSpec->selected,jointSpec->parameters,0,n);
+        QVERIFY(jointRepair&&jointRepair->size()==channels);
+        const std::array<std::span<const double>,2> jointOutput{(*jointRepair)[0],(*jointRepair)[1]};
+        const auto jointBenefit=matched_impulse_benefit(observedPlanes,cracklePlanes,jointOutput,
+            jointSpec->records,channels*frames,3U);
+        QVERIFY(jointBenefit&&jointBenefit->improved==3U&&jointBenefit->changed==3U);
         // Revocation and exact RAW immutability remain mandatory.
         independent.reset();
         QVERIFY(!discover(binding,supported));
         QCOMPARE(rp_native_pcm_sha256_v1(rawView),rawDigest);
-        qInfo("AH_C1_MATCHED_IMPULSE_EVIDENCE_PASS native=1 exact_support=1 strict_kernel=1 revoke=1");
+        qInfo("AH_C1_MATCHED_IMPULSE_EVIDENCE_PASS native=1 exact_support=1 strict_kernel=1 joint=1 revoke=1");
     }
     if(longTrack){
         using Scan=RpOfflineDiagnosticScan;
