@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_clean_product_review.hpp"
 #include "l3_canonical_actual_verification_job.hpp"
+#include "l3_canonical_restored_product_observation_controller.hpp"
 #include "l3_canonical_stale_status.hpp"
 #include <chrono>
 #include <future>
@@ -17,7 +18,7 @@ public:
         cancelled,stale,failed,awaiting_publication,verifying,numerical_pass,verification_incomplete};
     CleanProductAction(Controllers product,const Fanout& fanout,
         const AuditionSourceSelector& selector,const GoldSelectionViewModel& gold)
-        :product_(product),fanout_(fanout),selector_(selector),gold_(gold){}
+        :product_(product),fanout_(fanout),selector_(selector),gold_(gold),history_(product,fanout,selector,gold){}
     CleanProductAction(const CleanProductAction&)=delete;
     CleanProductAction& operator=(const CleanProductAction&)=delete;
     ~CleanProductAction(){if(cancel_)cancel_->store(true,std::memory_order_release);}
@@ -25,7 +26,21 @@ public:
     [[nodiscard]] const std::string& error()const noexcept{return error_;}
     [[nodiscard]] bool busy()const noexcept {
         return phase_==Phase::searching||phase_==Phase::cancelling||
-            phase_==Phase::awaiting_publication||phase_==Phase::verifying;
+            phase_==Phase::awaiting_publication||phase_==Phase::verifying||history_.busy();
+    }
+    [[nodiscard]] const RestoredProductObservationController& restored_history()const noexcept{return history_;}
+    [[nodiscard]] std::optional<RestoredProductMeasurementSource> history_measurement_source()const {
+        if(!owner()||busy())return {};
+        if(auto prior=history_.source())return prior;
+        // Only a current independently measured Apply may introduce a new
+        // definition source. Subsequent history steps reuse the immutable policy.
+        if(!numerical_evidence()||!session_||!review_)return {};
+        return RestoredProductMeasurementSource::create(session_,review_->result().apply_fixed);
+    }
+    void begin_history_observation(bool redo,std::optional<RestoredProductMeasurementSource> source,
+        std::shared_ptr<const render::RenderResult> prior,std::optional<core::RealizationId> prior_id) {
+        if(!owner()||busy()||phase_!=Phase::idle)return;
+        history_.begin(redo,std::move(source),std::move(prior),prior_id);
     }
     [[nodiscard]] const CleanProductReview* review()const noexcept {
         return phase_==Phase::review_ready&&review_?&*review_:nullptr;
@@ -131,6 +146,7 @@ public:
                 canonical_owner_trace("worker immutable result ready");
                 return result;
             });
+            history_.clear();
             session_=std::move(input);cancel_=std::move(stop);preview_=std::move(preview);permissions_=permissions;
             review_.reset();terminal_diagnostic_.reset();declined_fixed_.reset();readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
             search_=std::move(task);phase_=Phase::searching;return true;
@@ -138,6 +154,7 @@ public:
     }
     void cancel() {
         if(!owner())return;
+        if(history_.busy()){history_.cancel();return;}
         if(phase_==Phase::searching||phase_==Phase::verifying){
             cancel_->store(true,std::memory_order_release);phase_=Phase::cancelling;
         }else if(phase_==Phase::review_ready){
@@ -204,6 +221,7 @@ public:
     }
     void poll() {
         if(!owner())return;
+        history_.poll();
         using namespace std::chrono_literals;
         if(phase_==Phase::searching&&session_&&!current(*session_)){
             stale_cancel_=true;error_="L3_CANONICAL_INPUT_CHANGED";
@@ -288,6 +306,7 @@ public:
     // once the worker has joined. No implicit DSP or history mutation.
     [[nodiscard]] bool retire_after_project_open(){
         if(!owner()||busy()||review())return false;
+        history_.clear();
         session_.reset();cancel_.reset();preview_.reset();review_.reset();terminal_diagnostic_.reset();declined_fixed_.reset();
         readback_.reset();evidence_.reset();error_.clear();stale_cancel_=false;
         phase_=Phase::idle;return true;
@@ -359,5 +378,6 @@ private:
     std::chrono::steady_clock::time_point publication_started_{};
     std::future<std::shared_ptr<const QtDiagnosticResult>> search_;
     std::future<std::optional<ActualProductNumericalEvidence>> verification_;
+    RestoredProductObservationController history_;
 };
 } // namespace rgsml::app::l3_automatch::canonical
