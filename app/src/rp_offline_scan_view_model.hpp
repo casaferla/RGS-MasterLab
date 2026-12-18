@@ -57,10 +57,10 @@ public:
     [[nodiscard]] QString scope_summary()const{
         const auto* r=review();
         if(!r)return {};
-        return QStringLiteral("RAW + initial PREPARED H1; %1 retained, %2 reviewed, %3 deferred, %4 dismissed; omitted plateau %5, curvature %6; Noise/Hiss not measured")
+        return QStringLiteral("RAW + %8 PREPARED H1 windows; %1 retained, %2 reviewed, %3 deferred, %4 dismissed; omitted plateau %5, curvature %6; Noise/Hiss not measured")
             .arg(decimal(r->rows().size())).arg(decimal(r->count_choice(Choice::reviewed)))
             .arg(decimal(r->count_choice(Choice::deferred))).arg(decimal(r->count_choice(Choice::dismissed)))
-            .arg(decimal(r->omitted_plateaus())).arg(decimal(r->omitted_impulses()));
+            .arg(decimal(r->omitted_plateaus())).arg(decimal(r->omitted_impulses())).arg(decimal(r->hum_windows().size()));
     }
     [[nodiscard]] bool can_undo()const{const auto* r=review();return r&&r->can_undo();}
     [[nodiscard]] bool can_redo()const{const auto* r=review();return r&&r->can_redo();}
@@ -121,9 +121,9 @@ public:
         if(QThread::currentThread()!=thread())return {};
         using S=Scan::State;
         switch(scan_.state()){
-        case S::idle:return QStringLiteral("Offline scan: RAW shape + DC + initial hum window");
+        case S::idle:return QStringLiteral("Offline scan: RAW shape + DC + bounded hum windows");
         case S::dc_running:return QStringLiteral("Offline scan: measuring full RAW DC and shape");
-        case S::hum_running:return QStringLiteral("Offline scan: measuring initial PREPARED window");
+        case S::hum_running:return QStringLiteral("Offline scan: measuring PREPARED windows");
         case S::observed:return QStringLiteral("Observations only - no correction");
         case S::cancelling:return QStringLiteral("Offline scan: draining workers");
         case S::cancelled:return QStringLiteral("Offline scan: cleared");

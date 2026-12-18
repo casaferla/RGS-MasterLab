@@ -65,6 +65,29 @@ inline QString rp_offline_observation_report(const RpOfflineObservationReview& r
         }
         rows.append(record);
     }
+    QJsonArray humWindows;
+    std::uint64_t measuredSupport=0;
+    for(const auto& window:review.hum_windows()){
+        if(window.empty())return {};
+        measuredSupport+=window.front().frame_count;
+        QJsonArray channels;
+        for(std::size_t ch=0;ch<window.size();++ch){
+            const auto& h=window[ch];
+            QJsonArray bins;
+            for(const auto& b:h.bins)bins.append(QJsonObject{
+                {QStringLiteral("requested_hz"),b.requested_hz},
+                {QStringLiteral("measured_hz"),b.measured_bin_hz},
+                {QStringLiteral("one_sided_psd"),b.one_sided_psd}});
+            channels.append(QJsonObject{{QStringLiteral("channel_index"),decimal(ch)},
+                {QStringLiteral("bin_spacing_hz"),h.bin_spacing_hz},
+                {QStringLiteral("bins"),bins}});
+        }
+        const auto& h=window.front();
+        humWindows.append(QJsonObject{{QStringLiteral("tap"),QStringLiteral("prepared")},
+            {QStringLiteral("begin_frame"),decimal(h.absolute_begin)},
+            {QStringLiteral("end_frame_exclusive"),decimal(h.absolute_begin+h.frame_count)},
+            {QStringLiteral("channels"),channels}});
+    }
     const QJsonObject report{
         {QStringLiteral("schema"),QStringLiteral("rgs.autoheal.observation.v1")},
         {QStringLiteral("observation_only"),true},
@@ -78,6 +101,9 @@ inline QString rp_offline_observation_report(const RpOfflineObservationReview& r
         {QStringLiteral("decision_counts"),counts},
         {QStringLiteral("omitted_equal_runs"),decimal(review.omitted_plateaus())},
         {QStringLiteral("omitted_curvature_maxima"),decimal(review.omitted_impulses())},
+        {QStringLiteral("hum_windows"),humWindows},
+        {QStringLiteral("hum_measured_frames_per_channel"),decimal(measuredSupport)},
+        {QStringLiteral("hum_unmeasured_frames_per_channel"),decimal(review.frames()-measuredSupport)},
         {QStringLiteral("rows"),rows}};
     return QString::fromUtf8(QJsonDocument(report).toJson(QJsonDocument::Indented));
 }
