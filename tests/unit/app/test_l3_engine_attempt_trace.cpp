@@ -49,6 +49,18 @@ int main() {
     assert(context_bounded.context_truncated());
     assert(context_bounded.ordering_complete());
 
+    auto large_identity=candidate_a;
+    large_identity.resize(HostAttemptTrace::max_identity_bytes+1U,7U);
+    HostAttemptTrace identity_bounded(4U);
+    identity_bounded.begin_invocation({},parent);
+    const auto large_execution=identity_bounded.begin_attempt(large_identity);
+    identity_bounded.set_plan_ordinal(large_identity,3U);
+    identity_bounded.record(large_execution,AttemptTraceStage::claim,AttemptTraceValue::observed);
+    assert(identity_bounded.ordering_complete());
+    assert(identity_bounded.latest_execution(large_identity)==large_execution);
+    const auto large_events=identity_bounded.snapshot();
+    assert(large_events.size()==2U&&large_events.front().identity_truncated);
+
     const std::vector<native_gold_detail::LossPair> rows{{0.4,0.1},{0.6,0.15}};
     const auto gold=native_gold_detail::decompose_ordinary(rows,1.0,1.0,0.5,50.0);
     assert(gold&&gold->contributions_pp.size()==2U);

@@ -1,6 +1,7 @@
 #pragma once
 #include "l3_canonical_engine_registry.hpp"
 #include "l3_m10_exact_native_graph_content.hpp"
+#include <rgsml/core/sha256.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -9,6 +10,7 @@
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -47,7 +49,7 @@ struct AttemptTraceEvent final {
     AttemptTraceValue value{AttemptTraceValue::unknown};
     AttemptTraceReason reason{AttemptTraceReason::unknown};
     m10_frozen::ExactCacheBytes parent_identity{}, candidate_identity{};
-    std::string raw_reason;
+    std::string candidate_fingerprint,raw_reason;
     bool identity_truncated{}, reason_truncated{};
 };
 
@@ -106,6 +108,7 @@ public:
         event.reason=AttemptTraceReason::none;
         event.parent_identity=parent_identity_;
         event.candidate_identity=candidate_identity;
+        event.candidate_fingerprint=identity_fingerprint(candidate_identity);
         event.identity_truncated=identity_truncated_||candidate_identity.size()>max_identity_bytes;
         if(candidate_identity.size()>max_identity_bytes)event.candidate_identity.clear();
         append(std::move(event));
@@ -143,16 +146,18 @@ public:
     void set_plan_ordinal(const m10_frozen::ExactCacheBytes& candidate_identity,
                           std::size_t plan_ordinal) noexcept {
         std::lock_guard lock(mutex_);
-        for(auto& event:events_)if(event.candidate_identity==candidate_identity)
+        const auto fingerprint=identity_fingerprint(candidate_identity);
+        for(auto& event:events_)if(event.candidate_fingerprint==fingerprint)
             event.plan_ordinal=plan_ordinal;
     }
 
     [[nodiscard]] std::optional<std::uint64_t> latest_execution(
         const m10_frozen::ExactCacheBytes& candidate_identity) const {
         std::lock_guard lock(mutex_);
+        const auto fingerprint=identity_fingerprint(candidate_identity);
         for(auto it=events_.rbegin();it!=events_.rend();++it)
             if(it->stage==AttemptTraceStage::generation&&
-               it->candidate_identity==candidate_identity)return it->execution;
+               it->candidate_fingerprint==fingerprint)return it->execution;
         return {};
     }
 
@@ -204,7 +209,7 @@ public:
     [[nodiscard]] bool ordering_complete() const {
         std::lock_guard lock(mutex_);
         return !truncated_&&std::all_of(events_.begin(),events_.end(),[](const auto& event){
-            return event.plan_ordinal!=no_plan&&!event.identity_truncated;
+            return event.plan_ordinal!=no_plan;
         });
     }
     [[nodiscard]] bool context_truncated() const {
@@ -221,6 +226,11 @@ public:
     }
 
 private:
+    [[nodiscard]] static std::string identity_fingerprint(
+        const m10_frozen::ExactCacheBytes& identity) {
+        return core::sha256_hex(std::as_bytes(std::span{identity}));
+    }
+
     void append(AttemptTraceEvent event) {
         if(events_.size()>=event_limit_){truncated_=true;return;}
         events_.push_back(std::move(event));

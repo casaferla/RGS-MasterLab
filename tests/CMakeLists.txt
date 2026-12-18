@@ -3322,6 +3322,7 @@ add_executable(rgsml_l3_engine_attempt_trace_tests
     unit/app/test_l3_engine_attempt_trace.cpp)
 target_include_directories(rgsml_l3_engine_attempt_trace_tests
     PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_engine_attempt_trace_tests PRIVATE rgsml_core)
 rgsml_apply_project_warnings(rgsml_l3_engine_attempt_trace_tests)
 add_test(NAME rgsml_l3_engine_attempt_trace_tests
     COMMAND rgsml_l3_engine_attempt_trace_tests)
