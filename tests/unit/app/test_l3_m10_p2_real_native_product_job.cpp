@@ -259,7 +259,7 @@ class P2RealNativeProductTest final:public QObject {
     [[nodiscard]] bool runExperimentalNativeStrategyWitness(
         const canonical::Baseline& baseline,
         const a::m10_frozen::P2NativeProductWorkerScope& owners,
-        const canonical::OriginalPreparedReferenceNativeFacts& originals,
+        const a::OriginalPreparedReferenceNativeFacts& originals,
         const a::m11_frozen::NativeFixedPopulation& fixed,
         const canonical::ProductNativeOnePassSpec& spec,const std::string& generation,
         const a::m08_frozen::AmountConfig& amount,const canonical::SeedPermissions& permissions,
