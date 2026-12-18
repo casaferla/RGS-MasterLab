@@ -424,6 +424,7 @@ class ProjectSessionTest final : public QObject {
 private slots:
     void sharedOfflinePreferencePreservesLegacyAndOneLiveRequest();
     void realNumericEditorBuffersLiteralTextUntilCommit();
+    void amQaNativeAmountClearCommit();
     void amQaDefaultDeqFullBankReuse();
     void amQaStaleRecoveryPresentation();
     void amQaAnalysisRepresentation();
@@ -1229,6 +1230,140 @@ Window {
     QTest::keyClick(window,Qt::Key_Escape);
     QVERIFY(eqVm.validation_field().isEmpty());
     qInfo("AM_QA_ZERO_VALID_FIELD_COMMIT_PASS");
+}
+
+void ProjectSessionTest::amQaNativeAmountClearCommit()
+{
+    if(!qEnvironmentVariableIsSet("RGSML_AH_QML_WORKER_TEST"))
+        QSKIP("Explicit Product QML qualification only");
+    const auto uuid=[](const char* value){return *core::Uuid::parse(value).value();};
+    const auto id=[&](const char* value){return *dsp::ModuleInstanceId::from_uuid(uuid(value)).value();};
+    auto base=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(base);
+    auto withDeq=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*base.value()));QVERIFY(withDeq);
+    auto withTs=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*withDeq.value()));QVERIFY(withTs);
+    auto withP2=dsp::ModuleRegistry::with_streaming_true_peak_automatch(std::move(*withTs.value()));QVERIFY(withP2);
+    const auto gainId=id("65900000-0000-4000-8000-000000000001");
+    const auto deqId=id("65900000-0000-4000-8000-000000000005");
+    const auto tsId=id("65900000-0000-4000-8000-000000000006");
+    const auto p2Id=id("65900000-0000-4000-8000-000000000007");
+    auto ordinary=app::MasteringChainState::create_product_default(*withP2.value(),
+        uuid("65900000-0000-4000-8000-000000000010"),gainId,
+        id("65900000-0000-4000-8000-000000000002"),
+        id("65900000-0000-4000-8000-000000000003"),
+        id("65900000-0000-4000-8000-000000000004"));
+    QVERIFY(ordinary);
+    auto deq=dsp::DynamicEqParameters::create_default(uuid("65900000-0000-4000-8000-000000000011"));
+    auto ts=dsp::TransientShaperParameters::create(4.0,-2.0);
+    QVERIFY(deq&&ts);
+    auto state=app::MasteringChainState::with_manual_match_dsps(std::move(*ordinary.value()),
+        deqId,*deq.value(),tsId,*ts.value());
+    QVERIFY(state);
+    const auto p2=dsp::StreamingTruePeakLimiterParameters::create(-1.0,3.0,2);
+    QVERIFY(p2&&state.value()->acquire_manual_p2(p2Id,*p2.value()));
+    app::MasteringPreviewController preview(state.value());
+    app::GainViewModel gainVm(state.value(),&preview);
+    QVERIFY(gainVm.setGainDb(3.0));
+    app::ManualTransientShaperModuleAdapter tsVm(state.value(),&preview,QStringLiteral("Mastering"));
+    app::StreamingTruePeakPreviewModuleAdapter p2Vm(state.value(),&preview,QStringLiteral("Mastering"));
+    QVERIFY(tsVm.manual_editable()&&p2Vm.bypass_supported());
+
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    engine.rootContext()->setContextProperty(QStringLiteral("nativeGain"),&gainVm);
+    engine.rootContext()->setContextProperty(QStringLiteral("nativeTs"),&tsVm);
+    engine.rootContext()->setContextProperty(QStringLiteral("nativeP2"),&p2Vm);
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import QtQuick.Layouts
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 840; height: 640
+    property int activePage: 0
+    StackLayout {
+        anchors.fill: parent
+        currentIndex: win.activePage
+        InputGainEditor { viewModel: nativeGain }
+        TransientShaperEditor { transientModule: nativeTs }
+        StreamingTruePeakLimiterEditor { limiterModule: nativeP2 }
+    }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/native-amount-clear.qml")});
+    std::unique_ptr<QObject> root{component.create()};
+    QVERIFY2(root,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->show();window->requestActivate();QTest::qWait(60);
+    auto* gain=root->findChild<QQuickItem*>(QStringLiteral("gainDbInput"));
+    auto* attack=root->findChild<QQuickItem*>(QStringLiteral("transientShaperAttackNumericInput"));
+    auto* sustain=root->findChild<QQuickItem*>(QStringLiteral("transientShaperSustainNumericInput"));
+    auto* drive=root->findChild<QQuickItem*>(QStringLiteral("streamingP2DriveNumericInput"));
+    auto* ceiling=root->findChild<QQuickItem*>(QStringLiteral("streamingP2CeilingNumericInput"));
+    QVERIFY(gain&&attack&&sustain&&drive&&ceiling);
+    const auto clearToken=[&](QQuickItem* field){
+        field->forceActiveFocus();
+        QCoreApplication::processEvents();
+        QTest::keyClick(window,Qt::Key_A,Qt::ControlModifier);
+        QTest::keyClick(window,Qt::Key_Delete);
+        return field->property("text").toString().isEmpty();
+    };
+    const auto beforeGain=preview.preview_generation();
+    QVERIFY(clearToken(gain));
+    QCOMPARE(gainVm.gain_db(),3.0);
+    QCOMPARE(preview.preview_generation(),beforeGain);
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(gainVm.gain_db(),0.0);
+    QCOMPARE(preview.preview_generation(),beforeGain+1U);
+    QCOMPARE(gain->property("text").toString(),QStringLiteral("0.000"));
+
+    QVERIFY(root->setProperty("activePage",1));
+    QTRY_VERIFY(attack->isVisible());
+    const auto beforeTs=preview.preview_generation();
+    QVERIFY(clearToken(attack));
+    QCOMPARE(tsVm.attack_amount_db(),4.0);
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(tsVm.attack_amount_db(),0.0);
+    QCOMPARE(tsVm.sustain_amount_db(),-2.0);
+    QCOMPARE(attack->property("text").toString(),QStringLiteral("0.0"));
+    QVERIFY(clearToken(sustain));
+    QCOMPARE(tsVm.sustain_amount_db(),-2.0);
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(tsVm.sustain_amount_db(),0.0);
+    QCOMPARE(preview.preview_generation(),beforeTs+2U);
+
+    QVERIFY(root->setProperty("activePage",2));
+    QTRY_VERIFY(drive->isVisible());
+    const auto beforeP2=preview.preview_generation();
+    QVERIFY(clearToken(drive));
+    QCOMPARE(p2Vm.drive_db(),3.0);
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(p2Vm.drive_db(),0.0);
+    QCOMPARE(p2Vm.ceiling_db_tp(),-1.0);
+    QCOMPARE(drive->property("text").toString(),QStringLiteral("0.0"));
+    QCOMPARE(preview.preview_generation(),beforeP2+1U);
+    QVERIFY(clearToken(ceiling));
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(p2Vm.ceiling_db_tp(),-1.0);
+    QVERIFY(!p2Vm.ceiling_validation_message().isEmpty());
+    QCOMPARE(preview.preview_generation(),beforeP2+1U);
+    QTest::keyClick(window,Qt::Key_Escape);
+    QVERIFY(p2Vm.ceiling_validation_message().isEmpty());
+
+    state.value()->set_private_m18_chain_mutation_admission([](const char*){
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"test lease denied"});
+    });
+    QVERIFY(clearToken(drive));
+    QTest::keyClick(window,Qt::Key_5);
+    QTest::keyClick(window,Qt::Key_Return);
+    QCOMPARE(p2Vm.drive_db(),0.0);
+    QCOMPARE(drive->property("text").toString(),QStringLiteral("5"));
+    QVERIFY(!p2Vm.drive_validation_message().isEmpty());
+    QCOMPARE(preview.preview_generation(),beforeP2+1U);
+    QTest::keyClick(window,Qt::Key_Escape);
+    QCOMPARE(drive->property("text").toString(),QStringLiteral("0.0"));
+    qInfo("AM_QA_NATIVE_AMOUNT_CLEAR_PASS");
 }
 
 void ProjectSessionTest::sharedOfflinePreferencePreservesLegacyAndOneLiveRequest()
