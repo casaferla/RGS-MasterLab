@@ -5,17 +5,29 @@
 #include <rgsml/dsp/transient_shaper_parameters.hpp>
 
 namespace rgsml::app::l3_automatch::m09_frozen {
+enum class NativeMicroStage : std::uint8_t {
+    not_observed,invalid_targets,not_corrective,event_context_unavailable,
+    missing_protection,invalid_population,target_or_current_unavailable,reduced
+};
 [[nodiscard]] inline MicroSeed derive_native_micro_seed(
     const m11_frozen::NativeFixedPopulation& fixed,
     const m08_frozen::AmountConfig& amount,
     const std::array<bool,4>& requested,
-    bool exact_event_context)
+    bool exact_event_context,NativeMicroStage* audit=nullptr)
 {
+    const auto stage=[&](NativeMicroStage value){if(audit)*audit=value;};
+    stage(NativeMicroStage::invalid_targets);
     constexpr auto domain=static_cast<std::size_t>(m07_frozen::Domain::dynamics);
     const auto targets=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
-    if(!targets.valid_current||!targets.corrective[domain]||!exact_event_context)return {};
+    if(!targets.valid_current)return {};
+    stage(NativeMicroStage::not_corrective);
+    if(!targets.corrective[domain])return {};
+    stage(NativeMicroStage::event_context_unavailable);
+    if(!exact_event_context)return {};
+    stage(NativeMicroStage::missing_protection);
     const auto protection=m11_frozen::bind_native_fixed_to_candidate(fixed,fixed.measured_fixed,amount);
     if(!protection)return {};
+    stage(NativeMicroStage::invalid_population);
     std::array<MicroTriplet,3> groups{};
     std::array<bool,3> found{};
     std::size_t offset=0;
@@ -39,7 +51,9 @@ namespace rgsml::app::l3_automatch::m09_frozen {
                 out.protected_from_action=guard.protected_by_m11_mask;
                 if(!out.requested||out.protected_from_action)continue;
                 const auto desired=m08_frozen::desired_for_component(amount,domain,p.prepared,p.reference);
-                if(!desired.value||!p.current_candidate_z)return {};
+                if(!desired.value||!p.current_candidate_z){
+                    stage(NativeMicroStage::target_or_current_unavailable);return {};
+                }
                 out.exact_current=guard.exact_current;
                 out.fixed_z=*p.current_candidate_z;
                 out.optimization_z=desired.value->constraint_adjusted_z.value_or(desired.value->desired_z);
@@ -51,6 +65,7 @@ namespace rgsml::app::l3_automatch::m09_frozen {
         offset+=slot.configured.size();
     }
     for(bool yes:found)if(!yes)return {};
+    stage(NativeMicroStage::reduced);
     return derive_micro_p02(groups[0],groups[1],groups[2],true,exact_event_context);
 }
 // Map frozen analytical variants onto the actual accepted C00 knobs.

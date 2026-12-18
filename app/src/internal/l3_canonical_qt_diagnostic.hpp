@@ -2,6 +2,7 @@
 #include "l3_canonical_native_scheduled_search.hpp"
 #include "l3_canonical_existing_instance_native_search.hpp"
 #include "l3_canonical_mixed_ordinary_native_search.hpp"
+#include "l3_native_quality_names.hpp"
 #include "l3_canonical_topology_recovery_ab.hpp"
 #include "l3_canonical_numeric_population_digest.hpp"
 #include "l3_native_qt_search_worker.hpp"
@@ -202,10 +203,32 @@ struct QtDiagnosticResult final {
     const auto start=std::chrono::steady_clock::now();
     if(experiment.mixed_ordinary_search) {
         const char* mixedStage="not_entered";
+        const bool traceDynamics=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_OWNER_TRACE")==1;
+        std::optional<NativeDynamicsSeedAudit> dynamicsAudit;
         auto run=run_mixed_ordinary_native_search(*baseline,owners,*pair.value(),*fixed,spec,
             policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
             policy.file_based_lra_policy_attested,experiment.budget,permissions,allocate,protected_ids,
-            experiment.p2_coordinates,cancellation,parallel,preview,experiment.engine,&mixedStage);
+            experiment.p2_coordinates,cancellation,parallel,preview,experiment.engine,&mixedStage,
+            nullptr,nullptr,nullptr,traceDynamics?&dynamicsAudit:nullptr);
+        if(traceDynamics) {
+            if(!dynamicsAudit)qInfo("Canonical dynamics seed bank: not observed");
+            else {
+                for(std::size_t i=0;i<dynamicsAudit->macro.size();++i) {
+                    const auto& macro=dynamicsAudit->macro[i];
+                    qInfo("Canonical compressor seed mode=%zu available=%d stage=%s reduction=%s",
+                        i,dynamicsAudit->compressor_available[i]?1:0,native_macro_stage_name(macro.stage).data(),
+                        native_macro_reduction_observed(macro.stage)?
+                            native_macro_reduction_name(macro.reduction_reason).data():"not-observed");
+                }
+                const auto stage=dynamicsAudit->micro_stage;
+                qInfo("Canonical transient seed observed=%d stage=%s reason=%s available=%d/%d/%d",
+                    dynamicsAudit->micro_observed?1:0,native_micro_stage_name(stage).data(),
+                    stage==m09_frozen::NativeMicroStage::reduced?
+                        native_micro_reason_name(dynamicsAudit->micro_reason).data():"not-observed",
+                    dynamicsAudit->transient_available[0]?1:0,dynamicsAudit->transient_available[1]?1:0,
+                    dynamicsAudit->transient_available[2]?1:0);
+            }
+        }
         if(!run)qInfo("Canonical mixed search refused: stage=%s",mixedStage);
         if(run) {
             out.existing_seed_count=run->stream.existing;

@@ -6323,12 +6323,23 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 qInfo("Quality seed role %s alternatives=%zu",a::native_quality_roles[i].data(),seedAudit.alternatives[i]);
             for(std::size_t i=0;i<seedAudit.macro.size();++i){
                 const auto& m=seedAudit.macro[i];
-                qInfo("Quality compressor mode=%zu stage=%s reduction=%s coherent_groups=%u threshold_reason=%d mixed_proposal=%d",
-                    i,a::native_macro_stage_name(m.stage).data(),a::native_macro_reduction_name(m.reduction_reason).data(),
-                    m.coherent_groups,static_cast<int>(m.threshold_reason),m.mixed_direction_proposal?1:0);
+                qInfo("Quality compressor mode=%zu stage=%s",i,a::native_macro_stage_name(m.stage).data());
+                if(a::native_macro_reduction_observed(m.stage))
+                    qInfo("Quality compressor mode=%zu reduction=%s coherent_groups=%u",
+                        i,a::native_macro_reduction_name(m.reduction_reason).data(),m.coherent_groups);
+                else qInfo("Quality compressor mode=%zu reduction=not-observed",i);
+                if(m.stage==a::m09_frozen::NativeMacroStage::threshold_refused||
+                   m.stage==a::m09_frozen::NativeMacroStage::payload_refused||
+                   m.stage==a::m09_frozen::NativeMacroStage::ready)
+                    qInfo("Quality compressor mode=%zu threshold_reason=%d",i,static_cast<int>(m.threshold_reason));
+                else qInfo("Quality compressor mode=%zu threshold_reason=not-observed",i);
+                if(m.stage==a::m09_frozen::NativeMacroStage::ready)
+                    qInfo("Quality compressor mode=%zu mixed_proposal=%d",i,m.mixed_direction_proposal?1:0);
             }
-            qInfo("Quality transient observed=%d reason=%s",seedAudit.micro_observed?1:0,
-                a::native_micro_reason_name(seedAudit.micro_reason).data());
+            qInfo("Quality transient observed=%d stage=%s reason=%s",seedAudit.micro_observed?1:0,
+                a::native_micro_stage_name(seedAudit.micro_stage).data(),
+                seedAudit.micro_stage==a::m09_frozen::NativeMicroStage::reduced?
+                    a::native_micro_reason_name(seedAudit.micro_reason).data():"not-observed");
             if(seedAudit.crest_probe)qInfo("Quality transient crest_probe=1 amount_db=%.9g components=%zu groups=%u",
                 seedAudit.crest_probe->signed_amount_db,seedAudit.crest_probe->voting_components,seedAudit.crest_probe->voting_groups);
             else qInfo("Quality transient crest_probe=0");

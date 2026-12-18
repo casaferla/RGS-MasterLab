@@ -5142,14 +5142,17 @@ private slots:
             v2Consent.allow_existing_band_addition=true;
             canonical::HostAttemptTrace v2Trace(canonical::HostAttemptTrace::max_events);
             std::optional<canonical::NativeGoldLedger> v2Gold;
+            std::optional<a::NativeDynamicsSeedAudit> dynamicsAudit;
             const auto v2=canonical::run_mixed_ordinary_native_search(*expandedBase,expandedOwners,
                 *pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,true,
                 v2Budget,v2Consent,mixedAllocate,{},std::nullopt,nullptr,nullptr,nullptr,*v2Engine,
-                nullptr,nullptr,&v2Trace,&v2Gold);
+                nullptr,nullptr,&v2Trace,&v2Gold,&dynamicsAudit);
             QVERIFY(v2&&v2->experiment&&!v2->stream.entries.empty());
             const auto& v2Run=*v2->experiment;
             QVERIFY(!v2Trace.snapshot().empty());
             QVERIFY(v2Trace.snapshot().front().engine.id==canonical::EngineId::v2);
+            QVERIFY(dynamicsAudit&&dynamicsAudit->micro_observed);
+            QVERIFY(dynamicsAudit->micro_stage!=a::m09_frozen::NativeMicroStage::not_observed);
             QVERIFY(!v2->diagnostic_candidate_ready()&&!v2->authorizes_apply());
             QVERIFY(v2Run.engine.id==canonical::EngineId::v2);
             QVERIFY(v2Run.host_summary().reconciled());
@@ -5158,6 +5161,13 @@ private slots:
             QVERIFY(v2Run.host_verified_proposal_ready());
             QCOMPARE(v2Run.fresh_attempts,std::size_t{1});
             QVERIFY(v2Run.fresh->conformance().native_numerical_evidence_passed());
+            auto invalidBudget=v2Budget;
+            invalidBudget.total_attempts=0U;
+            QVERIFY(!canonical::run_mixed_ordinary_native_search(*expandedBase,expandedOwners,
+                *pair.value(),*expandedFixed,spec,expandedGeneration,amount,requested,0.0,true,
+                invalidBudget,v2Consent,mixedAllocate,{},std::nullopt,nullptr,nullptr,nullptr,*v2Engine,
+                nullptr,nullptr,nullptr,nullptr,&dynamicsAudit));
+            QVERIFY(!dynamicsAudit);
             qInfo("V2 shared native qualification: seeds=%zu existing=%zu additive=%zu attempts=%zu fresh PASS, no Product publication",
                 v2->stream.entries.size(),v2->stream.existing,v2->stream.additive,v2Run.total_attempts());
         }
@@ -6465,13 +6475,27 @@ private slots:
         bank.owned_p2=m09::default_native_owned_p2_seed(-1.0);
         QVERIFY(bank.owned_p2);
         bank.micro_observed=true;
+        bank.micro_stage=m09::NativeMicroStage::reduced;
         bank.micro_reason=m09::MicroReason::incoherent_vector_direction;
+        bank.macro_audit[0].stage=m09::NativeMacroStage::missing_rms;
+        const auto transient=dsp::TransientShaperParameters::create(0.5,0.0);
+        QVERIFY(transient);
+        bank.micro[1]=*transient.value();
         const auto observed=a::inspect_native_seed_bank(bank,true,true,false,true);
         QCOMPARE(observed.alternatives[6],std::size_t{1});
         QCOMPARE(observed.alternatives[7],std::size_t{1});
-        QCOMPARE(observed.alternatives[3],std::size_t{0});
+        QCOMPARE(observed.alternatives[3],std::size_t{1});
         QVERIFY(observed.micro_observed);
+        QVERIFY(observed.micro_stage==m09::NativeMicroStage::reduced);
         QVERIFY(observed.micro_reason==m09::MicroReason::incoherent_vector_direction);
+        const auto dynamics=a::inspect_native_dynamics_seed_bank(bank);
+        QVERIFY(dynamics.micro_observed&&dynamics.micro_stage==m09::NativeMicroStage::reduced);
+        QVERIFY(dynamics.micro_reason==m09::MicroReason::incoherent_vector_direction);
+        QVERIFY(dynamics.macro[0].stage==m09::NativeMacroStage::missing_rms);
+        QVERIFY(a::native_macro_reduction_observed(dynamics.macro[0].stage));
+        QVERIFY(!a::native_macro_reduction_observed(dynamics.macro[1].stage));
+        QVERIFY(!dynamics.compressor_available[0]&&!dynamics.transient_available[0]&&
+            dynamics.transient_available[1]&&!dynamics.transient_available[2]);
     }
     void offlineAdmittedBatchRetainsLedgerUntilResultsDie() {
         using namespace rgsml::app::offline;
@@ -8671,7 +8695,11 @@ void P2RealNativeProductTest::nativeMicroSeedUsesFixedEventTargetsAndRealC00Payl
     }
     const m08::AmountConfig amount{1.0,{1.0,1.0,1.0,1.0},1U};
     const std::array<bool,4> requested{false,true,false,false};
-    const auto micro=m09::derive_native_micro_seed(fixed,amount,requested,true);
+    m09::NativeMicroStage microStage{};
+    const auto micro=m09::derive_native_micro_seed(fixed,amount,requested,true,&microStage);
+    QVERIFY(microStage==m09::NativeMicroStage::reduced);
+    const auto untracedMicro=m09::derive_native_micro_seed(fixed,amount,requested,true);
+    QVERIFY(untracedMicro.limited_db==micro.limited_db&&untracedMicro.reason==micro.reason);
     QVERIFY(micro.limited_db);
     QCOMPARE(*micro.limited_db,3.0);
     const auto attack=m09::native_micro_variant_payload(micro,m09::MicroMode::attack);
@@ -8684,10 +8712,15 @@ void P2RealNativeProductTest::nativeMicroSeedUsesFixedEventTargetsAndRealC00Payl
     QCOMPARE(sustain->sustain_amount_db(),-3.0);
     QCOMPARE(balanced->attack_amount_db(),1.5);
     QCOMPARE(balanced->sustain_amount_db(),-1.5);
-    const auto noEvent=m09::derive_native_micro_seed(fixed,amount,requested,false);
+    const auto noEvent=m09::derive_native_micro_seed(fixed,amount,requested,false,&microStage);
     QVERIFY(!noEvent.limited_db);
+    QVERIFY(microStage==m09::NativeMicroStage::event_context_unavailable);
     QVERIFY(noEvent.reason==m09::MicroReason::missing_exact_fixed_or_event_evidence);
     QVERIFY(a::native_micro_reason_name(noEvent.reason)=="missing-fixed-or-event-evidence");
+    auto invalidFixed=fixed;
+    invalidFixed.exact_independent_fixed_and_endpoint_safety_attested=false;
+    QVERIFY(!m09::derive_native_micro_seed(invalidFixed,amount,requested,false,&microStage).limited_db);
+    QVERIFY(microStage==m09::NativeMicroStage::invalid_targets);
     QVERIFY(!m09::native_micro_variant_payload(micro,m09::MicroMode::none));
     // Missing event evidence may not be relabelled as measured micro.
     QVERIFY(!m09::derive_native_crest_probe(fixed,amount,requested));

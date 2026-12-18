@@ -59,6 +59,7 @@ struct NativeFamilySeedBank final {
     };
     std::array<std::optional<PostSideStereo>,3> post_side_stereo{};
     std::array<NativeMacroAudit,2> macro_audit{};
+    NativeMicroStage micro_stage{NativeMicroStage::not_observed};
     MicroReason micro_reason{MicroReason::missing_exact_fixed_or_event_evidence};
     bool micro_observed{};
     std::optional<NativeCrestProbe> crest_probe{};
@@ -190,7 +191,7 @@ native_family_role_payload(const NativeFamilySeedBank& bank,
     bank.macro[0]=derive_native_macro_seed(fixed,amount,requested,MacroMode::linked_max,channels==2U,&bank.macro_audit[0],allow_mixed_direction_proposal);
     if(channels==2U)
         bank.macro[1]=derive_native_macro_seed(fixed,amount,requested,MacroMode::stereo_mean,true,&bank.macro_audit[1],allow_mixed_direction_proposal);
-    const auto micro=derive_native_micro_seed(fixed,amount,requested,exact_event_context);
+    const auto micro=derive_native_micro_seed(fixed,amount,requested,exact_event_context,&bank.micro_stage);
     bank.micro_reason=micro.reason;bank.micro_observed=true;
     for(std::size_t i=0;i<bank.micro.size();++i)
         bank.micro[i]=native_micro_variant_payload(micro,static_cast<MicroMode>(i+1U));

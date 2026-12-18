@@ -7,6 +7,7 @@
 #include "l3_canonical_engine_qualification_existing_seeds.hpp"
 #include "l3_canonical_host_seed_output.hpp"
 #include "l3_canonical_native_bank.hpp"
+#include "l3_native_seed_quality_audit.hpp"
 #include "l3_canonical_native_search_experiment.hpp"
 #include "l3_canonical_operating_headroom_experiment.hpp"
 #include <set>
@@ -36,8 +37,10 @@ struct MixedOrdinaryNativeSearch final {
     const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     IncumbentPreview* preview=nullptr,EngineSelection engine={},const char** diagnostic_stage=nullptr,
     OperatingHeadroomExperiment* headroom_experiment=nullptr,HostAttemptTrace* attempt_trace=nullptr,
-    std::optional<NativeGoldLedger>* gold_diagnostic=nullptr) {
+    std::optional<NativeGoldLedger>* gold_diagnostic=nullptr,
+    std::optional<NativeDynamicsSeedAudit>* dynamics_seed_diagnostic=nullptr) {
     if(gold_diagnostic)gold_diagnostic->reset();
+    if(dynamics_seed_diagnostic)dynamics_seed_diagnostic->reset();
     const auto stage=[&](const char* value){if(diagnostic_stage)*diagnostic_stage=value;};
     stage("engine_selection");
     if(!registered_engine(engine)||
@@ -56,8 +59,11 @@ struct MixedOrdinaryNativeSearch final {
     const auto rate=owners.current_prepared->view().format().sample_rate().value();
     const auto allowed=direct_endpoint_permissions(permissions,gate.corrective);
     const auto derive_bank=[&](auto checked_allocate,const auto& protected_ids) {
-        return derive_canonical_native_bank(baseline,owners,originals,fixed,spec,generation,
+        auto bank=derive_canonical_native_bank(baseline,owners,originals,fixed,spec,generation,
             amount,requested,independent_ceiling,checked_allocate,protected_ids);
+        if(bank&&dynamics_seed_diagnostic)
+            *dynamics_seed_diagnostic=inspect_native_dynamics_seed_bank(*bank);
+        return bank;
     };
     auto effective_budget=engine.id==EngineId::v2&&
         std::count(gate.corrective.begin(),gate.corrective.end(),true)>=2?

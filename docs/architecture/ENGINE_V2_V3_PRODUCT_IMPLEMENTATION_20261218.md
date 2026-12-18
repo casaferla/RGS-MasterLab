@@ -27,7 +27,11 @@ The common B2 attempt trace and additive A4 diagnostic Gold ledger are integrate
 
 V2.1 and V3 are not yet adapted to the product registry/host dispatch; hybrid and the cumulative local harness are also pending. V2/default selection, Apply authority, serialization and all HOLDs remain unchanged. PR #103 remains a read-only research draft (`engine-v3/focused` → `engine-v3/integration`); research CI100 is evidence only for its exact research SHA, never product integration.
 
-The portable trace test in CI674 was built with `NDEBUG`, so its `assert` checks were disabled: that run is not evidence that those assertions passed. The staged correction uses always-active checks and adds signed worsening-Gold cases. The native mixed-search entry point now accepts optional trace and Gold outputs; their native V2 integration test is staged but not yet CI-qualified. Neither change alters candidate selection or authority.
+The portable trace test in CI674 was built with `NDEBUG`, so its `assert` checks were disabled: that run is not evidence that those assertions passed. The correction uses always-active checks and adds signed worsening-Gold cases. The native mixed-search entry point now accepts optional trace and Gold outputs; CI675 exercised the V2 trace through the selected native fixture. Neither change alters candidate selection or authority.
+
+Product-only [CI675](https://github.com/casaferla/RGS-MasterLab/actions/runs/50373506240) passed at exact SHA `5495b9752d7068ed915079416bf36b555eab01dc`, including the Release portable test with active checks. Music Replay and the other non-Product jobs were skipped. Later changes are not covered by CI675.
+
+The subsequent Dynamics diagnostic checkpoint records actual Compressor producer stages and Transient Shaper preflight/reduction stages and availability from the seed bank. The mixed host exposes these facts optionally, and `RGSML_L3_CANONICAL_OWNER_TRACE=1` logs them without audio or paths. No bank or unobserved reduction remains explicitly unknown; absence from the bank is not a measured later scheduling, admission or ranking refusal. Full B2 coverage of those subsequent exclusions remains pending.
 
 ## PO addendum and subsequent queue
 
