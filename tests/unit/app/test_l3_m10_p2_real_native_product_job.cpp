@@ -301,14 +301,37 @@ class P2RealNativeProductTest final:public QObject {
                     if(selected.candidate_identity!=anchor.candidate_identity)return {};
                     return inventory;
                 },nullptr,nullptr,nullptr,*engine,&trace);
-            if(!result||result->engine.id!=engine->id||!result->host_summary().reconciled()||
-               result->host_trial_calls<2U||result->total_attempts()>budget.total_attempts||
-               result->fresh_attempts!=1U||!result->host_verified_proposal_ready()||
-               !result->fresh||!result->fresh->conformance().native_numerical_evidence_passed()||
-               result->authorizes_apply()){
-                failure=std::string{name}+": native strategy, host receipt, fresh replay or budget did not reconcile";
-                return false;
+            if(!result){failure=std::string{name}+": host search returned no result";return false;}
+            if(result->engine.id!=engine->id){failure=std::string{name}+": selected engine identity changed";return false;}
+            const auto summary=result->host_summary();
+            if(!summary.reconciled()){
+                failure=std::string{name}+": unreconciled host summary terminal="+
+                    canonical::engine_terminal_name(summary.terminal);return false;
             }
+            if(result->host_trial_calls<2U){
+                failure=std::string{name}+": expected anchor and strategy host trials, observed "+
+                    std::to_string(result->host_trial_calls);return false;
+            }
+            if(result->total_attempts()>budget.total_attempts){
+                failure=std::string{name}+": attempt budget exceeded";return false;
+            }
+            if(result->fresh_attempts!=1U){
+                failure=std::string{name}+": expected one fresh replay, observed "+
+                    std::to_string(result->fresh_attempts)+" terminal="+
+                    canonical::engine_terminal_name(summary.terminal)+" no_improvement="+
+                    std::to_string(result->search.no_improvement);return false;
+            }
+            if(!result->host_verified_proposal_ready()){
+                failure=std::string{name}+": verified proposal unavailable terminal="+
+                    canonical::engine_terminal_name(summary.terminal)+" receipts="+
+                    std::to_string(result->host_receipts_retained)+" no_improvement="+
+                    std::to_string(result->search.no_improvement)+" cancelled="+
+                    std::to_string(result->search.cancelled);return false;
+            }
+            if(!result->fresh||!result->fresh->conformance().native_numerical_evidence_passed()){
+                failure=std::string{name}+": independent fresh replay failed";return false;
+            }
+            if(result->authorizes_apply()){failure=std::string{name}+": diagnostic strategy authorizes Apply";return false;}
             const auto events=trace.snapshot();
             if(events.empty()||events.front().engine.id!=engine->id||trace.truncated()){
                 failure=std::string{name}+": engine attempt trace missing or truncated";

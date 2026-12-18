@@ -1507,6 +1507,10 @@ Original shared Google Drive historical normative requirements and frozen Final 
 
 # RGS MasterLab — ACTIVE OPERATOR STATE
 
+## 2026-12-18 — Engine native witness result isolation
+- Product-only [CI 50400300486](https://github.com/casaferla/RGS-MasterLab/actions/runs/50400300486) on exact SHA `75c0e76baf72dec498cb898ee62d9aaf73710b1d` passed compilation and reached the V2.1 host witness, which failed the combined assertion for result/summary/attempts/fresh/proposal. Earlier fixture requirements passed. No cause can yet be attributed to strategy logic or test fixture from the combined message alone.
+- The witness now reports each invariant separately, including terminal state and attempt/fresh counts. The next Product-only run is diagnostic; do not relax any native gate or interpret this as an engine qualification.
+
 ## 2026-12-18 — Engine witness legal companion-axis fixture
 - Product-only [CI 50399121842](https://github.com/casaferla/RGS-MasterLab/actions/runs/50399121842) on exact SHA `3a701757de0661e1e9b6df006bdcec863370ac4a` passed compilation but the early native gate failed its experimental fixture precondition: the anchor changed only Input Gain, so its coordinate inventory had no second legal axis. The strategy code correctly refused a one-axis witness.
 - The fixture now adds a neutral active PEQ coordinate plus the measured Input Gain coordinate, with explicit qualification-only permission; it retains the same host budget, receipts, and fresh-replay checks. No Product behavior, default, authority, or gate changed. Re-run Product-only CI on the corrected staging SHA.
