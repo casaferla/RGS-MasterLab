@@ -854,6 +854,8 @@ jobs:
           if ($diagnosticReport.Count -ne 1) { throw 'AH_OFFLINE_DIAGNOSTIC_REPORT_WITNESS_MISSING' }
           $humWindows=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_HUM_WINDOWS_PASS windows=3 support=196608 immutable=1\s*$')
           if ($humWindows.Count -ne 1) { throw 'AH_OFFLINE_HUM_WINDOWS_WITNESS_MISSING' }
+          $matchedImpulse=@(Select-String -LiteralPath $report -Pattern 'AH_C1_MATCHED_IMPULSE_EVIDENCE_PASS native=1 exact_support=1 strict_kernel=1 joint=1 revoke=1\s*$')
+          if ($matchedImpulse.Count -ne 1) { throw 'AH_C1_MATCHED_IMPULSE_EVIDENCE_WITNESS_MISSING' }
           $pilotFive=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_FIVE_STAGE_PASS native_main=1\s*$')
           if ($pilotFive.Count -ne 1) { throw 'AH_OFFLINE_PILOT_FIVE_STAGE_MAIN_MISSING' }
           $pilotTrack=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_TRACK_PASS frames=8640000 rate=48000 channels=2 root_ram=([0-9]+) stage_ram=([0-9]+) stage_commit=([0-9]+)\s*$')
