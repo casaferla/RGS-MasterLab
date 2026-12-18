@@ -71,7 +71,7 @@ public:
     }
     [[nodiscard]] bool matches_input(const RpPrivateImpulseInput& input)const noexcept{
         if(binding_.independent_admission.expired()||input.prefix_generation.expired()||
-           !input.predecessor||!input.study||!input.plan||!input.ordinal||
+           !input.predecessor||!input.study||!input.plan||
            !input.plan->at(input.ordinal)||!RpPrivateSerialPlan::same_intent(*input.plan->at(input.ordinal),input.intent)||
            input.digest!=binding_.predecessor||
            input.study->mode()!=study_->mode()||input.study->records.size()!=study_->records.size()||
