@@ -573,8 +573,10 @@ jobs:
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::multibandV2FullOrdinarySeedAnchor\(\)' -Quiet)) { throw 'L3_MBEQ_V2_FULL_ANCHOR_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::multibandV2RetainedAppendOnlyReuse\(\)' -Quiet)) { throw 'L3_MBEQ_V2_RETAINED_REUSE_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::multibandV2MeasuredVetoRepairPlan\(\)' -Quiet)) { throw 'L3_MBEQ_V2_MEASURED_VETO_REPAIR_PLAN_WITNESS_MISSING' }
-          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests rgsml_l3_m10_p2_real_native_product_tests *> $log
+          cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests rgsml_l3_m10_p2_real_native_product_tests rgsml_l3_engine_attempt_trace_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_ARTIFACT_PRODUCT_BUILD_FAILURE' }
+          ctest --test-dir build-l3-package -C Release --output-on-failure --no-tests=error -R '^rgsml_l3_engine_attempt_trace_tests$'
+          if ($LASTEXITCODE -ne 0) { throw 'L3_ENGINE_ATTEMPT_TRACE_TEST_FAILURE' }
       - name: Verify complete Render Preview and frozen M10 fixture contracts
         shell: pwsh
         run: |

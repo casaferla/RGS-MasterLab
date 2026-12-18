@@ -97,8 +97,8 @@ struct NativeDraftQualification final {
     }
     const CandidateActivity::Scope activity{spec.candidate_activity,activity_mask};
     auto observed=measure_real_product_candidate_once(job,std::move(spec),cancellation);
-    if(!observed||!observed.value()->exact_full_resource_m16||
-       (cancellation&&cancellation->load(std::memory_order_acquire)))return refuse("render_analysis_or_m16");
+    if(cancellation&&cancellation->load(std::memory_order_acquire))return refuse("cancelled");
+    if(!observed||!observed.value()->exact_full_resource_m16)return refuse("render_analysis_or_m16");
     std::string freshDigest;
     if(pass==QualificationPass::fresh_replay) {
         freshDigest=rgsml::app::internal::native_pcm_sha256(observed.value()->actual.rendered.view()).toStdString();

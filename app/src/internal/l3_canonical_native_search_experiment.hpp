@@ -13,6 +13,8 @@
 #include "l3_canonical_engine_v1_final_adapter.hpp"
 #include "l3_canonical_host_final_assessment.hpp"
 #include "l3_canonical_engine_run_summary.hpp"
+#include "l3_canonical_attempt_trace.hpp"
+#include "l3_canonical_native_gold_ledger.hpp"
 #include "l3_m09_native_fixed_seed_geometry.hpp"
 #include <chrono>
 
@@ -61,7 +63,9 @@ template<class Coordinates>
     const std::array<bool,4>& requested,double independent_ceiling,
     bool file_based_lra_policy_attested,const SearchBudget& budget,const SeedPermissions& permissions,
     Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
-    IncumbentPreview* preview=nullptr,EngineSelection engine={}) {
+    IncumbentPreview* preview=nullptr,EngineSelection engine={},HostAttemptTrace* attempt_trace=nullptr,
+    std::optional<NativeGoldLedger>* gold_diagnostic=nullptr) {
+    if(gold_diagnostic)gold_diagnostic->reset();
     if(!registered_engine(engine)||(!uses_shared_refinement(engine.id)&&parallel)||
        (budget.mbeq_repair_attempts&&engine.id!=EngineId::v2))return {};
     if(!file_based_lra_policy_attested||!valid_search_budget(budget))return {};
@@ -72,19 +76,117 @@ template<class Coordinates>
     const auto fixed_target=m10_frozen::diagnostic_native_target_loss(
         fixed,fixed.measured_fixed,amount,assessment.corrective);
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
+    if(attempt_trace) {
+        AttemptTraceContext trace_context;
+        trace_context.generation=context->generation;
+        trace_context.fixed_ticket=context->fixed_ticket;
+        trace_context.fixed_graph=context->fixed_graph;
+        trace_context.definition_authority=context->definition_authority;
+        trace_context.amount_global=context->amount.global;
+        trace_context.amount_domains=context->amount.domains;
+        trace_context.amount_revision=context->amount.independent_amount_revision;
+        trace_context.requested=context->requested;
+        trace_context.ceiling=context->ceiling;
+        trace_context.sample_rate=static_cast<std::uint32_t>(
+            context->prepared->view().format().sample_rate().value());
+        attempt_trace->begin_invocation(engine,baseline.graph_identity,std::move(trace_context));
+    }
     HostTrialBudget host_budget(budget.total_attempts-budget.reserved_fresh_attempts);
     HostReceiptStore<NativeDraftQualification> receipts(budget.total_attempts-budget.reserved_fresh_attempts);
     const auto measure=[&](const CandidateDraft& trial)->std::optional<NativeDraftQualification> {
-        if(!host_budget.try_claim()||!delta_permitted(baseline,trial,permissions))return {};
+        std::optional<std::uint64_t> trace_execution;
+        if(attempt_trace) {
+            std::size_t plan=HostAttemptTrace::no_plan;
+            for(std::size_t i=0;i<stream.size();++i)
+                if(stream[i].candidate&&stream[i].candidate->candidate_identity==trial.candidate_identity){
+                    plan=i;break;
+                }
+            trace_execution=attempt_trace->begin_attempt(trial.candidate_identity,plan);
+            attempt_trace->record(*trace_execution,AttemptTraceStage::schedule,
+                AttemptTraceValue::observed);
+        }
+        if(!host_budget.try_claim()) {
+            if(trace_execution)attempt_trace->record(*trace_execution,AttemptTraceStage::claim,
+                AttemptTraceValue::rejected,AttemptTraceReason::budget_denied);
+            return {};
+        }
+        if(trace_execution)attempt_trace->record(*trace_execution,AttemptTraceStage::claim,
+            AttemptTraceValue::observed);
+        if(!delta_permitted(baseline,trial,permissions)) {
+            if(trace_execution)attempt_trace->record(*trace_execution,AttemptTraceStage::permission,
+                AttemptTraceValue::rejected,AttemptTraceReason::permission_denied);
+            return {};
+        }
+        if(trace_execution)attempt_trace->record(*trace_execution,AttemptTraceStage::permission,
+            AttemptTraceValue::observed);
+        std::string failure_detail;
         auto observed=evaluate_host_native_trial(baseline,trial,owners,originals,fixed,spec,generation,
-            amount,requested,independent_ceiling,file_based_lra_policy_attested,*context,cancellation);
+            amount,requested,independent_ceiling,file_based_lra_policy_attested,*context,cancellation,
+            trace_execution?&failure_detail:nullptr);
+        if(!observed) {
+            if(trace_execution) {
+                attempt_trace->record(*trace_execution,AttemptTraceStage::evaluation,
+                    AttemptTraceValue::rejected,
+                    failure_detail=="job_recreate"?AttemptTraceReason::job_recreate:
+                    failure_detail=="cancelled"?AttemptTraceReason::cancelled:
+                    failure_detail=="render_analysis_or_m16"?AttemptTraceReason::render_failed:
+                    failure_detail.starts_with("native_target_cost")?AttemptTraceReason::native_target_cost:
+                        AttemptTraceReason::producer_rejected,
+                    failure_detail);
+                attempt_trace->record(*trace_execution,AttemptTraceStage::render_enter,
+                    AttemptTraceValue::unknown,AttemptTraceReason::unknown,failure_detail);
+                attempt_trace->record(*trace_execution,AttemptTraceStage::render_complete,
+                    AttemptTraceValue::unknown,AttemptTraceReason::unknown,failure_detail);
+            }
+            return {};
+        }
+        if(trace_execution) {
+            attempt_trace->record(*trace_execution,AttemptTraceStage::evaluation,
+                AttemptTraceValue::observed);
+            attempt_trace->record(*trace_execution,AttemptTraceStage::render_enter,
+                AttemptTraceValue::observed);
+            attempt_trace->record(*trace_execution,AttemptTraceStage::render_complete,
+                AttemptTraceValue::observed);
+            attempt_trace->record(*trace_execution,AttemptTraceStage::qualification,
+                AttemptTraceValue::observed);
+            const auto& safety=observed->safety;
+            attempt_trace->record(*trace_execution,AttemptTraceStage::admission,
+                safety.peak.passes()?AttemptTraceValue::observed:AttemptTraceValue::rejected,
+                safety.peak.passes()?AttemptTraceReason::none:AttemptTraceReason::peak_failed);
+            attempt_trace->record(*trace_execution,AttemptTraceStage::admission,
+                safety.protected_k.is_admissible()?AttemptTraceValue::observed:AttemptTraceValue::rejected,
+                safety.protected_k.is_admissible()?AttemptTraceReason::none:AttemptTraceReason::protected_failed);
+            const bool stereo_pass=!safety.stereo_required||
+                (safety.stereo&&safety.stereo->passes_hard_gate());
+            attempt_trace->record(*trace_execution,AttemptTraceStage::admission,
+                stereo_pass?AttemptTraceValue::observed:AttemptTraceValue::rejected,
+                stereo_pass?AttemptTraceReason::none:AttemptTraceReason::stereo_failed);
+            attempt_trace->record(*trace_execution,AttemptTraceStage::admission,
+                observed->target.valid_measured()?AttemptTraceValue::observed:AttemptTraceValue::unknown,
+                observed->target.valid_measured()?AttemptTraceReason::none:AttemptTraceReason::target_unavailable);
+            const bool coverage_matches=observed->target.effective_coverage==fixed_target.effective_coverage;
+            attempt_trace->record(*trace_execution,AttemptTraceStage::admission,
+                coverage_matches?AttemptTraceValue::observed:AttemptTraceValue::rejected,
+                coverage_matches?AttemptTraceReason::none:AttemptTraceReason::coverage_mismatch);
+            const bool residuals_reconcile=reconcile_binding_residuals(
+                observed->residuals,observed->target);
+            attempt_trace->record(*trace_execution,AttemptTraceStage::admission,
+                residuals_reconcile?AttemptTraceValue::observed:AttemptTraceValue::rejected,
+                residuals_reconcile?AttemptTraceReason::none:AttemptTraceReason::residual_mismatch);
+        }
         if(observed&&observed->admissible_diagnostic()) {
             // Preserve an immutable host-issued receipt; the V1 adapter
             // still consumes a value copy for its legacy internal strategy.
             const auto receipt=receipts.retain(std::move(*observed));
+            if(trace_execution)attempt_trace->record(*trace_execution,AttemptTraceStage::receipt,
+                receipt?AttemptTraceValue::observed:AttemptTraceValue::rejected,
+                receipt?AttemptTraceReason::none:AttemptTraceReason::receipt_refused);
             if(!receipt)return {};
             return *receipt;
         }
+        if(trace_execution)attempt_trace->record(*trace_execution,AttemptTraceStage::admission,
+            AttemptTraceValue::unknown,AttemptTraceReason::unknown,
+            "composite admissibility failed; see independent gate observations");
         return observed;
     };
     const auto target_l01=budget.tonal_gain_attempts?
@@ -108,6 +210,19 @@ template<class Coordinates>
             request.budget,request.permissions,measure,coordinates,cancellation,parallel,
             request.corrective,request.independent_ceiling,request.target_l01_db,preview,&fixed,side);
     });
+    if(attempt_trace&&search) {
+        for(std::size_t i=0;i<stream.size();++i)if(stream[i].candidate) {
+            const auto& identity=stream[i].candidate->candidate_identity;
+            attempt_trace->set_plan_ordinal(identity,i);
+            if(!attempt_trace->latest_execution(identity))
+                attempt_trace->record_unissued(identity,i,
+                    "no host evaluation observed; exclusion cause not inferred");
+        }
+        if(search->refinement)
+            for(std::size_t i=0;i<search->refinement->ledger.attempts.size();++i)
+                attempt_trace->set_plan_ordinal(search->refinement->ledger.attempts[i].trial_identity,
+                    stream.size()+i);
+    }
     if(!search||host_budget.denied()||
        (!search->cancelled&&!stopped()&&
         (host_budget.issued()!=search->qualification_attempts||
@@ -148,6 +263,18 @@ template<class Coordinates>
     if(!fixed_balanced)return {};
     if(!(final_total.balanced_target<*fixed_balanced)){out.search.no_improvement=true;out.choice.reset();return out;}
     out.selected_candidate=final_draft;out.selected_evidence=*final_evidence;out.total=final_total;
+    if(gold_diagnostic)*gold_diagnostic=project_native_gold_ledger(
+        baseline,final_draft,owners,fixed,*context,requested,receipts);
+    if(attempt_trace)if(const auto execution=attempt_trace->latest_execution(final_draft.candidate_identity)) {
+        attempt_trace->record(*execution,AttemptTraceStage::ranking,AttemptTraceValue::observed,
+            AttemptTraceReason::selected);
+        for(const auto& event:attempt_trace->snapshot())
+            if(event.stage==AttemptTraceStage::receipt&&
+               event.value==AttemptTraceValue::observed&&event.execution!=*execution)
+                attempt_trace->record(event.execution,AttemptTraceStage::ranking,
+                    AttemptTraceValue::unknown,AttemptTraceReason::unknown,
+                    "strategy ranking comparator detail not captured");
+    }
     // Release exploratory evidence before the independent replay.
     assessed.reset();
     receipts.clear();
@@ -159,6 +286,14 @@ template<class Coordinates>
     out.fresh_elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now()-fresh_started).count();
     if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();out.search.refinement_seed.reset();out.search.refinement_evidence.reset();out.total.reset();out.fresh.reset();out.choice.reset();out.selected_candidate.reset();out.selected_evidence.reset();}
+    if(attempt_trace)if(const auto execution=attempt_trace->latest_execution(final_draft.candidate_identity)) {
+        const bool verified=!stopped()&&out.fresh&&
+            out.fresh->conformance().native_numerical_evidence_passed();
+        attempt_trace->record(*execution,AttemptTraceStage::fresh,
+            verified?AttemptTraceValue::observed:AttemptTraceValue::rejected,
+            verified?AttemptTraceReason::none:
+                stopped()?AttemptTraceReason::cancelled:AttemptTraceReason::fresh_rejected);
+    }
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical

@@ -67,6 +67,8 @@
 #include "internal/l3_canonical_typed_replay.hpp"
 #include "internal/l3_canonical_diagnostic_total.hpp"
 #include "internal/l3_canonical_native_search_experiment.hpp"
+#include "internal/l3_canonical_attempt_trace.hpp"
+#include "internal/l3_canonical_native_gold_ledger.hpp"
 #include "internal/l3_canonical_seed_coordinate_requests.hpp"
 #include "internal/l3_canonical_existing_instance_seeds.hpp"
 #include "internal/l3_canonical_existing_instance_native_search.hpp"
@@ -2014,6 +2016,32 @@ private slots:
         QVERIFY(full->fresh&&full->fresh->conformance().native_numerical_evidence_passed());
         QVERIFY(full->selected_candidate&&full->total&&full->total->delta.mbeq);
         QVERIFY(full->total_attempts()<=budget.total_attempts&&!full->authorizes_apply());
+        canonical::HostAttemptTrace attemptTrace(256U);
+        std::optional<canonical::NativeGoldLedger> goldLedger;
+        const auto traced=canonical::run_native_search_experiment(*base,stream.entries,owners,*pair.value(),*fixed,
+            spec,generation,amount,requested,0.0,true,budget,allow,
+            [&](const canonical::CandidateDraft& selected){return stream.anchor_for(selected);},
+            nullptr,nullptr,nullptr,*engine,&attemptTrace,&goldLedger);
+        QVERIFY(traced&&traced->selected_candidate&&traced->fresh);
+        QVERIFY(traced->selected_candidate->candidate_identity==full->selected_candidate->candidate_identity);
+        QCOMPARE(traced->host_trial_calls,full->host_trial_calls);
+        QCOMPARE(traced->search.qualification_attempts,full->search.qualification_attempts);
+        QCOMPARE(traced->fresh->evidence().fresh_pcm_sha256,full->fresh->evidence().fresh_pcm_sha256);
+        QCOMPARE(traced->search.screen.trials.size(),full->search.screen.trials.size());
+        QCOMPARE(traced->search.refinement->ledger.attempts.size(),full->search.refinement->ledger.attempts.size());
+        for(std::size_t i=0;i<full->search.screen.trials.size();++i)
+            QCOMPARE(traced->search.screen.trials[i].stream_index,full->search.screen.trials[i].stream_index);
+        for(std::size_t i=0;i<full->search.refinement->ledger.attempts.size();++i)
+            QVERIFY(traced->search.refinement->ledger.attempts[i].trial_identity==
+                full->search.refinement->ledger.attempts[i].trial_identity);
+        QVERIFY(!attemptTrace.truncated()&&attemptTrace.ordering_complete());
+        const auto traceEvents=attemptTrace.snapshot();
+        QVERIFY(std::any_of(traceEvents.begin(),traceEvents.end(),[](const auto& event){
+            return event.stage==canonical::AttemptTraceStage::fresh&&
+                event.value==canonical::AttemptTraceValue::observed;
+        }));
+        QVERIFY(goldLedger&&!goldLedger->authorizes_apply());
+        QVERIFY(goldLedger->canonical.canonical_population_current);
         qInfo("MBEQ native full host route: attempts=%zu fresh PASS J=%.12g",
             full->total_attempts(),full->total->raw_target);
         // Actual PCM veto witness, not a forged observation: construct a
