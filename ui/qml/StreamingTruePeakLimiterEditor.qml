@@ -24,7 +24,8 @@ Item {
     function commitNumeric(control, low, high, current, setter) {
         if (!root.editable) return false
         if (!control.numericDirty) return true
-        const raw = control.text.trim()
+        // Drive has neutral zero; the explicit safety ceiling does not accept a blank token.
+        const raw = control === driveEntry && control.text.length === 0 ? "0" : control.text.trim()
         const parsed = Number(raw.replace(",", "."))
         const field = control === ceilingEntry ? "Ceiling" : "Drive"
         if (!/^[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)$/.test(raw)
@@ -35,10 +36,18 @@ Item {
             return false
         }
         const canonical = Math.round(parsed * 10) / 10
+        if (canonical !== current) {
+            setter(canonical)
+            const observed = control === ceilingEntry ? root.ceiling : root.drive
+            if (observed !== canonical) {
+                if (root.limiterModule.reportNumericValidation)
+                    root.limiterModule.reportNumericValidation(field, field + " change was not accepted.")
+                return false
+            }
+        }
         if (root.limiterModule.reportNumericValidation)
             root.limiterModule.reportNumericValidation(field, "")
         control.numericDirty = false
-        if (canonical !== current) setter(canonical)
         control.text = canonical.toFixed(1)
         return true
     }
@@ -314,7 +323,7 @@ Item {
                                 property bool numericDirty: false
                                 onTextEdited: numericDirty = true
                                 objectName: "streamingP2DriveNumericInput"
-                                ToolTip.text: "Set the gain before the streaming limiter in dB. Enter or click away to apply; Esc to cancel."
+                                ToolTip.text: "Set the gain before the streaming limiter in dB. Clear and commit for 0 dB; Enter or click away to apply; Esc to cancel."
                                 ToolTip.visible: streamingP2DriveNumericInputDwell.ready
                                 ToolTip.delay: 0
                                 StudioTooltipDwell {
