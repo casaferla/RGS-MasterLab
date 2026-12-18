@@ -578,6 +578,30 @@ ApplicationWindow {
     visible: true
     width: 640
     height: 480
+    TransportButton {
+        objectName: "amQaRoundPlay"
+        x: 220; y: 120
+        primary: true
+    }
+    TransportButton {
+        objectName: "amQaRoundZoom"
+        x: 310; y: 120
+        compact: true
+        diameterOverride: 32
+        glyphOverride: 18
+        iconKind: "zoom-in"
+        property int clicks: 0
+        onClicked: clicks += 1
+    }
+    StudioProductDialog {
+        objectName: "amQaThemedProductDialog"
+        title: "Test consent"
+        accentColor: "#F4A340"
+        modal: true
+        width: 250
+        anchors.centerIn: parent
+        Label { text: "Explicit action required" }
+    }
     StudioMatchKnob {
         objectName: "amQaHistoryKnob"
         x: 220; y: 30; width: 64; height: 64
@@ -695,6 +719,53 @@ ApplicationWindow {
     directApply->setEnabled(true);
     QTRY_VERIFY(directGlow->isVisible());
     qInfo("AM_QA_DIRECT_APPLY_GLOW_QML_PASS");
+    auto* play=root->findChild<QQuickItem*>(QStringLiteral("amQaRoundPlay"));
+    auto* zoom=root->findChild<QQuickItem*>(QStringLiteral("amQaRoundZoom"));
+    QVERIFY(play&&zoom);
+    QCOMPARE(play->width(),56.0);
+    QCOMPARE(play->height(),56.0);
+    QCOMPARE(zoom->width(),32.0);
+    QCOMPARE(zoom->height(),32.0);
+    for(auto* command:{play,zoom}) {
+        for(const auto* name:{"transportCommandRim","transportCommandFace",
+                 "transportCommandFocusRing","transportCommandGlyph"}) {
+            auto* child=command->findChild<QQuickItem*>(QString::fromLatin1(name));
+            QVERIFY2(child,name);
+            const auto mapped=child->mapRectToItem(command,child->boundingRect());
+            QVERIFY(mapped.width()>0&&mapped.height()>0);
+            QVERIFY(mapped.left()>=-0.01&&mapped.top()>=-0.01&&
+                mapped.right()<=command->width()+0.01&&mapped.bottom()<=command->height()+0.01);
+        }
+    }
+    auto* ring=zoom->findChild<QQuickItem*>(QStringLiteral("transportCommandFocusRing"));
+    QVERIFY(ring);
+    window->requestActivate();
+    zoom->forceActiveFocus();
+    QTRY_VERIFY(ring->isVisible());
+    QTest::keyClick(window,Qt::Key_Space);
+    QCOMPARE(zoom->property("clicks").toInt(),1);
+    zoom->setEnabled(false);
+    QTRY_VERIFY(!ring->isVisible());
+    QTest::keyClick(window,Qt::Key_Space);
+    QCOMPARE(zoom->property("clicks").toInt(),1);
+    zoom->setEnabled(true);
+
+    auto* dialog=root->findChild<QObject*>(QStringLiteral("amQaThemedProductDialog"));
+    QVERIFY(dialog);
+    auto* dialogBackground=dialog->findChild<QObject*>(QStringLiteral("studioProductDialogBackground"));
+    auto* dialogAccent=dialog->findChild<QObject*>(QStringLiteral("studioProductDialogAccent"));
+    QVERIFY(dialogBackground&&dialogAccent);
+    QCOMPARE(dialogBackground->property("color").value<QColor>(),QColor(QStringLiteral("#0F1820")));
+    QCOMPARE(dialogAccent->property("color").value<QColor>(),QColor(QStringLiteral("#F4A340")));
+    QSignalSpy accepted(dialog,SIGNAL(accepted()));
+    QSignalSpy rejected(dialog,SIGNAL(rejected()));
+    QVERIFY(QMetaObject::invokeMethod(dialog,"open"));
+    QTRY_VERIFY(dialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(dialog,"reject"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(accepted.count(),0);
+    QCOMPARE(rejected.count(),1);
+    qInfo("AM_QA_ROUND_COMMAND_DIALOG_QML_PASS");
     qInfo("AM_QA_GRAPHICS_CONVERGENCE_QML_PASS");
 }
 
