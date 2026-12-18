@@ -13,6 +13,7 @@
 #include "rp_private_offline_decision_witness.hpp"
 #include "rp_private_offline_roster_witness.hpp"
 #include "rp_private_offline_plan_witness.hpp"
+#include "internal/rp_private_matched_impulse_study.hpp"
 #include "rp_offline_scan_view_model.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
@@ -15048,6 +15049,63 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
     QVERIFY(rootCharges);
     const auto beforeDigest=rp_native_pcm_sha256_v1(view);
     const auto rawDigest=rp_native_pcm_sha256_v1(raw->pcm->view());
+    // One existing owner row: known independent pre-encoding data and exact
+    // RAW decode. Repair qualification is separate from this input witness.
+    if(!longTrack&&!windowsOwner&&nativeRate==48000&&nativeChannels==2){
+        const auto rawView=raw->pcm->view();
+        std::array<std::vector<double>,2> counterpart;
+        for(std::size_t ch=0;ch<channels;++ch){
+            counterpart[ch].reserve(frames);
+            for(std::size_t i=0;i<frames;++i){
+                auto q=samples[i*channels+ch];
+                if(ch==0U&&i==128U)q-=4096; // known injection, independent of decoded RAW
+                counterpart[ch].push_back(static_cast<double>(q)/32768.);
+            }
+        }
+        const std::array<std::span<const double>,2> referencePlanes{counterpart[0],counterpart[1]};
+        const auto reference=audio::AudioBufferView{rawView.format(),rawView.timebase(),
+            rawView.absolute_range(),rawView.frame_count(),referencePlanes};
+        const auto bDigest=rp_native_view_digest(rawView),aDigest=rp_native_view_digest(reference);
+        QVERIFY(bDigest&&aDigest&&*bDigest!=*aDigest);
+        auto independent=std::make_shared<const int>(1);
+        const RpPrivateMatchedImpulseStudy::Binding binding{*bDigest,*aDigest,independent};
+        const std::array<ImpulseReferenceRecord,1> supported{{{0U,128,129}}};
+        const std::vector<ImpulseReferenceDomain> domains{{0U,112,145}};
+        const ImpulseReferenceParameters boundPolicy{2,12,2,4,8,1e-4,1e-10,128,10000,true};
+        const auto discover=[&](const auto& bound,const auto& scope){
+            return RpPrivateMatchedImpulseStudy::derive(rawView,reference,bound,scope,domains,
+                boundPolicy,channels*frames,1U);
+        };
+        auto evidence=discover(binding,supported);
+        QVERIFY(evidence&&evidence->study()->records.size()==1U&&
+            evidence->study()->records[0].channel==0U&&evidence->study()->records[0].begin==128&&
+            evidence->study()->records[0].end==129&&evidence->study()->selected[0]==1U);
+        const std::array<ImpulseReferenceRecord,1> wrongScope{{{0U,127,128}}};
+        QVERIFY(!discover(binding,wrongScope));
+        auto wrongBinding=binding;wrongBinding.reference=wrongBinding.predecessor;
+        QVERIFY(!discover(wrongBinding,supported));
+        std::array<std::span<const double>,2> observedPlanes{};
+        for(std::size_t ch=0;ch<channels;++ch){
+            const auto plane=rawView.channel(ch);QVERIFY(plane);observedPlanes[ch]=*plane.value();
+        }
+        // Exercise the existing actual IK kernel with independently
+        // derived support, not a copied clean reference as the output.
+        const auto spec=evidence->study();
+        const auto actualRepair=impulse_reference_crop(observedPlanes,static_cast<double>(nativeRate),
+            spec->records,spec->domains,spec->selected,spec->parameters,0,n);
+        QVERIFY(actualRepair&&actualRepair->size()==channels);
+        const std::array<std::span<const double>,2> repairedPlanes{(*actualRepair)[0],(*actualRepair)[1]};
+        const auto actualBenefit=matched_impulse_benefit(observedPlanes,referencePlanes,repairedPlanes,
+            spec->records,channels*frames,1U);
+        QVERIFY(actualBenefit&&actualBenefit->improved==1U&&actualBenefit->changed==1U);
+        QVERIFY(!matched_impulse_benefit(observedPlanes,referencePlanes,observedPlanes,
+            evidence->study()->records,channels*frames,1U));
+        // Revocation and exact RAW immutability remain mandatory.
+        independent.reset();
+        QVERIFY(!discover(binding,supported));
+        QCOMPARE(rp_native_pcm_sha256_v1(rawView),rawDigest);
+        qInfo("AH_C1_MATCHED_IMPULSE_EVIDENCE_PASS native=1 exact_support=1 strict_kernel=1 revoke=1");
+    }
     if(longTrack){
         using Scan=RpOfflineDiagnosticScan;
         using Policy=RpOfflineScanH1Policy;
