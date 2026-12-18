@@ -298,8 +298,9 @@ class P2RealNativeProductTest final:public QObject {
             const auto context=canonical::qualification_context(
                 owners,fixed,generation,amount,requested,0.0);
             const auto fixedAssessment=a::m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
+            std::string fixedTargetDetail;
             const auto fixedTarget=a::m10_frozen::diagnostic_native_target_loss(
-                fixed,fixed.measured_fixed,amount,fixedAssessment.corrective);
+                fixed,fixed.measured_fixed,amount,fixedAssessment.corrective,&fixedTargetDetail);
             const auto result=canonical::run_native_search_experiment(baseline,stream,owners,originals,
                 fixed,spec,generation,amount,requested,0.0,true,budget,permissions,
                 [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
@@ -326,7 +327,10 @@ class P2RealNativeProductTest final:public QObject {
                     " context_valid="+std::to_string(context.has_value())+
                     " fixed_valid="+std::to_string(fixedAssessment.valid_current)+
                     " fixed_all_met="+std::to_string(fixedAssessment.all_requested_targets_met)+
-                    " fixed_target_valid="+std::to_string(fixedTarget.valid_measured());
+                    " fixed_target_valid="+std::to_string(fixedTarget.valid_measured())+
+                    " fixed_target_status="+std::to_string(static_cast<unsigned>(fixedTarget.status))+
+                    " fixed_target_has_j="+std::to_string(fixedTarget.j_target.has_value())+
+                    " fixed_target_detail="+fixedTargetDetail;
                 if(lastEvaluation)failure+=" last_eval_value="+
                     std::to_string(static_cast<unsigned>(lastEvaluation->value))+" reason="+
                     std::to_string(static_cast<unsigned>(lastEvaluation->reason))+" raw="+
