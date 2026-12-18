@@ -22,10 +22,9 @@ Item {
     readonly property double sustainDb: transientModule ? transientModule.sustainAmountDb : 0.0
     // Numeric drafts never trigger DSP work on each keystroke. Same 120x32,
     // Consolas 16, GAIN-field visual grammar as InputGainEditor.
-    // Empty/whitespace text is not zero: do not accidentally reset Attack
-    // or Sustain when a selected numeric field is erased and loses focus.
+    // Both amount controls have a legal neutral zero; only an intentional dirty commit maps empty to zero.
     function parseNumeric(text, low, high) {
-        const trimmed=String(text).trim()
+        const trimmed=String(text).length===0 ? "0" : String(text).trim()
         // Number() alone accepts hex, exponent and Infinity-like drafts.
         // Parameter wells use explicit ordinary decimal notation only.
         if(!/^[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)$/.test(trimmed))
@@ -168,7 +167,7 @@ Item {
                                 onTextEdited: numericDirty = true
                                 enabled: root.editorEnabled
                                 objectName: "transientShaperAttackNumericInput"
-                                ToolTip.text: "Set the attack amount in dB. Enter or click away to apply; Esc to cancel."
+                                ToolTip.text: "Set the attack amount in dB. Clear and commit for 0 dB; Enter or click away to apply; Esc to cancel."
                                 ToolTip.visible: transientShaperAttackNumericInputDwell.ready
                                 ToolTip.delay: 0
                                 StudioTooltipDwell {
@@ -332,7 +331,7 @@ Item {
                                 onTextEdited: numericDirty = true
                                 enabled: root.editorEnabled
                                 objectName: "transientShaperSustainNumericInput"
-                                ToolTip.text: "Set the sustain amount in dB. Enter or click away to apply; Esc to cancel."
+                                ToolTip.text: "Set the sustain amount in dB. Clear and commit for 0 dB; Enter or click away to apply; Esc to cancel."
                                 ToolTip.visible: transientShaperSustainNumericInputDwell.ready
                                 ToolTip.delay: 0
                                 StudioTooltipDwell {
