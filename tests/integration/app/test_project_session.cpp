@@ -3357,7 +3357,11 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QTRY_VERIFY_WITH_TIMEOUT(vm.can_undo(),180000);
         QVERIFY(!vm.can_redo());
         QVERIFY(vm.undo());
-        QTRY_VERIFY_WITH_TIMEOUT(vm.can_redo(),180000);
+        QVERIFY(vm.restored_global_match().isEmpty()&&!vm.can_copy_restored_measurement());
+        QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+            app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+        QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),600000);
+        QVERIFY(vm.can_redo());
         QCOMPARE(vm.status_text(),QStringLiteral("READY"));
         QVERIFY(vm.achieved_match().isEmpty()&&!vm.can_copy_verification_diagnostics());
         QVERIFY(vm.verification_diagnostics_text().isEmpty());
@@ -3365,7 +3369,13 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(vm.global_actual_match().isEmpty()&&vm.global_review_match().isEmpty()&&vm.global_unchanged_match().isEmpty());
         QVERIFY(vm.history_evidence_available()&&vm.can_copy_history_verification()&&vm.can_copy_history_diagnostics());
         QCOMPARE(vm.history_global_match(),globalAchieved);
-        QVERIFY(vm.history_status_text().contains(QStringLiteral("not remeasured")));
+        QVERIFY(vm.history_status_text().contains(QStringLiteral("current PCM measured (not M13 verified)")));
+        const auto undoneMeasurement=vm.restored_global_match();
+        QCOMPARE(undoneMeasurement.size(),qsizetype{5});
+        QVERIFY(vm.can_copy_restored_measurement());
+        const auto undoneReport=vm.restored_measurement_text();
+        QVERIFY(undoneReport.startsWith(QStringLiteral("RGS MasterLab AutoMatch — RESTORED CURRENT PCM MEASUREMENT")));
+        QVERIFY(undoneReport.contains(QStringLiteral("not M13 verification, Apply or release authority")));
         const auto historyVerification=vm.history_verification_text();
         const auto historyDiagnostics=vm.history_diagnostics_text();
         QVERIFY(historyVerification.startsWith(QStringLiteral("HISTORICAL AUTOMATCH VERIFICATION — NOT CURRENT PCM")));
@@ -3386,6 +3396,10 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(undone);
         const auto undoParity=can::compare_pcm(initialPcm->view(),undone->view());
         QVERIFY(undoParity&&undoParity->bit_identical());
+        QVERIFY(undoneReport.contains(QStringLiteral("PROCESSED native PCM SHA256: ")+
+            app::internal::native_pcm_sha256(undone->view())));
+        QVERIFY(undoneReport!=historyVerification);
+        QVERIFY(undoneMeasurement!=globalAchieved);
         QVERIFY(protectedTerminalCurrent());
         {
             const auto view=analysisInbox->view_current(controllers,fanout,session.selector,session.gold);
@@ -3404,13 +3418,23 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(staleReadouts.value(QStringLiteral("m20StaticPsd")).toList().isEmpty());
         }
         QVERIFY(vm.redo());
-        QTRY_VERIFY_WITH_TIMEOUT(vm.can_undo(),180000);
+        QVERIFY(vm.restored_global_match().isEmpty()&&!vm.can_copy_restored_measurement());
+        QTRY_VERIFY_WITH_TIMEOUT(session.project.private_m12_audition_publication()==
+            app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
+        QTRY_VERIFY_WITH_TIMEOUT(!vm.busy(),600000);
+        QVERIFY(vm.can_undo());
         QCOMPARE(vm.status_text(),QStringLiteral("READY"));
         QVERIFY(ids()==initialIds&&session.masteringChainState->execution_bindings()==appliedBindings);
         const auto redone=session.selector.processed_realization_snapshot();
         QVERIFY(redone);
         const auto redoParity=can::compare_pcm(appliedPcm->view(),redone->view());
         QVERIFY(redoParity&&redoParity->bit_identical());
+        QVERIFY(vm.can_copy_restored_measurement());
+        const auto redoneReport=vm.restored_measurement_text();
+        QVERIFY(redoneReport.contains(QStringLiteral("PROCESSED native PCM SHA256: ")+
+            app::internal::native_pcm_sha256(redone->view())));
+        QVERIFY(redoneReport!=undoneReport);
+        QCOMPARE(vm.restored_global_match(),globalAchieved);
         QVERIFY(protectedTerminalCurrent());
         QVERIFY(vm.achieved_match().isEmpty());
         QVERIFY(session.project.private_canonical_clean_route_available());
