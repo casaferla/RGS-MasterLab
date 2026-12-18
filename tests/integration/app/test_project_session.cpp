@@ -15063,8 +15063,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             }
         }
         const std::array<std::span<const double>,2> referencePlanes{counterpart[0],counterpart[1]};
-        const auto reference=audio::AudioBufferView{rawView.format(),rawView.timebase(),
-            rawView.absolute_range(),rawView.frame_count(),referencePlanes};
+        auto referenceOwner=audio::AudioBuffer::create(rawView.format(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            rawView.absolute_start_frame(),rawView.frame_count());
+        QVERIFY(referenceOwner);
+        auto referenceOwnerMutable=referenceOwner.value()->mutable_view();
+        for(std::size_t ch=0;ch<channels;++ch){
+            auto plane=referenceOwnerMutable.channel(ch);QVERIFY(plane);
+            for(std::size_t i=0;i<frames;++i)(*plane.value())[i]=referencePlanes[ch][i];
+        }
+        const auto reference=referenceOwner.value()->view();
         const auto bDigest=rp_native_view_digest(rawView),aDigest=rp_native_view_digest(reference);
         QVERIFY(bDigest&&aDigest&&*bDigest!=*aDigest);
         auto independent=std::make_shared<const int>(1);
@@ -15108,8 +15115,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         crackleReference[0][162]+=3072./32768.;
         crackleReference[0][164]-=2048./32768.;
         const std::array<std::span<const double>,2> cracklePlanes{crackleReference[0],crackleReference[1]};
-        const auto crackleView=audio::AudioBufferView{rawView.format(),rawView.timebase(),
-            rawView.absolute_range(),rawView.frame_count(),cracklePlanes};
+        auto crackleOwner=audio::AudioBuffer::create(rawView.format(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            rawView.absolute_start_frame(),rawView.frame_count());
+        QVERIFY(crackleOwner);
+        auto crackleOwnerMutable=crackleOwner.value()->mutable_view();
+        for(std::size_t ch=0;ch<channels;++ch){
+            auto plane=crackleOwnerMutable.channel(ch);QVERIFY(plane);
+            for(std::size_t i=0;i<frames;++i)(*plane.value())[i]=cracklePlanes[ch][i];
+        }
+        const auto crackleView=crackleOwner.value()->view();
         const auto crackleDigest=rp_native_view_digest(crackleView);
         QVERIFY(crackleDigest&&*crackleDigest!=*bDigest);
         const std::array<ImpulseReferenceRecord,1> crackleScope{{{0U,160,165}}};
