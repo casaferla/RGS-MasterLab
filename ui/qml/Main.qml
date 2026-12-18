@@ -960,6 +960,25 @@ ApplicationWindow {
     readonly property bool autoMatchCurrentDiagnosticsAvailable: !!root.appAutoMatchModel
         && typeof root.appAutoMatchModel.failureDiagnosticsText === "string"
         && root.appAutoMatchModel.failureDiagnosticsText.length > 0
+    readonly property var ordinaryTopologyModel: typeof dspChainAdapterModel !== "undefined" ? dspChainAdapterModel : null
+    property int ordinaryTopologyGeneration: 0
+    Connections {
+        target: root.ordinaryTopologyModel
+        ignoreUnknownSignals: true
+        function onChanged() { root.ordinaryTopologyGeneration += 1 }
+        function onOrdinaryRemovalAvailabilityChanged() { root.ordinaryTopologyGeneration += 1 }
+    }
+    function canChangeChainHistory(redo) {
+        const owner = root.ordinaryTopologyModel
+        return root.masteringWorkspace && !root.monitorExclusive && !!owner
+            && (!root.appAutoMatchModel || (!root.appAutoMatchModel.busy && !root.appAutoMatchModel.canAdopt))
+            && root.ordinaryTopologyGeneration >= 0
+            && typeof owner.canChangeOrdinaryRemovalHistory === "function"
+            && owner.canChangeOrdinaryRemovalHistory(redo)
+    }
+    readonly property bool ordinaryTopologyReset: !!root.ordinaryTopologyModel && ordinaryTopologyGeneration >= 0
+        && typeof root.ordinaryTopologyModel.ordinaryHistoryIsReset === "function"
+        && root.ordinaryTopologyModel.ordinaryHistoryIsReset()
     readonly property bool autoMatchCurrentVerificationAvailable: !!root.appAutoMatchModel
         && root.appAutoMatchModel.canCopyVerificationDiagnostics === true
     readonly property bool autoMatchRestoredMeasurementAvailable: !!root.appAutoMatchModel
@@ -2500,8 +2519,22 @@ ApplicationWindow {
                         width: 230
                         title: "&Edit"
                         background: Rectangle { color: root.surface; border.color: root.border }
-                        StudioMenuItem { text: "Undo"; enabled: false }
-                        StudioMenuItem { text: "Redo"; enabled: false }
+                        StudioMenuItem {
+                            objectName: "menuUndoDspChainChange"
+                            text: root.ordinaryTopologyReset ? "Undo DSP chain reset" : "Undo DSP removal"
+                            enabled: root.canChangeChainHistory(false)
+                            onTriggered: Qt.callLater(function() {
+                                if (root.canChangeChainHistory(false)) root.ordinaryTopologyModel.requestChangeOrdinaryRemovalHistory(false)
+                            })
+                        }
+                        StudioMenuItem {
+                            objectName: "menuRedoDspChainChange"
+                            text: root.ordinaryTopologyReset ? "Redo DSP chain reset" : "Redo DSP removal"
+                            enabled: root.canChangeChainHistory(true)
+                            onTriggered: Qt.callLater(function() {
+                                if (root.canChangeChainHistory(true)) root.ordinaryTopologyModel.requestChangeOrdinaryRemovalHistory(true)
+                            })
+                        }
                         MenuSeparator { }
                         StudioMenuItem {
                             objectName: "menuCopyAutoMatchVerification"
