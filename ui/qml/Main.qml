@@ -1619,17 +1619,26 @@ ApplicationWindow {
 
     // The real, read-only RAM advisor remains available without taking
     // the permanent AutoMatch/Prepare control surface.
-    Dialog {
+    StudioProductDialog {
         id: prepareAdviceDialog
+        accentColor: root.accent
         objectName: "prepareAdviceDialog"
         title: "Prepare · Sample rate / RAM"
         modal: false
         anchors.centerIn: parent
-        width: 400
-        height: 245
-        standardButtons: Dialog.Close
+        width: Math.min(400, root.width - 36)
+        height: Math.min(300, root.height - 36)
         onOpened: if (root.appMemoryAdvisor) root.appMemoryAdvisor.refresh()
-        background: Rectangle { color: root.surface; border.color: root.border; radius: 5 }
+        footer: RowLayout {
+            Item { Layout.fillWidth: true }
+            StudioButton {
+                objectName: "prepareAdviceCloseButton"
+                text: "Close"
+                accentColor: root.accent
+                Layout.rightMargin: 14; Layout.bottomMargin: 8
+                onClicked: prepareAdviceDialog.close()
+            }
+        }
         contentItem: Rectangle {
                                     id: prepareRestorationView
                                     objectName: "prepareRestorationView"
