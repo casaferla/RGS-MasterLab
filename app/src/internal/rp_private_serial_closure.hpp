@@ -61,13 +61,15 @@ public:
         [[nodiscard]] const Root::Tap::Request& stamp()const noexcept{return stamp_;}
         [[nodiscard]] const Intent& intent()const noexcept{return intent_;}
         [[nodiscard]] std::size_t ordinal()const noexcept{return prefix_.count();}
+        [[nodiscard]] bool root_first_stage()const noexcept{return root_first_stage_;}
     private:
         friend class RpPrivateSerialClosure;
-        DownstreamTap(PrefixPin prefix,Root::Tap::Request stamp,Intent intent)
-            :prefix_(std::move(prefix)),stamp_(std::move(stamp)),intent_(std::move(intent)){}
+        DownstreamTap(PrefixPin prefix,Root::Tap::Request stamp,Intent intent,bool root_first_stage=false)
+            :prefix_(std::move(prefix)),stamp_(std::move(stamp)),intent_(std::move(intent)),root_first_stage_(root_first_stage){}
         PrefixPin prefix_;
         Root::Tap::Request stamp_;
         Intent intent_;
+        bool root_first_stage_{false};
     };
     [[nodiscard]] static std::unique_ptr<RpPrivateSerialClosure> capture(
         Root::Tap::Selector& selector,SourceSelectionViewModel& source,
@@ -126,6 +128,30 @@ public:
             return DownstreamTap{pin,stamp,intent};
         }catch(...){return {};}
     }
+    // AH-C2 root typed first stage: bind only the exact live root prefix
+    // (count 0, root carrier and digest) and the first admitted intent,
+    // and bind the stage resource ledger without a prior Dehum stage.
+    // This does not relax downstream taps, which still require a changed
+    // non-root prefix. Evidence admission remains the caller's authority.
+    [[nodiscard]] std::optional<DownstreamTap> capture_root_tap(
+        const PrefixPin& pin,const Intent& intent,RpProductRawSession& resources,
+        const std::atomic<bool>* cancel=nullptr)
+    {
+        if(!owner()||checking_||unrelated_during_transport()||revoked_||stopped(cancel)||pin.count()!=0U||
+           !entries_.empty()||(stageResources_&&stageResources_!=&resources)||
+           !matches_prefix(pin)||!next_intent(intent)||pin.carrier()!=root_.predecessor()||
+           pin.digest()!=root_.digest()||!prefix_current(pin,cancel))return {};
+        try{
+            const auto view=pin.carrier()->view();
+            const auto& stamp=root_.stamp();
+            if(view.format()!=stamp.native_format||view.absolute_range()!=stamp.source_range||
+               !pin.carrier()->runtime_restore_candidate()||!pin.carrier()->signatures().empty())return {};
+            const auto actual=rp_native_view_digest(view,cancel);
+            if(!actual||*actual!=pin.digest()||stopped(cancel)||!prefix_current(pin,cancel))return {};
+            stageResources_=&resources;
+            return DownstreamTap{pin,stamp,intent,true};
+        }catch(...){return {};}
+    }
     [[nodiscard]] bool downstream_tap_current(const DownstreamTap& tap,
         const std::atomic<bool>* cancel=nullptr)
     {
@@ -152,7 +178,7 @@ public:
         try{
             if(!validate(cancel)){revoked_=true;retire_reviews();return {};}
             RpPrivateImpulseInput input{plan_,tap.intent(),tap.ordinal(),tap.carrier(),tap.digest(),
-                tap.prefix_.generation_,std::move(study)};
+                tap.prefix_.generation_,std::move(study),tap.root_first_stage()};
             if(!rp_private_impulse_input_valid(input,sampleCap,recordCap,cancel))return {};
             const auto view=tap.native_view();
             const auto extra=rp_private_impulse_extra_bytes(input);

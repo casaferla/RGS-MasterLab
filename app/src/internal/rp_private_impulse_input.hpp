@@ -27,13 +27,17 @@ struct RpPrivateImpulseInput final {
     RpNativePcmDigest digest;
     std::weak_ptr<const void> prefix_generation;
     std::shared_ptr<const RpPrivateImpulseStudy> study;
+    // AH-C2: only a root tap captured by the serial closure may set this;
+    // ordinal 0 is then the evidence-bound first typed stage, never a
+    // downstream stage that skipped its predecessor.
+    bool root_first_stage{false};
 };
 [[nodiscard]] inline bool rp_private_impulse_input_valid(
     const RpPrivateImpulseInput& input,std::size_t sampleCap,std::size_t recordCap,
     const std::atomic<bool>* cancel=nullptr)
 {
     if((cancel&&cancel->load(std::memory_order_acquire))||!input.plan||!input.study||
-       !input.predecessor||!input.ordinal||input.prefix_generation.expired()||
+       !input.predecessor||(input.ordinal==0U)!=input.root_first_stage||input.prefix_generation.expired()||
        !input.predecessor->runtime_restore_candidate()||!input.predecessor->signatures().empty())return false;
     const auto* expected=input.plan->at(input.ordinal);
     if(!expected||!RpPrivateSerialPlan::same_intent(*expected,input.intent))return false;
