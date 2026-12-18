@@ -1925,3 +1925,10 @@ STAGING-ONLY state for candidate under construction after completed FQ #80 green
 - IMPORTANT: as of this addendum these commits are NOT focused-CI qualified, no FQ since original #80 and no main merge. After coherent batch stage audit + CAS single FF PR promotion, read Windows/Linux CI step outcomes only. Physical Windows minimum geometry remains PO gate, not Runner automatically accepted. Multi-window remains pending and MUST be carried into successor handoff with strict ownership/identity design.
 
 PO-approved Drive decision and recursive authority: https://docs.google.com/document/d/1AR9sySmNw4OYCwfPRcyFaAyZ-iA4S0N1iz-MhNYtTNs/edit ; `M16_NON_BYPASSABLE_ALWAYS_LIT_PO_20261026` ; `RGS_OVERLAPPED_STAGING_PR_CI_ACTIVE_TURN_V1_20261025`. NO unapproved FQ / main merge.
+
+## AH-C3 counterpart evidence (2026-12-18, Pino writer)
+AH-C2 ratified perimeter A at CI 664 green HEAD d332967. AH-C3 adds
+RpPrivateCounterpartEvidence intake (typed refusals, digest-bound trace,
+Declick/Decrackle only) with Decrackle root witness and consolidated
+AH_C3_COUNTERPART_EVIDENCE_PASS marker. HOLD/O2-P1 frozen, first listening
+NOT AUTHORIZED, ChatGPT 166 Instant reviewer only.

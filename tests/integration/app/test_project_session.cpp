@@ -14,6 +14,7 @@
 #include "rp_private_offline_roster_witness.hpp"
 #include "rp_private_offline_plan_witness.hpp"
 #include "internal/rp_private_matched_impulse_study.hpp"
+#include "internal/rp_private_counterpart_evidence.hpp"
 #include "rp_offline_scan_view_model.hpp"
 #include "internal/rp_private_review_gui_binding.hpp"
 #include "rp_private_qml_worker_witness.hpp"
@@ -17860,6 +17861,113 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         }
         // Root stage scratch/candidate lease is deferred like downstream
         // stages: collect it before the live-charge invariant below.
+        QCOMPARE(resources.collect(),std::size_t{1});
+        // AH-C3: counterpart intake on the real root track. Decrackle
+        // evidence only from an exact aligned independent counterpart with
+        // independently bound scope; typed conservative refusals first.
+        {
+            using Counterpart=RpPrivateCounterpartEvidence;
+            const auto c3View=prepared->view();
+            auto c3Owner=audio::AudioBuffer::create(c3View.format(),
+                audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+                c3View.absolute_start_frame(),c3View.frame_count());
+            QVERIFY(c3Owner);
+            {
+                auto mutableReference=c3Owner.value()->mutable_view();
+                for(std::size_t ch=0;ch<channels;++ch){
+                    const auto sourcePlane=c3View.channel(ch);
+                    auto referencePlane=mutableReference.channel(ch);
+                    QVERIFY(sourcePlane&&referencePlane);
+                    for(std::size_t i=0;i<frames;++i)
+                        (*referencePlane.value())[i]=(*sourcePlane.value())[i];
+                }
+                auto ch0=mutableReference.channel(0U);QVERIFY(ch0);
+                (*ch0.value())[128]-=4096./32768.;
+                (*ch0.value())[129]-=2048./32768.;
+            }
+            const auto c3Reference=c3Owner.value()->view();
+            const auto c3ReferenceDigest=rp_native_view_digest(c3Reference);
+            const auto c3RootDigest=rp_native_view_digest(c3View);
+            QVERIFY(c3ReferenceDigest&&c3RootDigest&&*c3ReferenceDigest!=*c3RootDigest);
+            auto c3Independent=std::make_shared<const int>(111);
+            const Counterpart::Intake c3Intake{
+                {*c3RootDigest,*c3ReferenceDigest,c3Independent},
+                {{0U,128,130}},{{0U,112,145}},
+                {2,12,2,4,8,1e-4,1e-10,128,10000,false}};
+            auto refused=c3Intake;
+            refused.binding.reference=refused.binding.predecessor;
+            QVERIFY(Counterpart::acquire(c3View,c3Reference,refused,
+                channels*frames,1U).refusal==Counterpart::Refusal::identical_counterpart);
+            refused=c3Intake;refused.binding.independent_admission.reset();
+            QVERIFY(Counterpart::acquire(c3View,c3Reference,refused,
+                channels*frames,1U).refusal==Counterpart::Refusal::admission_absent);
+            refused=c3Intake;
+            refused.binding.predecessor=*c3ReferenceDigest;
+            refused.binding.reference=*c3RootDigest;
+            QVERIFY(Counterpart::acquire(c3View,c3Reference,refused,
+                channels*frames,1U).refusal==Counterpart::Refusal::digest_mismatch);
+            refused=c3Intake;
+            refused.independently_bound_scope={{0U,static_cast<std::int64_t>(frames),
+                static_cast<std::int64_t>(frames)+1}};
+            QVERIFY(Counterpart::acquire(c3View,c3Reference,refused,
+                channels*frames,1U).refusal==Counterpart::Refusal::scope_invalid);
+            refused=c3Intake;refused.independently_bound_scope={{0U,127,128}};
+            QVERIFY(Counterpart::acquire(c3View,c3Reference,refused,
+                channels*frames,1U).refusal==Counterpart::Refusal::derivation_refused);
+            auto c3Outcome=Counterpart::acquire(c3View,c3Reference,c3Intake,
+                channels*frames,1U);
+            QVERIFY(c3Outcome&&c3Outcome.refusal==Counterpart::Refusal::none&&
+                c3Outcome.evidence->trace().mode==RpPrivateImpulseMode::decrackle&&
+                c3Outcome.evidence->trace().derived_records==1U&&
+                c3Outcome.evidence->trace().predecessor==*c3RootDigest&&
+                c3Outcome.evidence->trace().reference==*c3ReferenceDigest);
+            const auto& c3Evidence=*c3Outcome.evidence;
+            const Serial::Intent c3Intent=std::make_shared<const int>(112);
+            const auto c3Plan=Serial::Plan::make({c3Intent},1);
+            auto c3Chain=Serial::capture(selector,source,fanout,gq.revision(),c3Plan,
+                [&](const Serial::Plan& p,const Serial::Root& r){
+                    return &p==c3Plan.get()&&r.predecessor()==prepared;});
+            QVERIFY(c3Chain);
+            const auto c3Pin=c3Chain->prefix();
+            QVERIFY(c3Pin&&c3Pin->count()==0U&&c3Pin->digest()==*c3RootDigest);
+            const auto c3Tap=c3Chain->capture_root_tap(*c3Pin,c3Intent,resources);
+            QVERIFY(c3Tap&&c3Tap->root_first_stage());
+            std::shared_ptr<const void> c3RenderGrant=std::make_shared<const int>(113);
+            std::shared_ptr<const void> c3StageGrant=std::make_shared<const int>(114);
+            auto c3Request=c3Chain->prepare_impulse(*c3Tap,c3Evidence.study(),resources,
+                channels*frames,1U,sample(),now,Stage::Profile::balanced,
+                [&](const RpPrivateImpulseInput& input)->std::weak_ptr<const void>{
+                    return c3Evidence.matches_input(input)?c3RenderGrant
+                        :std::weak_ptr<const void>{};});
+            QVERIFY(c3Request);
+            auto c3Work=std::async(std::launch::async,[c3Request]{return c3Request->build();});
+            const auto c3Result=c3Work.get();
+            QVERIFY(c3Result&&c3Result->candidate()&&c3Result->candidate()!=prepared);
+            const auto c3Benefit=c3Evidence.verify_benefit(*c3Result,c3Reference,
+                channels*frames,1U);
+            QVERIFY(c3Benefit&&c3Benefit->improved>=1U&&c3Benefit->changed>=1U);
+            QVERIFY(!c3Evidence.verify_benefit(*c3Result,c3View,channels*frames,1U));
+            ImpulseReviewPremises c3Review{};
+            c3Review.complete=c3Review.current=c3Review.exact_binding=c3Review.policy=true;
+            c3Review.candidate_present=c3Review.actual_private_render_verified=true;
+            c3Review.private_render_authorized=c3Review.review_authorized=true;
+            c3Review.gates.fill(ImpulseSelectionGate::pass);
+            c3Review.risk=ImpulseReviewRisk::bounded;
+            c3Review.exact_human_intent=true;
+            const ImpulseReviewStagePremises c3Stage{true,true,true,true,true,
+                ImpulseReviewDecision::accept};
+            QVERIFY(c3Chain->append_impulse(*c3Tap,c3Request,c3Result,
+                [&](const auto& actual)->std::optional<RpPrivateImpulseApproval>{
+                    if(actual!=c3Result)return {};
+                    return RpPrivateImpulseApproval{actual,c3StageGrant,
+                        ImpulseReviewRoute::explicit_intent,c3Review,c3Stage};
+                }));
+            const auto c3Final=c3Chain->complete();
+            QVERIFY(c3Final&&c3Final->count()==1U&&
+                c3Final->carrier()==c3Result->candidate());
+            QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+            qInfo("AH_C3_COUNTERPART_EVIDENCE_PASS decrackle=1 refusals=5 benefit=1 complete=1 ah_c2_root=1");
+        }
         QCOMPARE(resources.collect(),std::size_t{1});
         qInfo("AH_OFFLINE_PILOT_NOOP_RETIRE_PASS");
         QCOMPARE(resources.outstanding(),liveCharges);
