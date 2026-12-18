@@ -2016,7 +2016,7 @@ private slots:
         QVERIFY(full->fresh&&full->fresh->conformance().native_numerical_evidence_passed());
         QVERIFY(full->selected_candidate&&full->total&&full->total->delta.mbeq);
         QVERIFY(full->total_attempts()<=budget.total_attempts&&!full->authorizes_apply());
-        canonical::HostAttemptTrace attemptTrace(256U);
+        canonical::HostAttemptTrace attemptTrace(canonical::HostAttemptTrace::max_events);
         std::optional<canonical::NativeGoldLedger> goldLedger;
         const auto traced=canonical::run_native_search_experiment(*base,stream.entries,owners,*pair.value(),*fixed,
             spec,generation,amount,requested,0.0,true,budget,allow,
@@ -2034,7 +2034,8 @@ private slots:
         for(std::size_t i=0;i<full->search.refinement->ledger.attempts.size();++i)
             QVERIFY(traced->search.refinement->ledger.attempts[i].trial_identity==
                 full->search.refinement->ledger.attempts[i].trial_identity);
-        QVERIFY(!attemptTrace.truncated()&&attemptTrace.ordering_complete());
+        QVERIFY(!attemptTrace.truncated());
+        QVERIFY(attemptTrace.ordering_complete());
         const auto traceEvents=attemptTrace.snapshot();
         QVERIFY(std::any_of(traceEvents.begin(),traceEvents.end(),[](const auto& event){
             return event.stage==canonical::AttemptTraceStage::fresh&&
