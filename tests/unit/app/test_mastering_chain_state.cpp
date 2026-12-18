@@ -400,6 +400,15 @@ void MasteringChainStateTest::productP2SlotAcquisitionAndReleaseAreAtomic()
     QVERIFY(state.value()->chain().instances().back().active());
     QVERIFY(!state.value()->acquire_manual_p2(p2,*params.value()));
     QCOMPARE(admissions,2);
+    // Reset staging never requests a lease or changes the real P2 terminal.
+    const auto p2Before=state.value()->execution_binding(p2);
+    const auto p2Node=state.value()->chain().instances().back();
+    const auto reset=state.value()->prepare_ordinary_reset_state();
+    QVERIFY(reset);
+    QVERIFY(reset.value()->execution_binding(p2)==p2Before);
+    QVERIFY(reset.value()->chain().instances().back()==p2Node);
+    QVERIFY(reset.value()->streaming_p2_preview_instance_id()==p2);
+    QCOMPARE(admissions,2);
     allow=false;
     QVERIFY(!state.value()->release_manual_p2());
     QVERIFY(state.value()->streaming_p2_preview_instance_id());
