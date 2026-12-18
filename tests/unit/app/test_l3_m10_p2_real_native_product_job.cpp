@@ -578,7 +578,8 @@ private slots:
         auto strategy=*unavailable;
         const auto anchor=canonical_gain_fixture_inventory(*base,*seed);QVERIFY(anchor);
         const auto ticket=strategy.screen.evidence->ticket;
-        strategy.host_strategy_proposal=canonical::HostStrategyProposal{*seed,*seed,ticket,ticket,*anchor};
+        strategy.host_strategy_proposal=std::make_shared<const canonical::HostStrategyProposal>(
+            canonical::HostStrategyProposal{*seed,*seed,ticket,ticket,*anchor});
         QVERIFY(canonical::valid_host_engine_result_shape(strategy,stream,budget));
         strategy.screen.trials.front().admissible=false;
         QVERIFY(!canonical::valid_host_engine_result_shape(strategy,stream,budget));
@@ -1293,6 +1294,19 @@ private slots:
         QCOMPARE(result->contributions[0],2.25);
         QCOMPARE(result->contributions[5],0.75);
         QCOMPARE(result->contributions[24],1.5);
+        const auto transform=a::m10_frozen::CoordinateTransform::create(
+            a::m10_frozen::Transform::additive_or_linear,-6.0,6.0);QVERIFY(transform);
+        canonical::CoordinateInventory inventory;
+        inventory.bindings.push_back({{canonical::Slot::peq,
+            id("be000000-0000-4000-8000-000000000893"),a::m09_frozen::NativeField::gain_db,{},{},{}},
+            *transform,0.0,0.5,0.75,1.0});
+        inventory.bindings.push_back({{canonical::Slot::dynamic_eq,
+            id("be000000-0000-4000-8000-000000000894"),a::m09_frozen::NativeField::gain_db,{},{},{}},
+            *transform,0.0,0.5,0.25,1.0});
+        const std::vector<std::size_t> pending{1U,0U};
+        const auto guided=canonical::experimental_v21_guided_axis(
+            pending,inventory,residuals,fixed,current);QVERIFY(guided);
+        QCOMPARE(*guided,std::size_t{0});
         residuals[0].weighted_loss=0.0;
         QVERIFY(!a::balanced_residual_attribution(residuals,fixed,current));
     }

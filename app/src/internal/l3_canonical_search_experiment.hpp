@@ -9,6 +9,7 @@
 #include "l3_canonical_mbeq_repair.hpp"
 #include "l3_canonical_tonal_gain_round.hpp"
 #include "l3_canonical_search_final_choice.hpp"
+#include <memory>
 #include <string>
 
 namespace rgsml::app::l3_automatch::canonical {
@@ -43,7 +44,7 @@ struct SearchExperiment final {
     };
     std::optional<RouteComparison> route_comparison;
     std::optional<MbeqRepairRound> mbeq_repairs;
-    std::optional<HostStrategyProposal> host_strategy_proposal;
+    std::shared_ptr<const HostStrategyProposal> host_strategy_proposal;
     [[nodiscard]] std::size_t refinement_attempts()const noexcept {
         return (refinement?refinement->ledger.attempts.size():0U)+
             (discarded_refinement?discarded_refinement->attempts.size():0U);

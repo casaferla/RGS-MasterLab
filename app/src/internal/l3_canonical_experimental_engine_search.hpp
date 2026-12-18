@@ -4,9 +4,12 @@
 #include "l3_canonical_engine_final_proposal.hpp"
 #include "l3_canonical_engine_search_contract.hpp"
 #include "l3_canonical_host_final_assessment.hpp"
+#include "l3_canonical_residual_routes.hpp"
+#include "l3_native_balanced_residual_attribution.hpp"
 #include "l3_canonical_search_experiment.hpp"
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <functional>
 #include <optional>
 #include <utility>
@@ -19,6 +22,44 @@ struct ExperimentalCandidate final {
     CandidateDraft draft;
     NativeDraftQualification evidence;
 };
+
+[[nodiscard]] inline std::optional<std::size_t> experimental_v21_guided_axis(
+    const std::vector<std::size_t>& pending,const CoordinateInventory& inventory,
+    const BindingResiduals& residuals,const m10_frozen::TargetCost& fixed,
+    const m10_frozen::TargetCost& current) {
+    if(pending.empty())return {};
+    const auto attribution=balanced_residual_attribution(residuals,fixed,current);
+    if(!attribution)return {};
+    std::array<std::size_t,7> counts{};
+    for(const auto axis:pending) {
+        if(axis>=inventory.bindings.size())return {};
+        const auto slot=slot_index(inventory.bindings[axis].request.slot);
+        if(!slot)return {};
+        ++counts[*slot];
+    }
+    std::array<double,7> weights{};
+    for(std::size_t i=0;i<attribution->contributions.size();++i) {
+        if(static_cast<std::size_t>(m07_frozen::kBindings[i].domain)>=3U)continue;
+        const auto routes=residual_routes(m07_frozen::kBindings[i].binding_id);
+        std::size_t available=0U;
+        for(std::size_t slot=0;slot<counts.size();++slot)
+            if(counts[slot]&&routes[slot])++available;
+        if(!available)continue;
+        const auto share=attribution->contributions[i]/static_cast<double>(available);
+        for(std::size_t slot=0;slot<counts.size();++slot)
+            if(counts[slot]&&routes[slot])weights[slot]+=share;
+    }
+    const auto weight=[&](std::size_t axis) {
+        const auto slot=*slot_index(inventory.bindings[axis].request.slot);
+        return weights[slot]/static_cast<double>(counts[slot]);
+    };
+    auto selected=pending.front();
+    for(const auto axis:pending) {
+        if(!std::isfinite(weight(axis)))return {};
+        if(weight(axis)>weight(selected))selected=axis;
+    }
+    return selected;
+}
 
 [[nodiscard]] inline std::optional<std::pair<std::vector<double>,std::vector<int>>>
 experimental_probe_geometry(const CoordinateInventory& inventory) {
@@ -170,8 +211,15 @@ template<class Evaluate,class Coordinates>
             (void)axis;
         };
         for(const double step:{1.0,0.5}) {
-            for(std::size_t axis=0;axis<inventory->bindings.size();++axis) {
-                if(axis==*gain_axis||stopped()||refinement_issues>=refinement_limit)continue;
+            std::vector<std::size_t> pending;
+            for(std::size_t axis=0;axis<inventory->bindings.size();++axis)
+                if(axis!=*gain_axis)pending.push_back(axis);
+            while(!pending.empty()&&!stopped()&&refinement_issues<refinement_limit) {
+                const auto chosen=experimental_v21_guided_axis(pending,*inventory,
+                    best.evidence.residuals,fixed_cost,best.evidence.target);
+                if(!chosen)return {};
+                const auto axis=*chosen;
+                pending.erase(std::find(pending.begin(),pending.end(),axis));
                 auto next=incumbent;
                 next[axis]=step*static_cast<double>(signs[axis]);
                 if(next==incumbent)continue;
@@ -261,8 +309,8 @@ template<class Evaluate,class Coordinates>
         return true;
     };
     if(!consider_route(v21)||!consider_route(v3))return {};
-    out.host_strategy_proposal=HostStrategyProposal{
-        anchor,selected.draft,anchor_evidence.ticket,selected.evidence.ticket,*inventory};
+    out.host_strategy_proposal=std::make_shared<const HostStrategyProposal>(HostStrategyProposal{
+        anchor,selected.draft,anchor_evidence.ticket,selected.evidence.ticket,*inventory});
     return out;
 }
 } // namespace rgsml::app::l3_automatch::canonical
