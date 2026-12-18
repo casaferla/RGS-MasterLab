@@ -3390,6 +3390,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QCOMPARE(clipboard->text(),historyVerification);
             QVERIFY(vm.copyHistoryDiagnostics());
             QCOMPARE(clipboard->text(),historyDiagnostics);
+            QVERIFY(vm.copyRestoredMeasurement());
+            QCOMPARE(clipboard->text(),undoneReport);
             clipboard->setText(priorClipboard);
         }
         const auto undone=session.selector.processed_realization_snapshot();
@@ -3472,6 +3474,8 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             app::ProjectSessionViewModel::M12AuditionPublication::ready,180000);
         QVERIFY(!vm.history_evidence_available()&&!vm.can_copy_history_verification()&&!vm.can_copy_history_diagnostics());
         QVERIFY(vm.history_global_match().isEmpty()&&vm.history_verification_text().isEmpty()&&vm.history_diagnostics_text().isEmpty());
+        QVERIFY(vm.restored_global_match().isEmpty()&&!vm.can_copy_restored_measurement()&&vm.restored_measurement_text().isEmpty());
+        qInfo("AM_QA_RESTORED_PCM_PASS undo_redo=1 current_pcm=1 m13_authority=0 manual_edit_retired=1");
         qInfo("AM_QA_HISTORY_ARCHIVE_PASS current_authority=0 undo_redo=1 manual_edit_retired=1");
         const auto edited=session.selector.processed_realization_snapshot();
         QVERIFY(edited&&edited!=redone);
