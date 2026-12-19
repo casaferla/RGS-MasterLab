@@ -102,7 +102,8 @@ ApplicationWindow {
     // Single presentation clock for actual AutoHeal diagnostic activity.
     readonly property bool autoHealBreathing: !masteringWorkspace && visible
         && ((!!appRpDcModel && appRpDcModel.insightState === 1)
-            || (!!appRpH1Readout && appRpH1Readout.insightState === 1))
+            || (!!appRpH1Readout && appRpH1Readout.insightState === 1)
+            || (!!appOvertoneModel && appOvertoneModel.busy))
     property real autoHealBreath: 0.45
     SequentialAnimation on autoHealBreath {
         running: root.autoHealBreathing
@@ -255,6 +256,7 @@ ApplicationWindow {
     readonly property var appRpDcModel: typeof rpDcAnalysisViewModel !== "undefined" ? rpDcAnalysisViewModel : null
     readonly property var appRpH1Readout: typeof rpDehumH1ReadoutViewModel !== "undefined" ? rpDehumH1ReadoutViewModel : null
     readonly property var appRpOfflineScan: typeof rpOfflineScanViewModel !== "undefined" ? rpOfflineScanViewModel : null
+    readonly property var appOvertoneModel: typeof overtoneDiagnosticViewModel !== "undefined" ? overtoneDiagnosticViewModel : null
     readonly property var appEqViewModel: typeof eqViewModel !== "undefined" ? eqViewModel : null
     readonly property var appTerminalLimiterViewModel: typeof terminalLimiterViewModel !== "undefined"
         ? terminalLimiterViewModel : null
@@ -1053,6 +1055,71 @@ ApplicationWindow {
         background: Rectangle { color: menuItem.highlighted && menuItem.enabled ? "#173043" : "transparent" }
     }
 
+    StudioProductDialog {
+        id: overtoneDialog
+        objectName: "overtoneDiagnosticDialog"
+        title: "Overtone · Spectral reconstruction"
+        accentColor: root.autoHealModuleColors.overtone
+        modal: false
+        anchors.centerIn: parent
+        width: Math.min(440, root.width - 36)
+        height: 224
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                color: root.textPrimary
+                text: root.appOvertoneModel ? root.appOvertoneModel.statusText : "Local runtime unavailable"
+                wrapMode: Text.WordWrap
+                font.pixelSize: 13
+            }
+            Text {
+                Layout.fillWidth: true
+                color: root.textSecondary
+                text: "Offline only · 48 kHz stereo float32 WAV\nA REVIEW_ONLY result is a diagnostic candidate, not an applied repair."
+                wrapMode: Text.WordWrap
+                font.pixelSize: 12
+            }
+            Item { Layout.fillHeight: true }
+        }
+        footer: RowLayout {
+            spacing: 6
+            StudioButton {
+                text: "Choose WAV"
+                accentColor: root.autoHealModuleColors.overtone
+                enabled: !!root.appOvertoneModel && root.appOvertoneModel.available &&
+                    !root.appOvertoneModel.busy && !root.privateAutoHealOfflineRosterBlocked
+                onClicked: overtoneInputDialog.open()
+            }
+            StudioButton {
+                text: "Cancel run"
+                accentColor: root.autoHealModuleColors.overtone
+                enabled: !!root.appOvertoneModel && root.appOvertoneModel.busy
+                onClicked: root.appOvertoneModel.cancel()
+            }
+            StudioButton {
+                text: "Result folder"
+                accentColor: root.autoHealModuleColors.overtone
+                enabled: !!root.appOvertoneModel && root.appOvertoneModel.resultAvailable
+                onClicked: root.appOvertoneModel.openResultFolder()
+            }
+            Item { Layout.fillWidth: true }
+            StudioButton {
+                text: "Close"
+                accentColor: root.autoHealModuleColors.overtone
+                onClicked: overtoneDialog.close()
+            }
+        }
+    }
+    FileDialog {
+        id: overtoneInputDialog
+        objectName: "overtoneInputDialog"
+        title: "Overtone diagnostic input WAV"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["WAV audio (*.wav *.wave)"]
+        onAccepted: if (root.appOvertoneModel && !root.privateAutoHealOfflineRosterBlocked)
+            root.appOvertoneModel.start(selectedFile)
+    }
     FileDialog {
         id: sourceDialog
         objectName: "sourceFileDialog"
@@ -3963,13 +4030,17 @@ ApplicationWindow {
                                     { label: "HISS", fullName: "DEHISS", glyph: "ah-dehiss", tint: root.autoHealModuleColors.dehiss },
                                     { label: "CLICK", fullName: "DECLICK", glyph: "ah-declick", tint: root.autoHealModuleColors.declick },
                                     { label: "CRACKLE", fullName: "DECRACKLE", glyph: "ah-decrackle", tint: root.autoHealModuleColors.decrackle },
-                                    { label: "OVERTONE", fullName: "Overtone — offline runtime not connected", glyph: "ah-overtone", tint: root.autoHealModuleColors.overtone }
+                                    { label: "OVERTONE", fullName: "Overtone — independent offline spectral reconstruction", glyph: "ah-overtone", tint: root.autoHealModuleColors.overtone }
                                 ]
                                 // Actual diagnostic processing only; no observation is applied.
                                 function displayLabel(key) {
                                     return key === "DC" ? key : key.charAt(0) + key.slice(1).toLowerCase()
                                 }
                                 function activityFor(label) {
+                                    if (label === "OVERTONE" && root.appOvertoneModel) {
+                                        if (root.appOvertoneModel.busy) return "processing"
+                                        if (root.appOvertoneModel.reviewReady) return "review"
+                                    }
                                     if (label === "DC" && root.appRpDcModel
                                             && root.appRpDcModel.insightState === 1) return "processing"
                                     if (label === "HUM" && root.appRpH1Readout
@@ -4066,10 +4137,14 @@ ApplicationWindow {
                                             activity: rpWorkspaceContent.activityFor(modelData.label)
                                             moduleTint: modelData.tint
                                             breath: root.autoHealBreath
+                                            actionAvailable: modelData.label === "OVERTONE" && !!root.appOvertoneModel
+                                                && root.appOvertoneModel.available && !root.privateAutoHealOfflineRosterBlocked
+                                            actionHint: "Overtone · independent offline diagnostic"
+                                            onActionRequested: overtoneDialog.open()
                                             StudioTooltipDwell { id: moduleDwell; anchors.fill: parent }
-                                            ToolTip.visible: moduleDwell.ready && modelData.label === "OVERTONE"
+                                            ToolTip.visible: moduleDwell.ready && modelData.label === "OVERTONE" && !actionAvailable
                                             ToolTip.delay: 0
-                                            ToolTip.text: "Overtone: offline diagnostic only; see benchmark/OVERTONE_15F_LOCAL_BOUNDARY.md"
+                                            ToolTip.text: "Overtone: local diagnostic launcher unavailable"
                                         }
                                     }
                                 }

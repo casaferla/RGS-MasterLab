@@ -12,6 +12,7 @@ qt_add_executable(rgsml_app
     src/rp_dc_analysis_view_model.hpp
     src/rp_dehum_h1_readout_view_model.hpp
     src/rp_offline_scan_view_model.hpp
+    src/overtone_diagnostic_view_model.hpp
     src/internal/rp_private_review_product_port.hpp
     src/internal/rp_private_review_gui_binding.hpp
     src/internal/rp_private_review_gui_binding.cpp

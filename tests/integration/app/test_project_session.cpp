@@ -605,6 +605,22 @@ ApplicationWindow {
         anchors.centerIn: parent
         Label { text: "Explicit action required" }
     }
+    AutoHealIndicator {
+        objectName: "amQaOvertoneAction"
+        x: 420; y: 120; width: 90; height: 80
+        label: "Overtone"; glyph: "ah-overtone"; moduleTint: "#E8BA78"
+        requestedDiameter: 52
+        actionAvailable: true
+        property int launches: 0
+        onActionRequested: launches += 1
+    }
+    AutoHealIndicator {
+        objectName: "amQaLegacyAhIndicator"
+        x: 520; y: 120; width: 80; height: 80
+        label: "Hum"; glyph: "ah-dehum"; requestedDiameter: 52
+        property int launches: 0
+        onActionRequested: launches += 1
+    }
     StudioMatchKnob {
         objectName: "amQaHistoryKnob"
         x: 220; y: 30; width: 64; height: 64
@@ -708,6 +724,24 @@ ApplicationWindow {
     QTRY_COMPARE(historyKnob->property("endpointDisplayText").toString(),QStringLiteral("37%"));
     QTRY_VERIFY(std::abs(historyKnob->property("fraction").toDouble()-.37)<1e-8);
     qInfo("AM_QA_HISTORY_KNOB_QML_PASS");
+    auto* overtone=root->findChild<QQuickItem*>(QStringLiteral("amQaOvertoneAction"));
+    auto* legacyAh=root->findChild<QQuickItem*>(QStringLiteral("amQaLegacyAhIndicator"));
+    QVERIFY(overtone&&legacyAh);
+    QTRY_VERIFY(overtone->property("visualValid").toBool()&&legacyAh->property("visualValid").toBool());
+    QVERIFY(QMetaObject::invokeMethod(overtone,"requestAction"));
+    QCOMPARE(overtone->property("launches").toInt(),1);
+    QVERIFY(QMetaObject::invokeMethod(legacyAh,"requestAction"));
+    QCOMPARE(legacyAh->property("launches").toInt(),0);
+    QVERIFY(overtone->setProperty("activity",QStringLiteral("processing")));
+    QTRY_VERIFY(overtone->property("processing").toBool()&&overtone->property("visualValid").toBool());
+    QVERIFY(!legacyAh->property("processing").toBool());
+    QVERIFY(overtone->setProperty("activity",QStringLiteral("review")));
+    QTRY_VERIFY(overtone->property("reviewReady").toBool()&&overtone->property("visualValid").toBool());
+    QVERIFY(!overtone->property("applied").toBool());
+    QVERIFY(overtone->setProperty("actionAvailable",false));
+    QVERIFY(QMetaObject::invokeMethod(overtone,"requestAction"));
+    QCOMPARE(overtone->property("launches").toInt(),1);
+    qInfo("AM_QA_OVERTONE_INDEPENDENT_ACTION_PASS");
     auto* directApply=root->findChild<QQuickItem*>(QStringLiteral("amQaDirectApply"));
     QVERIFY(directApply);
     auto* directGlow=directApply->findChild<QQuickItem*>(QStringLiteral("studioSegmentActionGlow"));

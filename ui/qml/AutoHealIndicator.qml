@@ -1,7 +1,7 @@
 import QtQuick
 
-// Read-only activity projection. Optional family review request only;
-// no command, score, progress or DSP authority.
+// Read-only activity projection by default. Explicit family review or
+// independent diagnostic launch is forwarded only; no DSP authority.
 FocusScope {
     id: root
     property string glyph: ""
@@ -12,10 +12,19 @@ FocusScope {
     property string activity: "inactive"
     readonly property bool processing: activity === "processing"
     readonly property bool applied: activity === "applied"
+    readonly property bool reviewReady: activity === "review"
+    property bool actionAvailable: false
+    property string actionHint: ""
+    signal actionRequested()
+    function requestAction() {
+        if (!visible || !actionAvailable || !face.inputAdmitted) return false
+        actionRequested()
+        return true
+    }
     property int requestedDiameter: 52
     readonly property real diameter: Math.max(0, Math.min(requestedDiameter,width,height-14))
     readonly property bool visualValid: face.directReliefValid() && face.indicatorInputValid()
-        && !face.editable && !face.endpointAvailable && face.indicatorLit === (processing || applied)
+        && !face.editable && !face.endpointAvailable && face.indicatorLit === (processing || applied || reviewReady)
         && face.breathingArcActive === processing && face.identityGlowVisible
         && Qt.colorEqual(face.accentColor,moduleTint)
         && Math.abs(face.width-requestedDiameter)<0.5
@@ -42,10 +51,10 @@ FocusScope {
     implicitWidth: 54
     implicitHeight: 69
     activeFocusOnTab: false
-    Accessible.role: familyReviewEligible ? Accessible.Button : Accessible.StaticText
-    Accessible.name: fullName + ": " + (processing ? "processing" : applied ? "applied" : "inactive")
+    Accessible.role: familyReviewEligible || actionAvailable ? Accessible.Button : Accessible.StaticText
+    Accessible.name: fullName + ": " + (processing ? "processing" : applied ? "applied" : reviewReady ? "diagnostic review available" : "inactive")
         + (familyReviewEligible ? " · Review removal of " + reviewCount + " applied interventions" : "")
-    Accessible.onPressAction: root.requestFamilyReview()
+    Accessible.onPressAction: root.actionAvailable ? root.requestAction() : root.requestFamilyReview()
     // Phase supplied by the owning workspace; no independent oscillator.
     StudioMatchKnob {
         id: face
@@ -56,13 +65,14 @@ FocusScope {
         anchors.topMargin: Math.max(0,(root.height-root.diameter-14)/2)
         directEndpoint: true
         indicatorMode: true
-        indicatorLit: root.processing || root.applied
+        indicatorLit: root.processing || root.applied || root.reviewReady
         indicatorGlyph: root.glyph
         indicatorText: root.centerText
         indicatorReviewEnabled: root.familyReviewEligible
-        interactionHint: root.familyReviewEligible
+        indicatorActionEnabled: root.actionAvailable
+        interactionHint: root.actionAvailable ? root.actionHint : root.familyReviewEligible
             ? "Review removal of all " + root.fullName + " interventions (" + root.reviewCount + ")" : ""
-        onDirectActivated: root.requestFamilyReview()
+        onDirectActivated: if (root.actionAvailable) root.requestAction(); else root.requestFamilyReview()
         accentColor: root.moduleTint
         prominent: root.glyph === "adaptive-brain" || root.centerText.length > 0
         editable: false
@@ -78,8 +88,8 @@ FocusScope {
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width
         text: root.label
-        color: root.processing || root.applied ? root.moduleTint : Qt.lighter(root.moduleTint,1.08)
-        opacity: root.processing || root.applied ? 1.0 : 0.82
+        color: root.processing || root.applied || root.reviewReady ? root.moduleTint : Qt.lighter(root.moduleTint,1.08)
+        opacity: root.processing || root.applied || root.reviewReady ? 1.0 : 0.82
         font.family: "Segoe UI"
         font.pixelSize: 10
         font.weight: Font.DemiBold

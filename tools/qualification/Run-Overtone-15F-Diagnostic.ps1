@@ -3,11 +3,15 @@ param(
     [string]$WorkerDirectory,
     [string]$SearchRoot = (Join-Path $env:USERPROFILE "Overtone_Pilot"),
     [Parameter(Mandatory=$true)][string]$InputWav,
-    [Parameter(Mandatory=$true)][string]$OutputParent
+    [Parameter(Mandatory=$true)][string]$OutputParent,
+    [ValidatePattern('^[0-9a-f]{32}$')][string]$JobToken = ([guid]::NewGuid().ToString('N'))
 )
 $ErrorActionPreference='Stop'
 $inputPath=(Resolve-Path -LiteralPath $InputWav).Path
 $parent=(Resolve-Path -LiteralPath $OutputParent).Path
+$externalCancel=Join-Path $parent ('cancel-'+$JobToken+'.request')
+function Test-Cancelled { return (Test-Path -LiteralPath $externalCancel) }
+if(Test-Cancelled){throw 'Overtone cancelled before launch'}
 $pins=@{
  'sr15f.exe'='a65e7816ff491410b89ac6696ca0b1a363a8a81250dc127d02f31fa92648b8dd'
  'models/net_fp32_T113.onnx'='7d149e346d3eae3620d9b37823510d92b51c25bb3369ec787bf3c40b336f2cf6'
@@ -42,9 +46,12 @@ if($WorkerDirectory){
 Write-Host "Verified runtime: $worker"
 # Do not convert, normalize, truncate or resample. Native worker enforces
 # exact float32 stereo RIFF, 48 kHz, finite samples, and 4096..14400000 frames.
-$job=Join-Path $parent ('Overtone15F_'+[guid]::NewGuid().ToString('N'))
+if(Test-Cancelled){throw 'Overtone cancelled before launch'}
+$job=Join-Path $parent ('Overtone15F_'+$JobToken)
+if(Test-Path -LiteralPath $job){throw 'Overtone job token already exists'}
 New-Item -ItemType Directory -Path $job | Out-Null
 $published=$false
+$p=$null
 try {
     $sourceHash=(Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash
     $copied=Join-Path $job 'input.wav'
@@ -54,19 +61,20 @@ try {
     $stdout=Join-Path $job 'worker.stdout.txt'
     $stderr=Join-Path $job 'worker.stderr.txt'
     Write-Host "Offline job $job — to cancel, create cancel.request in this directory."
+    if(Test-Cancelled){throw 'Overtone cancelled before worker launch'}
     $p=Start-Process -FilePath (Join-Path $worker 'sr15f.exe') -WorkingDirectory $job -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $lastProgress=''
     while(!$p.WaitForExit(1000)){
         $progress=Get-Content -LiteralPath $stdout -Tail 1 -ErrorAction SilentlyContinue
         if($progress -and $progress -ne $lastProgress){Write-Host $progress;$lastProgress=$progress}
-        if($clock.ElapsedMilliseconds -ge 1200000 -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){
+        if($clock.ElapsedMilliseconds -ge 1200000 -or (Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){
             New-Item -ItemType File -Force -Path (Join-Path $job 'cancel.request') | Out-Null
             if(!$p.WaitForExit(30000)){$p.Kill();$p.WaitForExit()}
             throw 'Overtone cancelled or timed out; no result admitted'
         }
     }
-    if(Test-Path -LiteralPath (Join-Path $job 'cancel.request')){throw 'Overtone cancelled; no result admitted'}
+    if((Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){throw 'Overtone cancelled; no result admitted'}
     $p.Refresh()
     $log=Get-Content -LiteralPath $stdout -Raw
     if($p.ExitCode -ne 0 -or $log -notmatch '(?m)^INFERENCE ORT_1\.32\.0\s*$' -or
@@ -84,11 +92,21 @@ try {
     Remove-Item -LiteralPath (Join-Path $result 'diagnostic_neural.wav'),(Join-Path $result 'effective.wav') -Force
     if($decision -ne 'REVIEW_ONLY'){Remove-Item -LiteralPath (Join-Path $result 'diagnostic_F.wav') -Force}
     elseif(!(Test-Path -LiteralPath (Join-Path $result 'diagnostic_F.wav') -PathType Leaf)){throw 'Missing F candidate'}
-    @("decision=$decision","input_sha256=$sourceHash","worker_sha256=$($pins['sr15f.exe'])",'scope=offline diagnostic only','apply=NOT_AVAILABLE','physical_playback=NOT_RUN') |
-        Set-Content -LiteralPath (Join-Path $result 'RGS_DIAGNOSTIC_PROVENANCE.txt') -Encoding ascii
+    $provenance=@("decision=$decision","input_sha256=$sourceHash","worker_sha256=$($pins['sr15f.exe'])",'scope=offline diagnostic only','apply=NOT_AVAILABLE','physical_playback=NOT_RUN')
+    if($decision -eq 'REVIEW_ONLY'){
+        $candidateHash=(Get-FileHash -LiteralPath (Join-Path $result 'diagnostic_F.wav') -Algorithm SHA256).Hash
+        $provenance+= "candidate_sha256=$candidateHash"
+    }
+    $provenance | Set-Content -LiteralPath (Join-Path $result 'RGS_DIAGNOSTIC_PROVENANCE.txt') -Encoding ascii
+    if(Test-Cancelled){throw 'Overtone cancelled before publication'}
     $published=$true
     Write-Host "Diagnostic only: $decision. RGS source and project unchanged."
 } finally {
+    # Never release the wrapper while its worker remains active.
+    if($p -and !$p.HasExited){
+        New-Item -ItemType File -Force -Path (Join-Path $job 'cancel.request') | Out-Null
+        if(!$p.WaitForExit(30000)){$p.Kill();$p.WaitForExit()}
+    }
     Remove-Item -LiteralPath (Join-Path $job 'input.wav') -Force -ErrorAction SilentlyContinue
     if(!$published){
         Remove-Item -LiteralPath (Join-Path $job 'result'),(Join-Path $job 'result.staging') -Recurse -Force -ErrorAction SilentlyContinue

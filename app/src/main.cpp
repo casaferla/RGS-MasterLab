@@ -49,6 +49,7 @@
 #include "internal/rp_dehum_h1_projection.hpp"
 #include "rp_dehum_h1_readout_view_model.hpp"
 #include "rp_offline_scan_view_model.hpp"
+#include "overtone_diagnostic_view_model.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/offline_playback_admission.hpp"
 #include "terminal_monitor_view_model.hpp"
@@ -1841,7 +1842,19 @@ int main(int argc, char* argv[])
     // Dormant until an independently authorized native review is supplied.
     // No UI installation entry or authority provider is registered.
     rgsml::app::internal::RpPrivateReviewProductPort privateReviewPort;
+    rgsml::app::OvertoneDiagnosticViewModel overtoneDiagnostic{
+        [&]{
+            return rpOfflineScanRoot&&
+                !rpOfflineScanRoot->property("privateAutoHealOfflineRosterBlocked").toBool()&&
+                !rpOfflineScan.busy()&&!rpDcActivity->load(std::memory_order_acquire)&&
+                !rpDcCoordinator.busy()&&!rpH1Coordinator.busy()&&!autoMatchViewModel.busy()&&
+                !m21AnalysisCoordinator.busy()&&!m18ExportViewModel.export_in_progress()&&
+                !projectSession.is_committing_project_open()&&!previewController.native_work_outstanding()&&
+                !terminalMonitorViewModel.monitor_exclusive()&&
+                rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot());
+        }};
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("overtoneDiagnosticViewModel"),&overtoneDiagnostic);
     engine.rootContext()->setContextProperty(QStringLiteral("privateReviewProductPort"),&privateReviewPort);
     engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
     engine.rootContext()->setContextProperty(

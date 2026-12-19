@@ -4,10 +4,15 @@ The 15F BOUNDED_OFFLINE_CANDIDATE_PASS research dossier is the frozen
 reference; archive SHA256 2ae2ac5475f0b791085ded7122f3eed03e2bf1feed09eb63ad73de6fecaddd5e.
 The real worker and models are not included in this package; their exact
 local hashes are enforced by Run-Overtone-15F-Diagnostic.ps1.
-This is not the final product owner integration or consent/Undo path.
-The eighth Restore indicator is separate from the seven legacy indicators
-and remains read-only. No Apply, preview playback or automatic restoration
-is authorized by this package.
+The eighth Restore button is independent from the seven legacy indicators.
+Click Overtone, choose an explicit compatible local WAV and the application
+invokes the packaged diagnostic launcher in a separate process. The button
+breathes while running and lights on a real REVIEW_ONLY result; that state
+never implies Apply. Cancel signals the job and drains the worker. Result
+folder opens only the local diagnostic folder, never audio playback.
+The input file, project, RAW/PREPARED and global AH are unchanged.
+No productive owner integration, consent/Undo, preview playback or automatic
+restoration is authorized by this package.
 
 Run only for offline diagnostics with your existing qualified local worker:
 ```powershell
@@ -22,8 +27,15 @@ a candidate. No RGS owner transaction has been performed. The physical
 listening HOLD remains binding.
 
 Local QA: run benchmark/Run-Local-QA.cmd from an extracted Windows artifact.
-It checks packaged executable SHA, provenance and offline Qt paths, runs
-existing AM-QA tests and the original Q0 cross-rate witness with the packaged
-FIR root (existing authenticity checks remain unchanged). A failure, skip
+It checks both packaged executable SHAs, provenance and offline Qt paths,
+runs existing AM-QA tests, the original Q0 cross-rate witness and native Engine
+V2.1/V3/hybrid, axis selection, Pareto, bounded geometry and MBEQ checks.
+The packaged FIR root and all existing authenticity checks remain unchanged. A failure, skip
 or missing result is not a pass. Review logs before sharing. No private WAV
 is copied by the Local QA runner. Overtone diagnostic files are local only.
+
+CI698 candidate includes the independent launch/processing/review visual states,
+negative launcher tests (missing runtime and pre-cancelled invocation), and
+the cumulative Local QA runner. These are development NON-FQ checks; actual
+Research15F inference still requires the user's pinned local files and WAV.
+No physical listening, productive Apply, or claim of musical improvement.

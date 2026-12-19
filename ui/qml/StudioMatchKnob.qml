@@ -24,7 +24,11 @@ Item {
     property bool indicatorReviewEnabled: false
     readonly property bool indicatorReviewAdmitted: indicatorMode && directEndpoint &&
         indicatorReviewEnabled && indicatorLit && !breathingEnabled
-    readonly property bool inputAdmitted: (editable && !indicatorMode) || indicatorReviewAdmitted
+    // Explicit independent diagnostic action, never a score or review removal.
+    property bool indicatorActionEnabled: false
+    readonly property bool indicatorActionAdmitted: indicatorMode && directEndpoint &&
+        indicatorActionEnabled && !indicatorReviewEnabled
+    readonly property bool inputAdmitted: (editable && !indicatorMode) || indicatorReviewAdmitted || indicatorActionAdmitted
     readonly property bool indicatorReviewGlyphVisible: indicatorReviewAdmitted &&
         (directHovered || activeFocus || directDown)
     property string endpointGlyph: ""
@@ -502,10 +506,10 @@ Item {
     } // movingFace
     function indicatorInputValid() {
         return indicatorMode && !rotaryPointerVisible && !endpointMeasured
-            && inputAdmitted === indicatorReviewAdmitted
-            && activeFocusOnTab === indicatorReviewAdmitted
-            && knobMouse.enabled === indicatorReviewAdmitted
-            && knobMouse.cursorShape === (indicatorReviewAdmitted ? Qt.PointingHandCursor : Qt.ArrowCursor)
+            && inputAdmitted === (indicatorReviewAdmitted || indicatorActionAdmitted)
+            && activeFocusOnTab === inputAdmitted
+            && knobMouse.enabled === inputAdmitted
+            && knobMouse.cursorShape === (inputAdmitted ? Qt.PointingHandCursor : Qt.ArrowCursor)
     }
     function directReliefValid() {
         return directEndpoint && !rotaryPointerVisible && directSocket.visible && directSidewall.visible
@@ -555,7 +559,7 @@ Item {
 
     // Noninteractive indicator faces must not advertise a click affordance.
     HoverHandler {
-        enabled: root.indicatorMode && !root.indicatorReviewAdmitted
+        enabled: root.indicatorMode && !root.inputAdmitted
         cursorShape: Qt.ArrowCursor
     }
 
