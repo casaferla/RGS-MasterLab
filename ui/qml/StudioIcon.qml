@@ -194,7 +194,7 @@ Canvas {
             ctx.restore()
         } else if (kind === "ah-dc-offset" || kind === "ah-dehum" || kind === "ah-declip"
                    || kind === "ah-denoise" || kind === "ah-dehiss" || kind === "ah-declick"
-                   || kind === "ah-decrackle") {
+                   || kind === "ah-decrackle" || kind === "ah-overtone") {
             // PO AutoHeal GUI 10 Dec 2026: same vector pack, 18-unit optical
             // grid, rounded fine strokes; glyphs are indicators, not actions.
             ctx.save()
@@ -225,6 +225,10 @@ Canvas {
                 line(2,15,16,15)
                 for(let i=0;i<6;++i) line(3+i*2.35,13,3+i*2.35,12-i*1.9)
                 line(3,10,15,2)
+            } else if (kind === "ah-overtone") {
+                // Provisional harmonic-spectrum identity; shared phosphor renderer.
+                line(2,15,16,15)
+                for (let h=0; h<5; ++h) line(3+h*3,14,3+h*3,3+h*2)
             } else if (kind === "ah-declick") {
                 ctx.beginPath(); ctx.moveTo(2,12); ctx.lineTo(6,11.5); ctx.lineTo(9,2)
                 ctx.lineTo(10,16); ctx.lineTo(13,10); ctx.lineTo(16,9.5); ctx.stroke()

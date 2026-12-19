@@ -97,7 +97,7 @@ ApplicationWindow {
     // PO approved 2026-12-10: module identity palette only, not outcome.
     readonly property var autoHealModuleColors: Object.freeze({
         dc_offset: "#83B5DA", dehum: "#C2A0E9", declip: "#E5BC72",
-        denoise: "#86BFA5", dehiss: "#8FC5D0", declick: "#D9949F", decrackle: "#B7B6DC"
+        denoise: "#86BFA5", dehiss: "#8FC5D0", declick: "#D9949F", decrackle: "#B7B6DC", overtone: "#E8BA78"
     })
     // Single presentation clock for actual AutoHeal diagnostic activity.
     readonly property bool autoHealBreathing: !masteringWorkspace && visible
@@ -3234,7 +3234,6 @@ ApplicationWindow {
                             readonly property int commonMainDiameter: 58
                             readonly property int commonRowHeight: 72
                             // AH upper row is staggered by half a four-column cell.
-                            readonly property real commonRowSplay: (width-2*controlInset)/8
                             readonly property int commonMainWidth: 76
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
                             readonly property var domainColors: ["#E5BC55", "#AA76E8", "#40B9E8", "#5ACB78"]
@@ -3434,7 +3433,6 @@ ApplicationWindow {
                                             || control.mapToItem(adaptiveContextWorkspace, 0, 0).y + control.height > actionsTop + 0.5) return false
                                         const pos=control.mapToItem(adaptiveContextWorkspace,0,0)
                                         const expectedX=gridPos.x+(i%2)*commonRowHeight
-                                            +(i<2?0:(i===2?-1:1)*commonRowSplay)
                                         if (Math.abs(pos.x-expectedX)>0.5 || pos.x<controlInset-0.5
                                             || pos.x+control.width>width-controlInset+0.5
                                             || Math.abs(pos.y-gridPos.y-Math.floor(i/2)*commonRowHeight)>0.5) return false
@@ -3890,11 +3888,6 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             Layout.fillHeight: true
                                             dialSize: adaptiveContextWorkspace.commonDomainDiameter
-                                            // Preserve layout sizing and legacy positions; translate only the lower direct row.
-                                            transform: Translate {
-                                                x: adaptiveContextWorkspace.directMatching && index >= 2
-                                                    ? (index === 2 ? -1 : 1)*adaptiveContextWorkspace.commonRowSplay : 0
-                                            }
                                             boxWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonRowHeight : 52
                                             Layout.minimumWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonRowHeight : 52
                                             Layout.preferredWidth: Layout.minimumWidth
@@ -3969,7 +3962,8 @@ ApplicationWindow {
                                     { label: "NOISE", fullName: "DENOISE", glyph: "ah-denoise", tint: root.autoHealModuleColors.denoise },
                                     { label: "HISS", fullName: "DEHISS", glyph: "ah-dehiss", tint: root.autoHealModuleColors.dehiss },
                                     { label: "CLICK", fullName: "DECLICK", glyph: "ah-declick", tint: root.autoHealModuleColors.declick },
-                                    { label: "CRACKLE", fullName: "DECRACKLE", glyph: "ah-decrackle", tint: root.autoHealModuleColors.decrackle }
+                                    { label: "CRACKLE", fullName: "DECRACKLE", glyph: "ah-decrackle", tint: root.autoHealModuleColors.decrackle },
+                                    { label: "OVERTONE", fullName: "Overtone — offline runtime not connected", glyph: "ah-overtone", tint: root.autoHealModuleColors.overtone }
                                 ]
                                 // Actual diagnostic processing only; no observation is applied.
                                 function displayLabel(key) {
@@ -3983,7 +3977,7 @@ ApplicationWindow {
                                     return "inactive"
                                 }
                                 function verifyIndicators() {
-                                    if (ahRadialIndicators.count !== 7 || rpWorkspaceHeading.enabled
+                                    if (ahRadialIndicators.count !== 8 || rpWorkspaceHeading.enabled
                                         || !rpWorkspaceHeading.visible || !rpWorkspaceHeading.visualValid
                                         || rpWorkspaceHeading.activeFocusOnTab) return false
                                     const cells = []
@@ -3999,8 +3993,8 @@ ApplicationWindow {
                                             || cell.label !== displayLabel(modules[i].label)
                                             || !Qt.colorEqual(cell.moduleTint,modules[i].tint)
                                             || Math.abs(cell.diameter-adaptiveContextWorkspace.commonDomainDiameter)>0.5
-                                            || Math.abs(cell.y-(i<3?0:ahRadialPanel.cellHeight))>0.5
-                                            || Math.abs(cell.x-(i<3?i*ahRadialPanel.cellWidth+adaptiveContextWorkspace.commonRowSplay:(i-3)*ahRadialPanel.cellWidth))>0.5) return false
+                                            || Math.abs(cell.y-Math.floor(i/4)*ahRadialPanel.cellHeight)>0.5
+                                            || Math.abs(cell.x-(i%4)*ahRadialPanel.cellWidth)>0.5) return false
                                         cells.push(cell)
                                     }
                                     for (let i=0; i<cells.length; ++i) {
@@ -4063,8 +4057,8 @@ ApplicationWindow {
                                             requestedDiameter: adaptiveContextWorkspace.commonDomainDiameter
                                             width: ahRadialPanel.cellWidth
                                             height: ahRadialPanel.cellHeight
-                                            x: index<3 ? index*width+adaptiveContextWorkspace.commonRowSplay : (index-3)*width
-                                            y: index<3 ? 0 : height
+                                            x: (index%4)*width
+                                            y: Math.floor(index/4)*height
                                             label: rpWorkspaceContent.displayLabel(modelData.label)
                                             fullName: modelData.fullName
                                             glyph: modelData.glyph
@@ -4072,6 +4066,9 @@ ApplicationWindow {
                                             activity: rpWorkspaceContent.activityFor(modelData.label)
                                             moduleTint: modelData.tint
                                             breath: root.autoHealBreath
+                                            StudioTooltipDwell { id: moduleDwell; anchors.fill: parent }
+                                            ToolTip.visible: moduleDwell.ready && modelData.label === "OVERTONE"
+                                            ToolTip.text: "Overtone: offline diagnostic only; see benchmark/OVERTONE_15F_LOCAL_BOUNDARY.md"
                                         }
                                     }
                                 }

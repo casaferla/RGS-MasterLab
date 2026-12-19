@@ -1338,6 +1338,14 @@ jobs:
           if ($test.Count -ne 1) { throw 'L3_BENCH_EXE_NOT_UNIQUE' }
           Copy-Item -LiteralPath $test[0].FullName -Destination $bench.FullName
           Copy-Item -LiteralPath (Join-Path $qt 'bin/Qt6Test.dll') -Destination $bench.FullName
+          $platforms=New-Item -ItemType Directory -Force -Path (Join-Path $stage 'bin/platforms')
+          Copy-Item -LiteralPath (Join-Path $qt 'plugins/platforms/qoffscreen.dll') -Destination $platforms.FullName
+          Copy-Item -LiteralPath 'tools/qualification/Run-Local-QA.ps1' -Destination $bench.FullName
+          Copy-Item -LiteralPath 'tools/qualification/Run-Local-QA.cmd' -Destination $bench.FullName
+          Copy-Item -LiteralPath 'tools/qualification/Run-Overtone-15F-Diagnostic.ps1' -Destination $bench.FullName
+          Copy-Item -LiteralPath 'docs/architecture/OVERTONE_15F_LOCAL_BOUNDARY.md' -Destination $bench.FullName
+          (Get-FileHash -LiteralPath (Join-Path $bench.FullName 'rgsml_project_session_tests.exe') -Algorithm SHA256).Hash |
+            Set-Content -LiteralPath (Join-Path $bench.FullName 'LOCAL_QA_EXE_SHA256.txt') -Encoding ascii
           Copy-Item -LiteralPath 'tools/qualification/run_l3_local_music_benchmark.ps1' -Destination $bench.FullName
           Copy-Item -LiteralPath 'tools/qualification/run_ah_local_candidate_evidence.ps1' -Destination $bench.FullName
           Copy-Item -LiteralPath 'tools/qualification/verify_ah_local_dry_evidence.ps1' -Destination $bench.FullName
