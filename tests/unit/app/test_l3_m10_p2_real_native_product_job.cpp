@@ -1,3 +1,5 @@
+#include <chrono>
+#include <string_view>
 #include "internal/l3_canonical_balance_policy.hpp"
 #include "internal/l3_canonical_host_final_assessment.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
@@ -287,8 +289,13 @@ class P2RealNativeProductTest final:public QObject {
         budget.seed_attempts=1U;
         budget.refinement.max_attempts=6U;
         budget.refinement.step=1.0/12.0;
-        for(const auto* name:{"V2.1","V3","V2.1+V3"}) {
-            const auto engine=canonical::resolve_engine(name,1U,canonical::EngineScope::qualification);
+        const bool localComparison=qEnvironmentVariableIntValue("RGSML_LOCAL_ENGINE_COMPARE")==1;
+        const std::vector<const char*> names=localComparison?
+            std::vector<const char*>{"V1","V2","V2.1","V3","V2.1+V3","Balance"}:
+            std::vector<const char*>{"V2.1","V3","V2.1+V3"};
+        for(const auto* name:names) {
+            const bool balance=std::string_view{name}=="Balance";
+            const auto engine=canonical::resolve_engine(balance?"V2":name,1U,canonical::EngineScope::qualification);
             if(!engine){failure=std::string{name}+": engine registration unavailable";return false;}
             canonical::HostAttemptTrace trace(canonical::HostAttemptTrace::max_events);
             const auto context=canonical::qualification_context(
@@ -300,12 +307,14 @@ class P2RealNativeProductTest final:public QObject {
                     fixedAssessment.corrective[domain]?1:0,fixedAssessment.coverage[domain].value_or(-1.0));
             const auto fixedTarget=a::m10_frozen::diagnostic_native_target_loss(
                 fixed,fixed.measured_fixed,amount,fixedAssessment.corrective,&fixedTargetDetail);
+            const auto started=std::chrono::steady_clock::now();
             const auto result=canonical::run_native_search_experiment(baseline,stream,owners,originals,
                 fixed,spec,generation,amount,requested,0.0,true,budget,permissions,
                 [&](const canonical::CandidateDraft& selected)->std::optional<canonical::CoordinateInventory>{
                     if(selected.candidate_identity!=anchor.candidate_identity)return {};
                     return inventory;
-                },nullptr,nullptr,nullptr,*engine,&trace);
+                },nullptr,nullptr,nullptr,*engine,&trace,nullptr,balance);
+            const auto elapsed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
             if(!result){
                 const auto events=trace.snapshot();
                 std::size_t issued=0U,receipts=0U;
@@ -353,6 +362,42 @@ class P2RealNativeProductTest final:public QObject {
             }
             if(result->total_attempts()>budget.total_attempts){
                 failure=std::string{name}+": attempt budget exceeded";return false;
+            }
+            if(localComparison){
+                const auto actual=result->host_verified_proposal_ready();
+                const auto* fresh=actual&&result->fresh?&*result->fresh:nullptr;
+                if(result->authorizes_apply()||result->search.cancelled||
+                   (actual&&(!fresh||result->fresh_attempts!=1U||
+                    !fresh->conformance().native_numerical_evidence_passed()))){
+                    failure=std::string{name}+": host or fresh-replay safety invariant failed";return false;
+                }
+                qInfo("RGS_LOCAL_ENGINE_COMPARE arm=%s terminal=%s calls=%zu fresh=%zu elapsed_ms=%lld",
+                    name,canonical::engine_terminal_name(summary.terminal),result->host_trial_calls,
+                    result->fresh_attempts,static_cast<long long>(elapsed));
+                if(actual&&result->selected_evidence){
+                    const auto& d=result->selected_evidence->proximity.domains;
+                    for(std::size_t domain=0;domain<4U;++domain){
+                        const auto& score=d[domain].proximity;
+                        if(score.comparable())
+                            qInfo("RGS_LOCAL_ENGINE_SCORE arm=%s domain=%zu raw=%.17g",name,domain,*score.raw);
+                        else qInfo("RGS_LOCAL_ENGINE_SCORE arm=%s domain=%zu unavailable",name,domain);
+                    }
+                }
+                if(balance){
+                    if(actual){
+                        const auto incumbent=canonical::balance_rank(a::m08_frozen::measure_native_gold_proximity(
+                            fixed.measured_fixed,requested,true));
+                        const auto selected=canonical::balance_rank(result->selected_evidence->proximity);
+                        if(!result->balance_selected||!incumbent||!selected||
+                           !canonical::balance_eligible(*incumbent,*selected)){
+                            failure="Balance selected graph did not improve measured incumbent";return false;
+                        }
+                    }else if(result->balance_selected&&result->fresh_attempts!=1U){
+                        failure="Balance selection bypassed replay";return false;
+                    }
+                    continue;
+                }
+                if(!canonical::uses_experimental_host_search(engine->id))continue;
             }
             // NON-FQ functional gate: a measured experimental search can
             // legitimately decline the probe/nominee. Never pass an anchor

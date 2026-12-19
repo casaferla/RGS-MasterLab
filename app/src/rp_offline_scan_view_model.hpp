@@ -62,7 +62,9 @@ public:
     [[nodiscard]] QString scope_summary()const{
         const auto* r=presentation();
         if(!r)return {};
-        if(!available())return QStringLiteral("RAW observations; H1 scan in progress; review not yet available");
+        if(!available())return r->hum_windows().empty()?
+            QStringLiteral("RAW observations; H1 scan in progress; review not yet available"):
+            QStringLiteral("RAW + first measured PREPARED H1 window; scan in progress; review not yet available");
         return QStringLiteral("RAW + %8 PREPARED H1 windows; %1 retained, %2 reviewed, %3 deferred, %4 dismissed; omitted plateau %5, curvature %6; Noise/Hiss not measured")
             .arg(decimal(r->rows().size())).arg(decimal(r->count_choice(Choice::reviewed)))
             .arg(decimal(r->count_choice(Choice::deferred))).arg(decimal(r->count_choice(Choice::dismissed)))
@@ -106,7 +108,7 @@ public:
             for(const auto& row:r->rows())if(row.group==group){
                 if(row.choice==Choice::dismissed)++dismissed;else ++visible;
             }
-            const bool unmeasured=group==Group::noise||group==Group::hiss||(group==Group::hum&&!available());
+            const bool unmeasured=group==Group::noise||group==Group::hiss||(group==Group::hum&&r->hum_windows().empty());
             result.push_back(QVariantMap{{QStringLiteral("key"),group_text(group)},
                 {QStringLiteral("visibleCount"),decimal(visible)},{QStringLiteral("rejectedCount"),decimal(dismissed)},
                 {QStringLiteral("canReject"),available()&&visible>0U},{QStringLiteral("unmeasured"),unmeasured}});
@@ -232,10 +234,10 @@ public:
     void refresh(){
         if(QThread::currentThread()!=thread())return;
         scan_.tick();
-        const auto status=status_text(),shape=shape_text(),revision=revision_key();
+        const auto status=status_text(),shape=shape_text(),revision=revision_key(),scope=scope_summary();
         const bool b=busy(),startable=can_start(),cancellable=can_cancel();
-        if(status==lastStatus_&&shape==lastShape_&&revision==lastRevision_&&b==lastBusy_&&startable==lastStart_&&cancellable==lastCancel_)return;
-        lastStatus_=status;lastShape_=shape;lastRevision_=revision;lastBusy_=b;lastStart_=startable;lastCancel_=cancellable;emit changed();
+        if(status==lastStatus_&&shape==lastShape_&&revision==lastRevision_&&scope==lastScope_&&b==lastBusy_&&startable==lastStart_&&cancellable==lastCancel_)return;
+        lastStatus_=status;lastShape_=shape;lastRevision_=revision;lastScope_=scope;lastBusy_=b;lastStart_=startable;lastCancel_=cancellable;emit changed();
     }
 signals:
     void changed();
@@ -263,7 +265,7 @@ private:
     }
     static QString decimal(std::uint64_t n){return QString::number(static_cast<qulonglong>(n));}
     Scan& scan_;
-    QString lastStatus_,lastShape_,lastRevision_;
+    QString lastStatus_,lastShape_,lastRevision_,lastScope_;
     bool lastBusy_{},lastStart_{},lastCancel_{};
 };
 }

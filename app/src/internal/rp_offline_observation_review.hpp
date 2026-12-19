@@ -27,6 +27,7 @@ public:
     using HumWindow=std::vector<analysis::DehumH1Observation>;
     [[nodiscard]] const std::vector<HumWindow>& hum_windows()const noexcept{return humWindows_;}
     static constexpr std::size_t capacity=2U*(1U+2U+2U*rp_shape_shortlist_capacity);
+    [[nodiscard]] bool complete()const noexcept{return complete_;}
     [[nodiscard]] const std::vector<Row>& rows()const noexcept{return rows_;}
     [[nodiscard]] std::size_t channels()const noexcept{return channels_;}
     [[nodiscard]] std::size_t frames()const noexcept{return frames_;}
@@ -38,15 +39,18 @@ public:
         out.rows_.reserve(capacity);
         if(!out.add_dc(dc)||!out.add_hum(hum)||!out.add_hum_windows(hum,std::move(laterHum))||
            !out.add_shape(shape))return {};
+        out.complete_=true;
         return out;
     }
     // Partial read-only projection of completed RAW observations. It
     // cannot authorize decisions or a repair while H1 is being measured.
     [[nodiscard]] static std::optional<RpOfflineObservationReview> build_raw(
-        const RpRestorationObservation& dc,const RpRawShapeObservation& shape){
+        const RpRestorationObservation& dc,const RpRawShapeObservation& shape,
+        const HumWindow* firstMeasured=nullptr){
         RpOfflineObservationReview out;
         out.rows_.reserve(capacity);
         if(!out.add_dc(dc)||!out.add_shape(shape))return {};
+        if(firstMeasured&&!out.add_partial_hum(*firstMeasured))return {};
         return out;
     }
 private:
@@ -64,6 +68,26 @@ private:
         sampleRateHz_=dc.scope().native_format.sample_rate().value();
         if(!sampleRateHz_)return false;
         return true;
+    }
+    // Partial readback only: first completed window may be in the middle
+    // of the track. Preserve its exact native coordinates; no review/export.
+    [[nodiscard]] bool add_partial_hum(const HumWindow& hum){
+        if(!channels_||hum.size()!=channels_||hum.empty())return false;
+        const auto begin=hum.front().absolute_begin,support=hum.front().frame_count;
+        if(!support||begin>frames_||support>frames_-begin)return false;
+        for(std::size_t ch=0;ch<channels_;++ch){
+            const auto& h=hum[ch];
+            if(h.absolute_begin!=begin||h.frame_count!=support||
+               h.sample_rate_hz!=static_cast<double>(sampleRateHz_)||
+               !std::isfinite(h.bin_spacing_hz)||h.bin_spacing_hz<=0.||h.bins.size()!=2U)return false;
+            for(const auto& b:h.bins){
+                if(!std::isfinite(b.requested_hz)||!std::isfinite(b.measured_bin_hz)||
+                   !std::isfinite(b.one_sided_psd)||b.one_sided_psd<0.)return false;
+                rows_.push_back({Group::hum,ch,begin,support,b.one_sided_psd,b.requested_hz,b.measured_bin_hz});
+            }
+        }
+        humWindows_.push_back(hum);
+        return rows_.size()<=capacity;
     }
     [[nodiscard]] bool add_hum(const std::vector<analysis::DehumH1Observation>& hum){
         if(!channels_||rows_.size()!=channels_||hum.size()!=channels_)return false;
@@ -139,11 +163,12 @@ public:
     [[nodiscard]] std::size_t omitted_impulses()const noexcept{return omitted_[1];}
     [[nodiscard]] std::size_t omitted_plateaus()const noexcept{return omitted_[0];}
     [[nodiscard]] bool choose(std::size_t index,Choice choice){
-        if(index>=rows_.size()||rows_[index].choice==Choice::dismissed||
+        if(!complete_||index>=rows_.size()||rows_[index].choice==Choice::dismissed||
            choice==Choice::pending||rows_[index].choice==choice)return false;
         return edit([&](auto& next){next[index]=choice;});
     }
     [[nodiscard]] bool dismiss_group(Group group){
+        if(!complete_)return false;
         return edit([&](auto& next){
             for(std::size_t i=0;i<rows_.size();++i)
                 if(rows_[i].group==group)next[i]=Choice::dismissed;
@@ -191,6 +216,7 @@ private:
         for(std::size_t i=0;i<rows_.size();++i)rows_[i].choice=history_[cursor_][i];
     }
 private:
+    bool complete_{};
     std::vector<Row> rows_;
     std::vector<HumWindow> humWindows_;
     std::array<std::size_t,2> omitted_{};

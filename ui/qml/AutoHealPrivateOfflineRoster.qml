@@ -98,12 +98,16 @@ Item {
             ToolTip.delay: 0
             StudioTooltipDwell { id: summaryDwell; anchors.fill: parent }
         }
-        Button {
+        StudioSegmentButton {
+            accentColor: root.accent
+            useWorkspaceAccent: true
+            minimumControlWidth: 0
+            contentPadding: 2
             id: copyButton
             objectName: "offlineRosterCopyReport"
             anchors.right: undoButton.left
             width: 52; height: parent.height
-            text: "Copy"; padding: 2; font.pixelSize: 10
+            text: "Copy"; labelPixelSize: 10
             visible: root.observationOnly
             enabled: root.allowed("copy-report","")
             Accessible.name: "Copy complete diagnostic observation report as JSON, no repair"
@@ -112,24 +116,32 @@ Item {
             onCanceled: gesture = null
             onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
         }
-        Button {
+        StudioSegmentButton {
+            accentColor: root.accent
+            useWorkspaceAccent: true
+            minimumControlWidth: 0
+            contentPadding: 2
             id: undoButton
             objectName: "offlineRosterUndo"
             anchors.right: redoButton.left
             width: 48; height: parent.height
-            text: "Undo"; padding: 2; font.pixelSize: 10
+            text: "Undo"; labelPixelSize: 10
             enabled: root.allowed("undo","")
             property var gesture: null
             onPressed: gesture = root.capture("undo","")
             onCanceled: gesture = null
             onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
         }
-        Button {
+        StudioSegmentButton {
+            accentColor: root.accent
+            useWorkspaceAccent: true
+            minimumControlWidth: 0
+            contentPadding: 2
             id: redoButton
             objectName: "offlineRosterRedo"
             anchors.right: parent.right
             width: 48; height: parent.height
-            text: "Redo"; padding: 2; font.pixelSize: 10
+            text: "Redo"; labelPixelSize: 10
             enabled: root.allowed("redo","")
             property var gesture: null
             onPressed: gesture = root.capture("redo","")
@@ -143,12 +155,16 @@ Item {
         spacing: 2
         Repeater {
             model: root.families
-            delegate: Button {
+            delegate: StudioSegmentButton {
+                accentColor: root.accent
+                useWorkspaceAccent: true
+                minimumControlWidth: 0
+                contentPadding: 2
                 required property var modelData
                 objectName: "offlineRosterFamily"+modelData.key
                 width: Math.max(0,(familyRow.width-Math.max(0,root.families.length-1)*familyRow.spacing)/Math.max(1,root.families.length))
                 height: familyRow.height
-                padding: 1; font.pixelSize: 9
+                labelPixelSize: 9
                 readonly property string displayFamily: root.observationOnly && modelData.key === "Clip" ? "Runs"
                     : root.observationOnly && modelData.key === "Impulse" ? "Curve" : modelData.key
                 text: modelData.unmeasured === true ? displayFamily+" —" : displayFamily+" "+modelData.visibleCount+" ×"
@@ -165,7 +181,11 @@ Item {
     Item {
         id: rowPanel
         y: 48; width: parent.width; height: 24
-        Button {
+        StudioSegmentButton {
+            accentColor: root.accent
+            useWorkspaceAccent: true
+            minimumControlWidth: 0
+            contentPadding: 2
             id: previous
             objectName: "offlineRosterPrevious"
             width: 24; height: parent.height; padding: 1
@@ -173,7 +193,11 @@ Item {
             enabled: root.visibleCount>0 && root.selectedIndex>0
             onClicked: root.selectedIndex=Math.max(0,Math.min(root.selectedIndex,root.visibleCount-1)-1)
         }
-        Button {
+        StudioSegmentButton {
+            accentColor: root.accent
+            useWorkspaceAccent: true
+            minimumControlWidth: 0
+            contentPadding: 2
             id: next
             objectName: "offlineRosterNext"
             anchors.right: acceptButton.left
@@ -182,12 +206,16 @@ Item {
             enabled: root.selectedIndex+1<root.visibleCount
             onClicked: root.selectedIndex=Math.min(root.selectedIndex+1,root.visibleCount-1)
         }
-        Button {
+        StudioSegmentButton {
+            accentColor: root.accent
+            useWorkspaceAccent: true
+            minimumControlWidth: 0
+            contentPadding: 2
             id: acceptButton
             objectName: "offlineRosterAccept"
             anchors.right: deferButton.left
             width: 48; height: parent.height
-            text: root.observationOnly ? "Review" : "Accept"; padding: 2; font.pixelSize: 10
+            text: root.observationOnly ? "Review" : "Accept"; labelPixelSize: 10
             enabled: root.selectedRow!==null && root.allowed("accept",root.selectedRow.key)
             Accessible.name: root.observationOnly ? "Mark selected numerical observation reviewed, no repair" : "Accept selected observation as draft only"
             property var gesture: null
@@ -195,12 +223,16 @@ Item {
             onCanceled: gesture=null
             onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
         }
-        Button {
+        StudioSegmentButton {
+            accentColor: root.accent
+            useWorkspaceAccent: true
+            minimumControlWidth: 0
+            contentPadding: 2
             id: deferButton
             objectName: "offlineRosterDefer"
             anchors.right: trash.left
             width: 46; height: parent.height
-            text: "Defer"; padding: 2; font.pixelSize: 10
+            text: "Defer"; labelPixelSize: 10
             enabled: root.selectedRow!==null && root.allowed("defer",root.selectedRow.key)
             Accessible.name: "Defer selected draft observation"
             property var gesture: null
@@ -208,13 +240,17 @@ Item {
             onCanceled: gesture=null
             onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
         }
-        Button {
+        StudioSegmentButton {
+            accentColor: root.accent
+            useWorkspaceAccent: true
+            minimumControlWidth: 0
+            contentPadding: 2
             id: trash
             objectName: "offlineRosterTrash"
             anchors.right: parent.right
             width: 50; height: parent.height
-            text: "Trash"; padding: 2; font.pixelSize: 10
-            enabled: root.selectedRow!==null
+            text: "Trash"; labelPixelSize: 10
+            enabled: root.selectedRow!==null && root.allowed("trash",root.selectedRow.key)
             Accessible.name: "Dismiss selected draft observation"
             property var gesture: null
             onPressed: gesture=root.selectedRow ? root.capture("trash",root.selectedRow.key) : null
@@ -238,7 +274,7 @@ Item {
             MouseArea {
                 objectName: "offlineRosterSwipe"
                 anchors.fill: parent
-                enabled: root.selectedRow!==null
+                enabled: root.selectedRow!==null && root.allowed("swipe",root.selectedRow.key)
                 property var gesture: null
                 property real originX: 0
                 property real originY: 0

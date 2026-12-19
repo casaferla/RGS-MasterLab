@@ -1,4 +1,5 @@
 # Offline only; anchored to this packaged artifact rather than CI 668.
+param([switch]$Extended)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $prov=Join-Path $root 'L3_ARTIFACT_PROVENANCE.txt'
@@ -22,6 +23,7 @@ $env:PATH="$PSScriptRoot;$bin;$env:PATH"
 $env:QT_QPA_PLATFORM='offscreen'
 $env:QT_QUICK_BACKEND='software'
 $env:RGSML_AH_QML_WORKER_TEST='1'
+if($Extended){$env:RGSML_LOCAL_ENGINE_COMPARE='1'}
 $env:QTEST_FUNCTION_TIMEOUT='900000'
 $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $bin 'resources\fir'
 $env:RGSML_LOCAL_QA_FIR_ROOT=$env:RGSML_PLAYBACK_FIR_ROOT
@@ -35,13 +37,29 @@ $env:QML2_IMPORT_PATH=$env:QML_IMPORT_PATH
 @('scope=offline development QA only','physical playback=NOT_RUN',"test_exe_sha256=$actual","engine_test_exe_sha256=$engineActual",'platform=offscreen','quick_backend=software') | Set-Content -LiteralPath (Join-Path $out 'manifest.txt') -Encoding UTF8
 $results=@()
 $projectCases=@('realNumericEditorBuffersLiteralTextUntilCommit','amQaNativeAmountClearCommit','amQaDefaultDeqFullBankReuse','amQaStaleRecoveryPresentation','amQaGraphicsConvergence','amQaAnalysisRepresentation','m22LiveProductCrossRateQ0M17PreviewFullExportAndRevocation')
-$engineCases=@('canonicalExperimentalNativeFourDomainWitness','canonicalBalancedResidualAttributionReconciles','experimentalMeasuredParetoKeepsTradeoffsAndTies','experimentalEngineSelectionIsQualificationOnlyAndProbeGeometryIsBounded','canonicalStandaloneCoverageReservesDistinctLegalRoles','multibandV2NativeFitKnownPeq')
+$engineCases=@('canonicalExperimentalNativeFourDomainWitness','canonicalBalancedResidualAttributionReconciles','canonicalBalanceRanksMeasuredTradeoffs','experimentalMeasuredParetoKeepsTradeoffsAndTies','experimentalEngineSelectionIsQualificationOnlyAndProbeGeometryIsBounded','canonicalStandaloneCoverageReservesDistinctLegalRoles','multibandV2NativeFitKnownPeq')
+# Native non-Windows-owner rows are test fixtures, not a physical
+# acceptance matrix. The 48k stereo local dry witness remains separate.
+if($Extended){
+    foreach($rate in @(44100,48000,88200,96000,176400,192000)){
+        foreach($count in @(1,2)){
+            $projectCases+= "rpDehumSerialProjectPreflight:$rate-$count"
+        }
+    }
+    $projectCases+= 'rpDehumSerialProjectPreflight:48000-2-offline-track'
+}
 try {
     foreach($test in ($projectCases+$engineCases)){
         $testExe=if($engineCases -contains $test){$engineExe}else{$exe}
-        $log=Join-Path $out ($test+'.txt')
-        $stdout=Join-Path $out ($test+'.stdout.txt')
-        $stderr=Join-Path $out ($test+'.stderr.txt')
+        $parts=$test.Split(':',2)
+        $name=$parts[0]
+        $tag=if($parts.Count -eq 2){$parts[1]}else{''}
+        $fileTag=$test.Replace(':','_')
+        $log=Join-Path $out ($fileTag+'.txt')
+        $stdout=Join-Path $out ($fileTag+'.stdout.txt')
+        $stderr=Join-Path $out ($fileTag+'.stderr.txt')
+        $passPattern='(?m)^PASS\s+:.*::'+[regex]::Escape($name)+'\('
+        if($tag){$passPattern+=[regex]::Escape($tag)+'\)'}
         $status='NO_LOG'; $code=-999
         Write-Host "Running $test"
         try {
@@ -53,12 +71,17 @@ try {
                 if($null -eq $code){throw 'Missing process exit code'}
                 if(Test-Path -LiteralPath $log){
                     $body=Get-Content -LiteralPath $log -Raw
-                    if($code -eq 0 -and $body -match ('(?m)^PASS\s+:.*::'+[regex]::Escape($test)+'\(') -and $body -match '(?m)^Totals:.* 0 failed, 0 skipped,' -and $body -notmatch '(?m)^\s*(FAIL!|QFATAL|SKIP)'){$status='PASS'}
+                    if($code -eq 0 -and $body -match $passPattern -and $body -match '(?m)^Totals:.* 0 failed, 0 skipped,' -and $body -notmatch '(?m)^\s*(FAIL!|QFATAL|SKIP)'){$status='PASS'}
                     elseif($body -match '(?m)^\s*SKIP\s+:'){$status='SKIP'}
                     else{$status='FAIL_OR_INCOMPLETE'}
+                    if($status -eq 'PASS' -and $Extended -and $name -eq 'canonicalExperimentalNativeFourDomainWitness'){
+                        foreach($arm in @('V1','V2','V2.1','V3','V2.1+V3','Balance')){
+                            if($body -notmatch ('RGS_LOCAL_ENGINE_COMPARE arm='+[regex]::Escape($arm)+' terminal=')){$status='FAIL_OR_INCOMPLETE'}
+                        }
+                    }
                 }
             }
-        } catch {$_ | Out-String | Set-Content -LiteralPath (Join-Path $out ($test+'.error.txt'))}
+        } catch {$_ | Out-String | Set-Content -LiteralPath (Join-Path $out ($fileTag+'.error.txt'))}
         "$test exit=$code status=$status" | Tee-Object -FilePath (Join-Path $out 'results.txt') -Append | Write-Host
         $results+= $status
     }

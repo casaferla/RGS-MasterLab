@@ -33,7 +33,7 @@ inline QString rp_offline_observation_report(const RpOfflineObservationReview& r
         }
         return QString{};
     };
-    if(rawDigest.size()!=64||revision.isEmpty())return {};
+    if(!review.complete()||rawDigest.size()!=64||revision.isEmpty())return {};
     QJsonObject counts;
     for(const auto c:{Choice::pending,Choice::reviewed,Choice::deferred,Choice::dismissed})
         counts.insert(choiceName(c),decimal(review.count_choice(c)));

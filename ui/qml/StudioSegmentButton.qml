@@ -15,6 +15,7 @@ Button {
     property color accentColor: tone === "gold" ? "#F2B632" : "#00C8FF"
     property int minimumControlWidth: 80
     property int contentPadding: 4
+    property int labelPixelSize: 12
 
     implicitWidth: Math.max(minimumControlWidth, label.implicitWidth + contentPadding * 2)
     implicitHeight: 28
@@ -26,7 +27,7 @@ Button {
         id: label
         text: control.text
         font.family: "Segoe UI"
-        font.pixelSize: 12
+        font.pixelSize: control.labelPixelSize
         font.weight: control.selected || control.tone === "primary" ? Font.DemiBold : Font.Normal
         color: !control.enabled ? "#62788F"
              : control.tone === "primary" ? "#F5F8FC"

@@ -307,6 +307,7 @@ private slots:
     void monitoringDeviceRateSwitchIsIsolatedAndFailsClosed();
     void preferredTerminalRateIsExplicitAndFailClosed();
     void floatAndPcm16GoldenConversion();
+    void deviceEncodingAllSixRatesMonoStereoAndFormats();
     void conversionFailuresAndChunkInvariance();
     void stateMachineAndBoundedPump();
     void interventionPairAlternatesActualQueuedBytes();
@@ -2744,6 +2745,47 @@ void PlaybackSupportTest::floatAndPcm16GoldenConversion()
             std::bit_cast<std::int16_t>(read_u16(*pcmBytes.value(), index * 2U)),
             expectedPcm[index]);
     }
+}
+
+// Selective recovery of the device SRC budget branch: exact encoding
+// witness only, no unqualified host throughput threshold or physical claim.
+void PlaybackSupportTest::deviceEncodingAllSixRatesMonoStereoAndFormats()
+{
+    constexpr std::array<int,6> rates{44100,48000,88200,96000,176400,192000};
+    constexpr std::array<std::array<double,4>,2> samples{{
+        {{-1.0,-0.5,0.5,1.0}},{{1.0,0.5,-0.5,-1.0}}}};
+    constexpr std::array<std::array<std::int16_t,4>,2> signed16{{
+        {{-32768,-16384,16384,32767}},{{32767,16384,-16384,-32768}}}};
+    std::size_t verified=0;
+    for(const auto layout:{audio::ChannelLayout::MONO_C,audio::ChannelLayout::STEREO_LR}){
+        const std::size_t channels=layout==audio::ChannelLayout::MONO_C?1U:2U;
+        for(const int rate:rates){
+            auto owner=make_buffer(rate,layout,4);
+            for(std::size_t ch=0;ch<channels;++ch){
+                auto lane=owner.mutable_view().channel(ch);QVERIFY(lane);
+                for(std::size_t frame=0;frame<4U;++frame)(*lane.value())[frame]=samples[ch][frame];
+            }
+            const auto floating=platform::windows::internal::encode_device_block(owner.view(),DeviceSampleFormat::IEEE_F32);
+            const auto pcm=platform::windows::internal::encode_device_block(owner.view(),DeviceSampleFormat::PCM_S16);
+            QVERIFY(floating&&pcm);
+            QCOMPARE(floating.value()->size(),4U*channels*sizeof(float));
+            QCOMPARE(pcm.value()->size(),4U*channels*sizeof(std::int16_t));
+            for(std::size_t frame=0;frame<4U;++frame)
+                for(std::size_t ch=0;ch<channels;++ch){
+                    const auto pos=frame*channels+ch,offset=pos*sizeof(float);
+                    const auto bits=static_cast<std::uint32_t>(read_u16(*floating.value(),offset))|
+                        (static_cast<std::uint32_t>(read_u16(*floating.value(),offset+2U))<<16U);
+                    QCOMPARE(bits,std::bit_cast<std::uint32_t>(static_cast<float>(samples[ch][frame])));
+                    QCOMPARE(read_i16(*pcm.value(),pos*sizeof(std::int16_t)),signed16[ch][frame]);
+                    const auto lane=owner.view().channel(ch);QVERIFY(lane);
+                    QCOMPARE(std::bit_cast<std::uint64_t>((*lane.value())[frame]),
+                        std::bit_cast<std::uint64_t>(samples[ch][frame]));
+                }
+            verified+=2U;
+        }
+    }
+    QCOMPARE(verified,std::size_t{24});
+    qInfo("M17_DEVICE_ENCODING=24_SIX_RATE_MONO_STEREO_F32_PCM16");
 }
 
 void PlaybackSupportTest::conversionFailuresAndChunkInvariance()

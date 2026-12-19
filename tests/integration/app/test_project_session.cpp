@@ -15356,6 +15356,19 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             unified->rows().size()==23U&&scanVm.raw_digest()==rawDigest&&
             scanVm.families().size()==6);
         QVERIFY(scanMain.matchesObservationReview(&scanVm,23));
+        // Exercise the nonzero-position H1 projection independently of
+        // worker scheduling: it contains real measured rows, no decisions.
+        const auto partialDc=scanDc.current_record();
+        QVERIFY(partialDc&&unified->hum_windows().size()==3U);
+        const auto partial=RpOfflineObservationReview::build_raw(*partialDc,*nativeShape,&unified->hum_windows()[1]);
+        QVERIFY(partial&&!partial->complete()&&unified->complete()&&partial->rows().size()==23U&&partial->hum_windows().size()==1U);
+        QVERIFY(rp_offline_observation_report(*partial,rawDigest,QStringLiteral("1")).isEmpty());
+        QCOMPARE(partial->count_group(RpOfflineObservationReview::Group::hum),std::size_t{4});
+        for(const auto& row:partial->rows())
+            if(row.group==RpOfflineObservationReview::Group::hum){
+                QCOMPARE(row.begin,std::size_t{4287232});
+                QCOMPARE(row.length,std::size_t{65536});
+            }
         const auto initialRevision=scanVm.revision_key();
         QCOMPARE(unified->sample_rate_hz(),std::uint64_t{48000});
         const auto initialReport=scanVm.diagnostic_report(initialRevision);

@@ -132,6 +132,16 @@ public:
                 if(window_+1U<plan_->count){
                     // Retain compact H1 metadata, not PCM or a duplicate worker lease.
                     priorHum_.push_back(measured);
+                    // Publish the first completed H1 observation immediately.
+                    // Additional windows are retained as compact metadata and
+                    // the terminal review still uses the initial-window rows.
+                    if(priorHum_.size()==1U){
+                        const auto dcRecord=dc_.current_record();
+                        if(!dcRecord){begin_retirement(State::failed);return;}
+                        rawPresentation_=RpOfflineObservationReview::build_raw(
+                            *dcRecord,*dc_.current_shape(),&priorHum_.front());
+                        if(!rawPresentation_){begin_retirement(State::failed);return;}
+                    }
                     ++window_;
                     if(!start_hum_window()){begin_retirement(State::refused);return;}
                     return;
