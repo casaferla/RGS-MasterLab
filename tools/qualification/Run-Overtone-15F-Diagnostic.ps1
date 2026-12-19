@@ -52,25 +52,7 @@ try {
        $log -notmatch '(?m)^DIAGNOSTIC_COMPLETE (BYPASS|REVIEW_ONLY|REJECT_[A-Z_]+)\s*$'){
         throw "Overtone diagnostic failed or cancelled: $($p.ExitCode)"
     }
-    $decisionMatch=[regex]::Match($log,'(?m)^DIAGNOSTIC_COMPLETE (BYPASS|REVIEW_ONLY|REJECT_[A-Z_]+)\s*
-    if((Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash -ne $sourceHash){throw 'Source changed during diagnostic'}
-    $result=Join-Path $job 'result'
-    # Never expose raw neural or effective audio to the RGS project. Only F
-    # may remain as a local diagnostic, and only for REVIEW_ONLY.
-    Remove-Item -LiteralPath (Join-Path $result 'diagnostic_neural.wav'),(Join-Path $result 'effective.wav') -Force
-    if($decision -ne 'REVIEW_ONLY'){Remove-Item -LiteralPath (Join-Path $result 'diagnostic_F.wav') -Force}
-    elseif(!(Test-Path -LiteralPath (Join-Path $result 'diagnostic_F.wav') -PathType Leaf)){throw 'Missing F candidate'}
-    @("decision=$decision","input_sha256=$sourceHash","worker_sha256=$($pins['sr15f.exe'])",'scope=offline diagnostic only','apply=NOT_AVAILABLE','physical_playback=NOT_RUN') |
-        Set-Content -LiteralPath (Join-Path $result 'RGS_DIAGNOSTIC_PROVENANCE.txt') -Encoding ascii
-    $published=$true
-    Write-Host "Diagnostic only: $decision. RGS source and project unchanged."
-} finally {
-    Remove-Item -LiteralPath (Join-Path $job 'input.wav') -Force -ErrorAction SilentlyContinue
-    if(!$published){
-        Remove-Item -LiteralPath (Join-Path $job 'result'),(Join-Path $job 'result.staging') -Recurse -Force -ErrorAction SilentlyContinue
-    }
-}
-)
+    $decisionMatch=[regex]::Match($log,'(?m)^DIAGNOSTIC_COMPLETE (BYPASS|REVIEW_ONLY|REJECT_[A-Z_]+)\s*$')
     if(!$decisionMatch.Success){throw 'Missing diagnostic decision'}
     $decision=$decisionMatch.Groups[1].Value
     if((Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash -ne $sourceHash){throw 'Source changed during diagnostic'}

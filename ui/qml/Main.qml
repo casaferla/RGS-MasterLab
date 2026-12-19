@@ -4068,6 +4068,7 @@ ApplicationWindow {
                                             breath: root.autoHealBreath
                                             StudioTooltipDwell { id: moduleDwell; anchors.fill: parent }
                                             ToolTip.visible: moduleDwell.ready && modelData.label === "OVERTONE"
+                                            ToolTip.delay: 0
                                             ToolTip.text: "Overtone: offline diagnostic only; see benchmark/OVERTONE_15F_LOCAL_BOUNDARY.md"
                                         }
                                     }
