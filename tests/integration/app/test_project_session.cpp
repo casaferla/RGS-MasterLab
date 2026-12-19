@@ -4078,7 +4078,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
             QVERIFY(terminal.value()->set_user_bypass(false));
             const auto originalRate=editedReopen->view().format().sample_rate();
             if(protectedP2Owner){
-                renderer.set_original_q0_fir_root((qEnvironmentVariableIsEmpty("RGSML_LOCAL_QA_FIR_ROOT") ? std::filesystem::path{RGSML_M22_SOURCE_DIR}/"resources"/"fir" : std::filesystem::u8path(qEnvironmentVariable("RGSML_LOCAL_QA_FIR_ROOT").toUtf8().toStdString())));
+                renderer.set_original_q0_fir_root((qEnvironmentVariableIsEmpty("RGSML_LOCAL_QA_FIR_ROOT") ? std::filesystem::path{RGSML_M22_SOURCE_DIR}/"resources"/"fir" : std::filesystem::path{qEnvironmentVariable("RGSML_LOCAL_QA_FIR_ROOT").toStdU16String()}));
                 QVERIFY2(renderer.full_original_q0_family_ready(),"Missing authenticated original Q0 FIR family");
                 rate.set_original_q0_family_ready(true);
                 const qint64 targetHz=originalRate.value()==44100?48000:44100;
@@ -9795,7 +9795,7 @@ m22LiveProductCrossRateQ0M17PreviewFullExportAndRevocation()
         [&session]{return session.selector.processed_realization_snapshot();},
         [&session]{return session.selector.processed_realization_id();},
         [&session]{return session.masteringChainState->chain();}};
-    const auto originalQ0Root=(qEnvironmentVariableIsEmpty("RGSML_LOCAL_QA_FIR_ROOT") ? std::filesystem::path{RGSML_M22_SOURCE_DIR}/"resources"/"fir" : std::filesystem::u8path(qEnvironmentVariable("RGSML_LOCAL_QA_FIR_ROOT").toUtf8().toStdString()));
+    const auto originalQ0Root=(qEnvironmentVariableIsEmpty("RGSML_LOCAL_QA_FIR_ROOT") ? std::filesystem::path{RGSML_M22_SOURCE_DIR}/"resources"/"fir" : std::filesystem::path{qEnvironmentVariable("RGSML_LOCAL_QA_FIR_ROOT").toStdU16String()});
     renderer.set_original_q0_fir_root(originalQ0Root);
     QVERIFY2(renderer.full_original_q0_family_ready(),
         "Missing genuine complete SHA-authenticated original Q0 FIR bank");
