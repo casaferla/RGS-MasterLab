@@ -857,6 +857,11 @@ bool AutoMatchViewModel::startJoint()
     }
     return start_impl(1.0,1.0,1.0,1.0,1.0,0.0,true,true);
 }
+bool AutoMatchViewModel::startBalance()
+{
+    if(!owner()||refreshing_||!can_start()||can_adopt()||!direct_ordinary_product_)return false;
+    return start_impl(1.0,1.0,1.0,1.0,1.0,0.0,true,true,true);
+}
 bool AutoMatchViewModel::startDomain(int domain)
 {
     // Stable domain indices: 0 Tonal, 1 Dynamics, 2 Stereo, 3 Loudness.
@@ -881,7 +886,7 @@ bool AutoMatchViewModel::start_canonical_for_qualification(double total,double t
     return start_impl(total,tonal,dynamics,stereo,loudness,ceiling,true);
 }
 bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,double stereo,
-    double loudness,double ceiling,bool canonical,bool direct_endpoint)
+    double loudness,double ceiling,bool canonical,bool direct_endpoint,bool balance_selection)
 {
     if(!owner()||refreshing_||!can_start()||can_adopt())return false;
     // The composition, not the caller, owns the route. Native research
@@ -1017,6 +1022,12 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
                 scope==can::EngineScope::product?"product":"qualification",
                 static_cast<unsigned>(a::candidate_requested_domains(requested)>>a::candidate_domain_shift),
                 research.budget.total_attempts,research.budget.seed_attempts);
+        }
+        if(balance_selection){
+            if(!mixedOrdinary){error_=QStringLiteral("Balance requires ordinary direct AutoMatch.");emit changed();return false;}
+            research.balance_selection=true;
+            research.allow_experimental_v2_fallback=false;
+            qInfo("AutoMatch Balance: measured four-domain compromise, current chain incumbent");
         }
         if(!canonicalAction_->begin(std::move(*operation.value()),research,permissions,[]{return new_uuid();})){
             error_=QStringLiteral("Canonical AutoMatch search could not start.");emit changed();return false;

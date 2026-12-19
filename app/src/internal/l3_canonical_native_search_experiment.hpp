@@ -16,6 +16,8 @@
 #include "l3_canonical_engine_run_summary.hpp"
 #include "l3_canonical_attempt_trace.hpp"
 #include "l3_canonical_native_gold_ledger.hpp"
+#include "l3_canonical_balance_policy.hpp"
+#include <mutex>
 #include "l3_m09_native_fixed_seed_geometry.hpp"
 #include <chrono>
 
@@ -32,6 +34,7 @@ struct NativeSearchExperiment final {
     EngineSelection engine{};
     std::size_t host_trial_calls{},host_receipts_retained{};
     std::size_t evaluation_cap{},reserved_fresh{};
+    bool balance_selected{};
     [[nodiscard]] std::size_t total_attempts()const noexcept {
         return search.qualification_attempts+fresh_attempts;
     }
@@ -57,7 +60,7 @@ struct NativeSearchExperiment final {
         return {};
     }
     [[nodiscard]] bool diagnostic_candidate_ready()const noexcept {
-        return engine.id==EngineId::v1&&search.refinement&&host_verified_proposal_ready();
+        return engine.id==EngineId::v1&&(search.refinement||balance_selected)&&host_verified_proposal_ready();
     }
     [[nodiscard]] constexpr bool authorizes_apply()const noexcept{return false;}
 };
@@ -73,11 +76,13 @@ template<class Coordinates>
     bool file_based_lra_policy_attested,const SearchBudget& budget,const SeedPermissions& permissions,
     Coordinates&& coordinates,const std::atomic<bool>* cancellation=nullptr,SeedParallelContext* parallel=nullptr,
     IncumbentPreview* preview=nullptr,EngineSelection engine={},HostAttemptTrace* attempt_trace=nullptr,
-    std::optional<NativeGoldLedger>* gold_diagnostic=nullptr) {
+    std::optional<NativeGoldLedger>* gold_diagnostic=nullptr,bool balance_selection=false) {
     if(gold_diagnostic)gold_diagnostic->reset();
     if(!registered_engine(engine)||(!uses_shared_refinement(engine.id)&&parallel)||
        (budget.mbeq_repair_attempts&&engine.id!=EngineId::v2))return {};
     if(!file_based_lra_policy_attested||!valid_search_budget(budget))return {};
+    if(balance_selection&&(!std::all_of(requested.begin(),requested.end(),[](bool v){return v;})||
+       (!uses_shared_refinement(engine.id)&&!uses_experimental_host_search(engine.id))))return {};
     const auto context=qualification_context(owners,fixed,generation,amount,requested,independent_ceiling);
     if(!context)return {};
     const auto assessment=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
@@ -103,6 +108,9 @@ template<class Coordinates>
     HostTrialBudget host_budget(budget.total_attempts-budget.reserved_fresh_attempts);
     HostReceiptStore<NativeDraftQualification> receipts(budget.total_attempts-budget.reserved_fresh_attempts);
     std::vector<m10_frozen::ExactCacheBytes> experimental_attempted;
+    using MeasuredDraft=std::pair<CandidateDraft,HostReceiptStore<NativeDraftQualification>::Receipt>;
+    std::vector<MeasuredDraft> balance_pool;
+    std::mutex balance_mutex;
     const auto measure=[&](const CandidateDraft& trial)->std::optional<NativeDraftQualification> {
         if(uses_experimental_host_search(engine.id)) {
             const auto prior=std::find(experimental_attempted.begin(),experimental_attempted.end(),
@@ -208,6 +216,10 @@ template<class Coordinates>
                 receipt?AttemptTraceValue::observed:AttemptTraceValue::rejected,
                 receipt?AttemptTraceReason::none:AttemptTraceReason::receipt_refused);
             if(!receipt)return {};
+            if(balance_selection){
+                std::lock_guard lock(balance_mutex);
+                balance_pool.emplace_back(trial,receipt);
+            }
             return *receipt;
         }
         if(trace_execution)attempt_trace->record(*trace_execution,AttemptTraceStage::admission,
@@ -299,50 +311,99 @@ template<class Coordinates>
          !restore_host_engine_evidence(*search,stream,*context,receipts))))return {};
     const auto retained=receipts.size();
     NativeSearchExperiment out{std::move(*search),{},{},0U,{},{},{},0,engine,host_budget.issued(),retained,budget.total_attempts,budget.reserved_fresh_attempts};
-    if(out.search.cancelled||out.search.no_improvement)return out;
-    if(engine.id==EngineId::qualification_probe)return out;
-    if(uses_shared_refinement(engine.id)&&!out.search.refinement)return out;
-    if(uses_experimental_host_search(engine.id)&&!out.search.host_strategy_proposal)return out;
-    if(engine.id==EngineId::qualification_seed&&!out.search.screen.winner)return out;
-    if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
-    std::optional<CoordinateInventory> qualification_anchor;
-    if(engine.id==EngineId::qualification_seed) {
-        const auto i=*out.search.screen.winner;
-        if(i>=stream.size()||!stream[i].candidate)return {};
-        qualification_anchor=std::invoke(coordinates,*stream[i].candidate);
-        if(!qualification_anchor){out.search.refinement_unavailable=true;return out;}
-    }
-    const auto proposal=uses_shared_refinement(engine.id)||uses_experimental_host_search(engine.id)?
-        adapt_v1_final_proposal(out.search,stream):
-        adapt_qualification_seed_proposal(out.search,stream,*qualification_anchor);
-    if(!proposal)return {};
-    auto assessed=assess_host_final_proposal(*proposal,baseline,owners,fixed,*context,permissions,receipts);
-    if(!assessed)return out;
-    out.choice=uses_experimental_host_search(engine.id)?
-        choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total):
-        dispatch_registered_engine(engine,[&]{
-            return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
-        },[]()->std::optional<SearchFinalChoice>{return {};},[]()->std::optional<SearchFinalChoice>{
-            return SearchFinalChoice::seed;
-        },[&]{
-            return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
+    if(out.search.cancelled||stopped()){out.search.cancelled=true;return out;}
+    if(balance_selection){
+        const auto fixed_measurement=m08_frozen::measure_native_gold_proximity(fixed.measured_fixed,requested,true);
+        const auto fixed_rank=balance_rank(fixed_measurement);
+        const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed_target,fixed_target);
+        if(!fixed_rank||!fixed_balanced){out.search.no_improvement=true;return out;}
+        std::optional<BalanceRank> best;
+        // Exact identity sorting makes equal-rank outcomes independent of
+        // seed completion order (parallel and serial use the same tie rule).
+        std::sort(balance_pool.begin(),balance_pool.end(),[](const auto& a,const auto& b){
+            return a.first.candidate_identity<b.first.candidate_identity;
         });
-    if(!out.choice)return out;
-    if(uses_experimental_host_search(engine.id)&&
-       (*out.choice!=SearchFinalChoice::refined||
-        proposal->anchor.draft.candidate_identity==proposal->candidate.draft.candidate_identity)) {
-        out.search.no_improvement=true;
-        out.choice.reset();
-        return out;
+        const auto strategy=adapt_v1_final_proposal(out.search,stream);
+        for(const auto& [draft,receipt]:balance_pool){
+            if(stopped()){out.search.cancelled=true;return out;}
+            if(!receipt||!receipt->context||!receipt->context->matches(*context))continue;
+            const auto measured=balance_rank(receipt->proximity);
+            if(!measured||!balance_eligible(*fixed_rank,*measured)||
+               (best&&!balance_beats(*best,*measured)))continue;
+            // Each offered graph still needs authentic host coordinates and
+            // an unambiguous owner-bound receipt. A refined graph uses the
+            // verified strategy anchor when its own seed inventory is absent.
+            std::optional<HostFinalAssessment> verified;
+            bool seed=true;
+            if(auto inventory=std::invoke(coordinates,draft)){
+                const EngineFinalProposal offer{{draft,receipt->ticket},{draft,receipt->ticket},*inventory};
+                verified=assess_host_final_proposal(offer,baseline,owners,fixed,*context,permissions,receipts);
+            }
+            if(!verified&&strategy){
+                const EngineFinalProposal offer{strategy->anchor,{draft,receipt->ticket},strategy->coordinates};
+                verified=assess_host_final_proposal(offer,baseline,owners,fixed,*context,permissions,receipts);
+                seed=draft.candidate_identity==strategy->anchor.draft.candidate_identity;
+            }
+            if(!verified||!(verified->candidate_total.balanced_target<*fixed_balanced))continue;
+            best=*measured;
+            out.choice=seed?SearchFinalChoice::seed:SearchFinalChoice::refined;
+            out.selected_candidate=draft;
+            out.selected_evidence=*verified->candidate_evidence;
+            out.total=verified->candidate_total;
+        }
+        balance_pool.clear();
+        if(!best){out.search.no_improvement=true;return out;}
+        out.search.no_improvement=false;
+        out.balance_selected=true;
+    }else{
+        if(out.search.cancelled||out.search.no_improvement)return out;
+        if(engine.id==EngineId::qualification_probe)return out;
+        if(uses_shared_refinement(engine.id)&&!out.search.refinement)return out;
+        if(uses_experimental_host_search(engine.id)&&!out.search.host_strategy_proposal)return out;
+        if(engine.id==EngineId::qualification_seed&&!out.search.screen.winner)return out;
+        if(stopped()){out.search.cancelled=true;out.search.refinement.reset();out.search.original_anchor.reset();return out;}
+        std::optional<CoordinateInventory> qualification_anchor;
+        if(engine.id==EngineId::qualification_seed) {
+            const auto i=*out.search.screen.winner;
+            if(i>=stream.size()||!stream[i].candidate)return {};
+            qualification_anchor=std::invoke(coordinates,*stream[i].candidate);
+            if(!qualification_anchor){out.search.refinement_unavailable=true;return out;}
+        }
+        const auto proposal=uses_shared_refinement(engine.id)||uses_experimental_host_search(engine.id)?
+            adapt_v1_final_proposal(out.search,stream):
+            adapt_qualification_seed_proposal(out.search,stream,*qualification_anchor);
+        if(!proposal)return {};
+        auto assessed=assess_host_final_proposal(*proposal,baseline,owners,fixed,*context,permissions,receipts);
+        if(!assessed)return out;
+        out.choice=uses_experimental_host_search(engine.id)?
+            choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total):
+            dispatch_registered_engine(engine,[&]{
+                return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
+            },[]()->std::optional<SearchFinalChoice>{return {};},[]()->std::optional<SearchFinalChoice>{
+                return SearchFinalChoice::seed;
+            },[&]{
+                return choose_final_diagnostic(assessed->anchor_total,assessed->candidate_total);
+            });
+        if(!out.choice)return out;
+        if(uses_experimental_host_search(engine.id)&&
+           (*out.choice!=SearchFinalChoice::refined||
+            proposal->anchor.draft.candidate_identity==proposal->candidate.draft.candidate_identity)) {
+            out.search.no_improvement=true;
+            out.choice.reset();
+            return out;
+        }
+        const bool refined=*out.choice==SearchFinalChoice::refined;
+        const auto& final_draft=refined?proposal->candidate.draft:proposal->anchor.draft;
+        const auto final_evidence=refined?assessed->candidate_evidence:assessed->anchor_evidence;
+        const auto& final_total=refined?assessed->candidate_total:assessed->anchor_total;
+        const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed_target,fixed_target);
+        if(!fixed_balanced)return {};
+        if(!(final_total.balanced_target<*fixed_balanced)){out.search.no_improvement=true;out.choice.reset();return out;}
+        out.selected_candidate=final_draft;out.selected_evidence=*final_evidence;out.total=final_total;
+        assessed.reset();
+    
     }
-    const bool refined=*out.choice==SearchFinalChoice::refined;
-    const auto& final_draft=refined?proposal->candidate.draft:proposal->anchor.draft;
-    const auto final_evidence=refined?assessed->candidate_evidence:assessed->anchor_evidence;
-    const auto& final_total=refined?assessed->candidate_total:assessed->anchor_total;
-    const auto fixed_balanced=m10_frozen::balanced_native_target_loss(fixed_target,fixed_target);
-    if(!fixed_balanced)return {};
-    if(!(final_total.balanced_target<*fixed_balanced)){out.search.no_improvement=true;out.choice.reset();return out;}
-    out.selected_candidate=final_draft;out.selected_evidence=*final_evidence;out.total=final_total;
+    const auto final_draft=*out.selected_candidate;
     if(gold_diagnostic)*gold_diagnostic=project_native_gold_ledger(
         baseline,final_draft,owners,fixed,*context,requested,receipts);
     if(attempt_trace)if(const auto execution=attempt_trace->latest_execution(final_draft.candidate_identity)) {
@@ -356,12 +417,11 @@ template<class Coordinates>
                     "strategy ranking comparator detail not captured");
     }
     // Release exploratory evidence before the independent replay.
-    assessed.reset();
     receipts.clear();
     if(out.total_attempts()>=budget.total_attempts)return {};
     ++out.fresh_attempts;
     const auto fresh_started=std::chrono::steady_clock::now();
-    out.fresh=FreshNativeReplay::execute(baseline,final_draft,*final_evidence,owners,originals,
+    out.fresh=FreshNativeReplay::execute(baseline,final_draft,*out.selected_evidence,owners,originals,
         fixed,spec,generation,amount,requested,independent_ceiling,file_based_lra_policy_attested,cancellation);
     out.fresh_elapsed_us=std::chrono::duration_cast<std::chrono::microseconds>(
         std::chrono::steady_clock::now()-fresh_started).count();

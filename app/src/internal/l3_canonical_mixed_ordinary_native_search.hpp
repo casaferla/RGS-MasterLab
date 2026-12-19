@@ -38,7 +38,7 @@ struct MixedOrdinaryNativeSearch final {
     IncumbentPreview* preview=nullptr,EngineSelection engine={},const char** diagnostic_stage=nullptr,
     OperatingHeadroomExperiment* headroom_experiment=nullptr,HostAttemptTrace* attempt_trace=nullptr,
     std::optional<NativeGoldLedger>* gold_diagnostic=nullptr,
-    std::optional<NativeDynamicsSeedAudit>* dynamics_seed_diagnostic=nullptr) {
+    std::optional<NativeDynamicsSeedAudit>* dynamics_seed_diagnostic=nullptr,bool balance_selection=false) {
     if(gold_diagnostic)gold_diagnostic->reset();
     if(dynamics_seed_diagnostic)dynamics_seed_diagnostic->reset();
     const auto stage=[&](const char* value){if(diagnostic_stage)*diagnostic_stage=value;};
@@ -154,7 +154,7 @@ struct MixedOrdinaryNativeSearch final {
             if(auto anchor=out.stream.anchor_for(selected))return anchor;
             if(!uses_v2_seed_generation(engine.id))return {};
             return v2_complement_anchor(seed_request,out.stream,selected,authority,cancellation);
-        },cancellation,parallel,preview,engine,attempt_trace,gold_diagnostic);
+        },cancellation,parallel,balance_selection?nullptr:preview,engine,attempt_trace,gold_diagnostic,balance_selection);
     if(!out.experiment)return {};
     stage("completed");
     return out;

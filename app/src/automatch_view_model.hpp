@@ -165,6 +165,7 @@ public:
     // the CURRENT ordinary owner, not a simultaneous multi-domain request.
     // Successive explicit Apply operations implement the sequential path.
     Q_INVOKABLE bool startJoint();
+    Q_INVOKABLE bool startBalance();
     Q_INVOKABLE bool startDomain(int domain);
     // Explicit native entry for research and regression tests.
     bool start(double total,double tonal,double dynamics,double stereo,
@@ -189,7 +190,7 @@ private:
             (rpInterventionActivity_&&rpInterventionActivity_->load(std::memory_order_acquire));
     }
     [[nodiscard]] bool owner()const;
-    bool start_impl(double total,double tonal,double dynamics,double stereo,double loudness,double ceiling,bool canonical,bool direct_endpoint=false);
+    bool start_impl(double total,double tonal,double dynamics,double stereo,double loudness,double ceiling,bool canonical,bool direct_endpoint=false,bool balance_selection=false);
     [[nodiscard]] bool canonical_selected()const noexcept{return canonicalSelected_;}
     [[nodiscard]] bool can_change_canonical_history(bool redo) const;
     bool change_canonical_history(bool redo);

@@ -1599,6 +1599,16 @@ ApplicationWindow {
             resultsRequested = true
             return true
         }
+        function startBalance() {
+            const match = root.appAutoMatchModel
+            if (!root.endpointDirectMode || !amountsEditable || !match || !match.canStart
+                || typeof match.startBalance !== "function") return false
+            if (match.startBalance() !== true) return false
+            lastEndpointIndex = 0
+            historyRequested = false
+            resultsRequested = true
+            return true
+        }
         function endpointSelected(index) {
             if (root.endpointDirectMode)
                 return lastEndpointIndex === 0 || lastEndpointIndex === index
@@ -3324,7 +3334,7 @@ ApplicationWindow {
                             readonly property int commonDomainDiameter: 52
                             readonly property int commonMainDiameter: 58
                             readonly property int commonRowHeight: 72
-                            readonly property int directDomainColumnGap: 12
+                            readonly property int directDomainColumnGap: 36
                             // AH upper row is staggered by half a four-column cell.
                             readonly property int commonMainWidth: 76
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
@@ -3988,6 +3998,27 @@ ApplicationWindow {
                                             Layout.minimumHeight: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonRowHeight : 0
                                         }
                                     }
+                                }
+                                StudioButton {
+                                    id: balanceAction
+                                    objectName: "autoMatchBalance"
+                                    parent: adaptiveContextWorkspace
+                                    visible: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel
+                                             && typeof root.appAutoMatchModel.startBalance === "function"
+                                    enabled: visible && autoMatchAmounts.amountsEditable && root.appAutoMatchModel.canStart
+                                    x: commonDomainGrid.mapToItem(parent, commonDomainGrid.width/2, 0).x-width/2
+                                    y: commonDomainGrid.mapToItem(parent, 0, commonDomainGrid.height/2).y-height/2
+                                    width: 56
+                                    height: 24
+                                    z: 3
+                                    text: "Balance"
+                                    minimumControlWidth: 0
+                                    contentPadding: 3
+                                    accentColor: root.accent
+                                    onClicked: autoMatchAmounts.startBalance()
+                                    StudioTooltipDwell { id: balanceDwell; anchors.fill: parent }
+                                    ToolTip.visible: balanceDwell.ready
+                                    ToolTip.text: "Improve the weakest measured domains while preserving the current overall mean."
                                 }
                                 RowLayout {
                                     id: directMatchActions

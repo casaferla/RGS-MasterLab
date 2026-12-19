@@ -100,6 +100,8 @@ struct QtDiagnosticResult final {
         experiment.existing_instance_ordinary&&!experiment.recover_legacy_ordinary;
     if(!selected_engine||(experiment.engine.id!=EngineId::v1&&!native_v2)||
        (experiment.allow_experimental_v2_fallback&&(!native_v2||!uses_experimental_host_search(experiment.engine.id))))return out;
+    if(experiment.balance_selection&&(!experiment.mixed_ordinary_search||!experiment.existing_instance_ordinary||
+       experiment.allow_experimental_v2_fallback||!std::all_of(policy.requested.begin(),policy.requested.end(),[](bool v){return v;})))return out;
     out.existing_instance_search=experiment.existing_instance_ordinary;
     out.mixed_ordinary_search=experiment.mixed_ordinary_search;
     if(experiment.mixed_ordinary_search&&!experiment.existing_instance_ordinary)return out;
@@ -237,7 +239,7 @@ struct QtDiagnosticResult final {
             policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
             policy.file_based_lra_policy_attested,experiment.budget,permissions,allocate,protected_ids,
             experiment.p2_coordinates,cancellation,parallel,preview,experiment.engine,&mixedStage,
-            nullptr,trace.get(),traceDynamics?&gold:nullptr,traceDynamics?&dynamicsAudit:nullptr);
+            nullptr,trace.get(),traceDynamics?&gold:nullptr,traceDynamics?&dynamicsAudit:nullptr,experiment.balance_selection);
         reportTrace();
         if(traceDynamics) {
             if(!dynamicsAudit)qInfo("Canonical dynamics seed bank: not observed");
@@ -329,6 +331,9 @@ struct QtDiagnosticResult final {
     }else out.search=run_scheduled_native_search(*baseline,owners,*pair.value(),*fixed,spec,policy.exact_generation,
         policy.amount,policy.requested,policy.independent_ceiling_db_tp,policy.file_based_lra_policy_attested,
         experiment,permissions,allocate,protected_ids,cancellation,parallel,preview);
+    if(experiment.balance_selection)
+        qInfo("AutoMatch Balance: signed weakest-first / non-decreasing four-domain mean; measured winner=%s",
+            out.search&&out.search->experiment.balance_selected?"yes":"no");
     canonical_owner_trace("worker bounded search returned");
     out.search_ms=native_elapsed_ms(start);
     // Outside the ordinary search budget; deliberately bounded four-arm

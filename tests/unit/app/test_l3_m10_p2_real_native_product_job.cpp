@@ -1,3 +1,4 @@
+#include "internal/l3_canonical_balance_policy.hpp"
 #include "internal/l3_canonical_host_final_assessment.hpp"
 #include "internal/l3_canonical_host_engine_result_shape.hpp"
 #include "internal/l3_canonical_gain_hypotheses.hpp"
@@ -1538,6 +1539,20 @@ private slots:
         archive.observe(fixed,{1.0,1.0,std::nullopt,std::nullopt});
         QCOMPARE(archive.frontier.size(),std::size_t{1});
         QCOMPARE(archive.observed,std::size_t{5});
+    }
+    void canonicalBalanceRanksMeasuredTradeoffs() {
+        using canonical::BalanceRank;
+        const BalanceRank fixed{{15.,45.,65.,98.},{1.,1.,1.,1.},223.};
+        const BalanceRank improved{{21.,44.,63.,98.},{1.,1.,1.,1.},226.};
+        const BalanceRank lowerMean{{21.,40.,55.,96.},{1.,1.,1.,1.},212.};
+        const BalanceRank lowerWeakest{{14.,50.,75.,99.},{1.,1.,1.,1.},238.};
+        const BalanceRank otherCoverage{{21.,44.,63.,98.},{1.,0.9,1.,1.},226.};
+        QVERIFY(canonical::balance_eligible(fixed,improved));
+        QVERIFY(!canonical::balance_eligible(fixed,fixed));
+        QVERIFY(!canonical::balance_eligible(fixed,lowerMean));
+        QVERIFY(!canonical::balance_eligible(fixed,lowerWeakest));
+        QVERIFY(!canonical::balance_eligible(fixed,otherCoverage));
+        QVERIFY(!canonical::balance_rank(a::m08_frozen::NativeProximityPopulationResult{}));
     }
     void canonicalResidualRoutesMatchM07BindingIds() {
         using S=canonical::Slot;
