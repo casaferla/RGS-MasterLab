@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - staging/l3-windows-product-artifact-20261126
+      - staging/engine-v2-v3-product-no-ci-20261218
   workflow_dispatch:
     inputs:
       music_profile:
