@@ -295,7 +295,7 @@ class P2RealNativeProductTest final:public QObject {
             const auto fixedAssessment=a::m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
             std::string fixedTargetDetail;
             for(std::size_t domain=0;domain<4U;++domain)
-                qInfo("Engine Fixed domain %zu corrective=%d coverage=%.12g",domain,
+                qInfo("Engine Fixed domain %zu corrective=%d coverage=%.17g",domain,
                     fixedAssessment.corrective[domain]?1:0,fixedAssessment.coverage[domain].value_or(-1.0));
             const auto fixedTarget=a::m10_frozen::diagnostic_native_target_loss(
                 fixed,fixed.measured_fixed,amount,fixedAssessment.corrective,&fixedTargetDetail);
@@ -4946,11 +4946,21 @@ private slots:
             const double nm=noise(),ns=noise();
             const double bass=0.075*std::sin(2.0*std::numbers::pi*55.0*t);
             const double tone=0.05*std::sin(2.0*std::numbers::pi*1200.0*t);
-            const double mid=0.095*nm+bass+tone;
+            // Deliberate, separated broadband attacks on actual PCM. The
+            // previous smooth envelope left the native Dynamics population
+            // at its minimum coverage boundary (CI 689). Provide real
+            // P04 events with pre-attack and sustain context on both sources.
+            const double pulseTime=std::fmod(t+0.37,0.73);
+            const double attack=0.008;
+            const double decay=0.060;
+            const double burst=pulseTime<attack?pulseTime/attack:
+                (pulseTime<attack+decay?1.0-(pulseTime-attack)/decay:0.0);
+            const double broadband=(0.095+0.205*burst)*nm;
+            const double mid=broadband+bass+tone;
             const double side=0.055*ns+0.025*std::sin(2.0*std::numbers::pi*1171.0*t);
             (*sl.value())[i]=envelope*(mid+side);
             (*sr.value())[i]=envelope*(mid-side);
-            const double targetMid=0.095*nm+bass+1.25*tone;
+            const double targetMid=broadband+bass+1.25*tone;
             (*gl.value())[i]=1.42*targetEnvelope*(targetMid+1.15*side);
             (*gr.value())[i]=1.42*targetEnvelope*(targetMid-1.15*side);
         }
