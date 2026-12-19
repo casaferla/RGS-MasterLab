@@ -362,6 +362,10 @@ class P2RealNativeProductTest final:public QObject {
                    result->search.screen.trials.size()!=result->host_trial_calls){
                 failure=std::string{name}+": strategy budget ledger did not reconcile";return false;
             }
+            if(accounting->pareto.observed==0U||accounting->pareto.observed>result->host_trial_calls||
+               accounting->pareto.frontier.empty()){
+                failure=std::string{name}+": measured Pareto diagnostics missing";return false;
+            }
             if(engine->id==canonical::EngineId::hybrid&&
                (accounting->v3_cap!=accounting->v3_probes+accounting->v3_nomination||
                 accounting->v21_cap+accounting->v3_cap!=accounting->refinement_cap)){
@@ -374,6 +378,13 @@ class P2RealNativeProductTest final:public QObject {
             }
             if(result->authorizes_apply()){failure=std::string{name}+": diagnostic strategy authorizes Apply";return false;}
             const bool v3Family=engine->id==canonical::EngineId::v3||engine->id==canonical::EngineId::hybrid;
+            if(v3Family&&(accounting->v3_axes_inventory!=inventory.bindings.size()||
+               accounting->v3_axes_planned!=inventory.bindings.size()||
+               accounting->v3_axes_attempted!=inventory.bindings.size()||
+               accounting->v3_axes_admitted>accounting->v3_axes_attempted||
+               accounting->nomination_projection_cap>18U*accounting->v3_axes_admitted)){
+                failure=std::string{name}+": selective V3 axis ledger mismatch";return false;
+            }
             if(v3Family&&accounting->v3_probes==0U){
                 failure=std::string{name}+": V3 native probe route not exercised";return false;
             }
@@ -1497,8 +1508,36 @@ private slots:
         const auto guided=canonical::experimental_v21_guided_axis(
             pending,inventory,residuals,fixed,current);QVERIFY(guided);
         QCOMPARE(*guided,std::size_t{0});
+        // Family coverage must survive a large Tonal inventory. Only
+        // eight directions are scheduled; the full inventory stays intact.
+        for(std::size_t i=0;i<10U;++i)inventory.bindings.push_back(inventory.bindings.front());
+        const auto axes=canonical::experimental_select_axes(inventory,residuals,fixed,current,8U);
+        QCOMPARE(axes.size(),std::size_t{8});
+        QCOMPARE(axes.front(),std::size_t{0});
+        QCOMPARE(axes[1],std::size_t{1});
+        auto sorted=axes;std::sort(sorted.begin(),sorted.end());
+        QVERIFY(std::adjacent_find(sorted.begin(),sorted.end())==sorted.end());
+        QCOMPARE(inventory.bindings.size(),std::size_t{12});
+        QVERIFY(canonical::experimental_inventory_geometry(inventory));
+        QVERIFY(!canonical::experimental_probe_geometry(inventory));
         residuals[0].weighted_loss=0.0;
+        QVERIFY(canonical::experimental_select_axes(inventory,residuals,fixed,current,8U).empty());
         QVERIFY(!a::balanced_residual_attribution(residuals,fixed,current));
+    }
+    void experimentalMeasuredParetoKeepsTradeoffsAndTies() {
+        using Archive=canonical::SearchExperiment::ExperimentalMeasuredPareto;
+        Archive archive;
+        const Archive::Losses fixed{10.0,10.0,std::nullopt,std::nullopt};
+        archive.observe(fixed,{2.0,5.0,std::nullopt,std::nullopt});
+        archive.observe(fixed,{5.0,2.0,std::nullopt,std::nullopt});
+        archive.observe(fixed,{6.0,6.0,std::nullopt,std::nullopt});
+        archive.observe(fixed,{2.0,5.0,std::nullopt,std::nullopt});
+        archive.observe(fixed,{0.0,std::nullopt,std::nullopt,std::nullopt});
+        QCOMPARE(archive.observed,std::size_t{4});
+        QCOMPARE(archive.frontier.size(),std::size_t{3});
+        archive.observe(fixed,{1.0,1.0,std::nullopt,std::nullopt});
+        QCOMPARE(archive.frontier.size(),std::size_t{1});
+        QCOMPARE(archive.observed,std::size_t{5});
     }
     void canonicalResidualRoutesMatchM07BindingIds() {
         using S=canonical::Slot;

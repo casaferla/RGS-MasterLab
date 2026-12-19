@@ -9,6 +9,8 @@
 #include "l3_canonical_mbeq_repair.hpp"
 #include "l3_canonical_tonal_gain_round.hpp"
 #include "l3_canonical_search_final_choice.hpp"
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
 
@@ -46,13 +48,55 @@ struct SearchExperiment final {
     std::optional<MbeqRepairRound> mbeq_repairs;
     std::shared_ptr<const HostStrategyProposal> host_strategy_proposal;
     // Unique host evaluations; cached receipts are not new evaluations.
+    // Descriptive measured-only Pareto archive in loss space. Ties
+    // are not dominance. No pruning, rank override or extra native render.
+    struct ExperimentalMeasuredPareto final {
+        using Losses=std::array<std::optional<double>,4>;
+        std::size_t observed{};
+        std::vector<Losses> frontier;
+        [[nodiscard]] static bool dominates(const Losses& a,const Losses& b) noexcept {
+            bool strict=false;
+            for(std::size_t i=0;i<a.size();++i) {
+                if(a[i].has_value()!=b[i].has_value())return false;
+                if(!a[i])continue;
+                if(!std::isfinite(*a[i])||!std::isfinite(*b[i])||*a[i]>*b[i])return false;
+                strict=strict||*a[i]<*b[i];
+            }
+            return strict;
+        }
+        void observe(const Losses& fixed,const Losses& point) {
+            bool any=false;
+            for(std::size_t i=0;i<fixed.size();++i) {
+                if(fixed[i].has_value()!=point[i].has_value())return;
+                if(!point[i])continue;
+                if(!std::isfinite(*point[i])||*point[i]<0.0||
+                   !std::isfinite(*fixed[i])||*fixed[i]<0.0)return;
+                any=true;
+            }
+            if(!any)return;
+            ++observed;
+            if(std::any_of(frontier.begin(),frontier.end(),[&](const auto& prior){
+                return dominates(prior,point);
+            }))return;
+            frontier.erase(std::remove_if(frontier.begin(),frontier.end(),[&](const auto& prior){
+                return dominates(point,prior);
+            }),frontier.end());
+            frontier.push_back(point);
+        }
+    };
     struct ExperimentalBudget final {
         std::size_t refinement_cap{},v3_cap{},v3_probes{},v3_nomination{},v21_cap{},v21_attempts{};
         std::size_t nomination_projections{},nomination_projection_cap{};
+        std::size_t v3_axes_inventory{},v3_axes_planned{},v3_axes_attempted{},v3_axes_admitted{};
+        ExperimentalMeasuredPareto pareto;
         [[nodiscard]] bool reconciled() const noexcept {
             return v3_probes+v3_nomination<=v3_cap&&v21_attempts<=v21_cap&&
                 v3_cap+v21_cap<=refinement_cap&&v3_nomination<=1U&&
-                nomination_projections<=nomination_projection_cap;
+                nomination_projections<=nomination_projection_cap&&
+                v3_axes_planned<=v3_axes_inventory&&v3_axes_planned<=8U&&
+                v3_axes_attempted<=v3_axes_planned&&v3_axes_admitted<=v3_axes_attempted&&
+                v3_probes<=v3_axes_attempted&&nomination_projection_cap<=18U*v3_axes_admitted&&
+                pareto.frontier.size()<=pareto.observed;
         }
     };
     std::shared_ptr<ExperimentalBudget> experimental_budget;

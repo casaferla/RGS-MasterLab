@@ -57,3 +57,14 @@ Use [CI668](https://github.com/casaferla/RGS-MasterLab/actions/runs/50335672277)
 
 After Engine plus addendum: Overtone ZIP, then AM-QA/Local QA Runner, then one artifact. All remain pending; their requirements, evidence and existing HOLDs must be respected. No CI merely to receive this addendum.
 
+
+## CI697 candidate — bounded host refinement consolidated (NON-FQ)
+
+Baseline CI696 completed successfully on exact `f7d90d04234ba1f444986391118b16950d06886c` ([run 50476710861](https://github.com/casaferla/RGS-MasterLab/actions/runs/50476710861)). This candidate is not yet qualified. It preserves the V2 default, independently budgeted V2 fallback, experimental menu, native owner/receipt/fresh replay and all HOLDs.
+
+- V3: select at most eight legal directions subject to the same host render cap, prioritizing observed residuals and family coverage, including legal MBEQ gain coordinates. An actually admitted subset of at least two enters the existing multi-secant model. Omitted/refused directions remain unchanged; full original inventory is retained for final assessment. One bounded nomination and at most one independent fresh replay; no rejected observation enters projection. No candidate means explicit V2 fallback, not an anchor witness.
+- V2.1: retain the existing iso-level path, add bounded measured full-inventory refinement for unsupported iso geometry/domain requests, target-oriented Loudness and a second Tonal pass if budget remains. Use canonical total/target improvement and native admission for the measured follow-up. No target, ceiling, ownership or DSP policy changes.
+- A/B/F/G/H diagnostics: enable the existing bounded native lifecycle trace and authenticated signed Gold ledger on the actual owner route (opt-in), with explicit unavailable entries and per-domain Fixed comparison. Report actual admitted/attempted/planned/full axes, host charges, projections and descriptive measured-only Pareto counts with exact scope/coverage. No ranking or admission change by Pareto, no additional renders or hidden budget expansion. Hybrid releases unused V3 allocation only after V3 terminates. A bounded non-improving search does not establish physical/reference infeasibility.
+- Native witness checks remain intact, including distinct improving V2.1, V3/hybrid improvement or explicit safe fallback, authenticated full replay and no Apply authority. Added scheduling/geometry, axis-accounting and Pareto trade-off checks.
+
+Limits: these changes are an incremental functional integration, NOT proof of all eight findings on music. Full B2 producer-to-ranking provenance, separate Research/Product multiscale tonal variants, broader empirical DSP bank alternatives, and independent private-track effectiveness are not demonstrated by this candidate. No claim of musical or FQ superiority is made. Local QA and Overtone model availability must be verified separately; no physical listening authorized.

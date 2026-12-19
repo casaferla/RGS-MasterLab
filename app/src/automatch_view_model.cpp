@@ -548,6 +548,21 @@ QString AutoMatchViewModel::verification_diagnostics_text()const {
             .arg(view.format().sample_rate().value()).arg(view.format().channel_count()).arg(view.frame_count().value());
         report+=QStringLiteral("Elapsed search: %1\n").arg(elapsed_time_text());
         report+=can::search_ledger_text(*diagnostic)+QLatin1Char('\n');
+        const auto appendExperimental=[&](const can::SearchExperiment::ExperimentalBudget& b){
+            report+=QStringLiteral("Experimental axes (admitted/attempted/planned/full): %1/%2/%3/%4\n")
+                .arg(static_cast<qulonglong>(b.v3_axes_admitted)).arg(static_cast<qulonglong>(b.v3_axes_attempted))
+                .arg(static_cast<qulonglong>(b.v3_axes_planned)).arg(static_cast<qulonglong>(b.v3_axes_inventory));
+            report+=QStringLiteral("Experimental refinement: V3 probes %1 + nomination %2 / %3; V2.1 %4 / %5; total cap %6\n")
+                .arg(static_cast<qulonglong>(b.v3_probes)).arg(static_cast<qulonglong>(b.v3_nomination))
+                .arg(static_cast<qulonglong>(b.v3_cap)).arg(static_cast<qulonglong>(b.v21_attempts))
+                .arg(static_cast<qulonglong>(b.v21_cap)).arg(static_cast<qulonglong>(b.refinement_cap));
+            report+=QStringLiteral("Nomination projections %1/%2; measured Pareto %3/%4; global reference feasibility not established\n")
+                .arg(static_cast<qulonglong>(b.nomination_projections)).arg(static_cast<qulonglong>(b.nomination_projection_cap))
+                .arg(static_cast<qulonglong>(b.pareto.frontier.size())).arg(static_cast<qulonglong>(b.pareto.observed));
+        };
+        if(diagnostic->experimental_fallback_budget)appendExperimental(*diagnostic->experimental_fallback_budget);
+        else if(diagnostic->search&&diagnostic->search->experiment.search.experimental_budget)
+            appendExperimental(*diagnostic->search->experiment.search.experimental_budget);
         // Identify the launch mode separately from actual companion work:
         // a requested AM-PAR run can legitimately fall back to serial.
 #if defined(_WIN32) && defined(_M_X64)

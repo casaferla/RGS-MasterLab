@@ -62,9 +62,9 @@ struct ExperimentalCandidate final {
 }
 
 [[nodiscard]] inline std::optional<std::pair<std::vector<double>,std::vector<int>>>
-experimental_probe_geometry(const CoordinateInventory& inventory) {
+experimental_inventory_geometry(const CoordinateInventory& inventory) {
     const auto n=inventory.bindings.size();
-    if(n<2U||n>8U)return {};
+    if(n==0U||n>m10_frozen::kMaxActiveCoordinates)return {};
     std::vector<double> radii;
     std::vector<int> signs;
     radii.reserve(n);signs.reserve(n);
@@ -85,6 +85,80 @@ experimental_probe_geometry(const CoordinateInventory& inventory) {
         radii.push_back(radius);signs.push_back(sign);
     }
     return std::pair{std::move(radii),std::move(signs)};
+}
+
+// The research model remains 2–8 dimensional; the host inventory may
+// contain many more legal coordinates (including MBEQ band gains).
+[[nodiscard]] inline std::optional<std::pair<std::vector<double>,std::vector<int>>>
+experimental_probe_geometry(const CoordinateInventory& inventory) {
+    if(inventory.bindings.size()<2U||inventory.bindings.size()>8U)return {};
+    return experimental_inventory_geometry(inventory);
+}
+
+[[nodiscard]] inline std::optional<CandidateDraft> experimental_inventory_draft(
+    const Baseline& baseline,const CandidateDraft& anchor,const CoordinateInventory& inventory,
+    const std::vector<double>& radii,const std::vector<double>& fractions) {
+    const auto n=inventory.bindings.size();
+    if(!n||n>m10_frozen::kMaxActiveCoordinates||radii.size()!=n||fractions.size()!=n)return {};
+    std::vector<double> u;u.reserve(n);
+    for(std::size_t j=0;j<n;++j) {
+        const auto& b=inventory.bindings[j];
+        if(!std::isfinite(radii[j])||radii[j]<=0.0||
+           !std::isfinite(fractions[j])||std::abs(fractions[j])>1.0)return {};
+        if(fractions[j]==0.0){u.push_back(b.initial_u);continue;}
+        const auto v=b.transform.to_normalized(b.initial_physical+radii[j]*fractions[j]);
+        if(!v)return {};
+        u.push_back(*v);
+    }
+    return decode_coordinates(baseline,anchor,inventory,u);
+}
+
+// Reserve one direction per available family before spending remaining
+// projections on the same family. Rank by observed residual contributions,
+// then normalized correction and stable inventory ordinal. No oracle.
+[[nodiscard]] inline std::vector<std::size_t> experimental_select_axes(
+    const CoordinateInventory& inventory,const BindingResiduals& residuals,
+    const m10_frozen::TargetCost& fixed,const m10_frozen::TargetCost& current,
+    std::size_t limit) {
+    const auto attribution=balanced_residual_attribution(residuals,fixed,current);
+    if(!attribution)return {};
+    std::array<double,7> weights{};
+    std::array<bool,7> available{};
+    std::vector<std::size_t> pending,selected;
+    for(std::size_t i=0;i<inventory.bindings.size();++i) {
+        const auto slot=slot_index(inventory.bindings[i].request.slot);
+        if(!slot)return {};
+        available[*slot]=true;pending.push_back(i);
+    }
+    for(std::size_t i=0;i<attribution->contributions.size();++i) {
+        const auto routes=residual_routes(m07_frozen::kBindings[i].binding_id);
+        std::size_t eligible=0U;
+        for(std::size_t slot=0;slot<weights.size();++slot)
+            if(available[slot]&&routes[slot])++eligible;
+        if(!eligible)continue;
+        const double share=attribution->contributions[i]/static_cast<double>(eligible);
+        for(std::size_t slot=0;slot<weights.size();++slot)
+            if(available[slot]&&routes[slot])weights[slot]+=share;
+    }
+    std::array<std::size_t,7> used{};
+    while(!pending.empty()&&selected.size()<limit) {
+        auto best=pending.begin();
+        const auto key=[&](std::size_t i){
+            const auto& b=inventory.bindings[i];const auto slot=*slot_index(b.request.slot);
+            return std::pair{weights[slot]/(1.0+static_cast<double>(used[slot])),
+                std::abs(b.initial_u-b.reference_u)};
+        };
+        // First pass: diversify actual legal families, then refine within them.
+        for(auto it=pending.begin();it!=pending.end();++it) {
+            const auto si=*slot_index(inventory.bindings[*it].request.slot);
+            const auto sb=*slot_index(inventory.bindings[*best].request.slot);
+            if((used[si]==0U&&used[sb]!=0U)||
+               ((used[si]==0U)==(used[sb]==0U)&&key(*it)>key(*best)))best=it;
+        }
+        ++used[*slot_index(inventory.bindings[*best].request.slot)];
+        selected.push_back(*best);pending.erase(best);
+    }
+    return selected;
 }
 
 [[nodiscard]] inline bool experimental_receipt_usable(
@@ -108,11 +182,19 @@ template<class Evaluate,class Coordinates>
        request.budget.peak_repair_attempts||request.budget.tonal_gain_attempts||
        request.budget.mbeq_repair_attempts)return {};
     SearchExperiment out;
+    auto& accounting=*(out.experimental_budget=std::make_shared<SearchExperiment::ExperimentalBudget>());
+    const auto observe=[&](const CandidateDraft& draft,const std::optional<NativeDraftQualification>& observed) {
+        if(!observed||!experimental_receipt_usable(*observed,draft)||
+           !observed->context||!observed->context->matches(context)||
+           observed->target.effective_coverage!=request.fixed.effective_coverage)return;
+        accounting.pareto.observe(request.fixed.domain_loss,observed->target.domain_loss);
+    };
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto screen=screen_canonical_seeds(request.stream,request.fixed,
         request.budget.seed_attempts,[&](const CandidateDraft& draft) {
             ++out.qualification_attempts;
-            return std::invoke(evaluate,draft);
+            auto measured=std::invoke(evaluate,draft);
+            observe(draft,measured);return measured;
         },cancellation);
     if(!screen)return {};
     out.screen=*screen;
@@ -138,8 +220,6 @@ template<class Evaluate,class Coordinates>
         static_cast<std::size_t>(request.budget.refinement.max_attempts),
         static_cast<std::size_t>(request.budget.total_attempts-request.budget.reserved_fresh_attempts)-
             screen->trials.size());
-    out.experimental_budget=std::make_shared<SearchExperiment::ExperimentalBudget>();
-    auto& accounting=*out.experimental_budget;
     accounting.refinement_cap=refinement_limit;
     std::size_t route_limit=refinement_limit;
     const auto measure_once=[&](const CandidateDraft& draft)->std::optional<NativeDraftQualification> {
@@ -156,10 +236,11 @@ template<class Evaluate,class Coordinates>
         if(refinement_issues>=route_limit)return {};
         seen.push_back(draft.candidate_identity);
         ++refinement_issues;
-        return std::invoke(evaluate,draft);
+        auto measured=std::invoke(evaluate,draft);
+        observe(draft,measured);return measured;
     };
 
-    const auto geometry=experimental_probe_geometry(*inventory);
+    const auto geometry=experimental_inventory_geometry(*inventory);
     if(!geometry){out.refinement_unavailable=true;return out;}
     const auto& radii=geometry->first;
     const auto& signs=geometry->second;
@@ -168,24 +249,88 @@ template<class Evaluate,class Coordinates>
         request.corrective);
     if(!fixed_cost.valid_measured()){out.refinement_unavailable=true;return out;}
 
+    // Measured full-inventory refinement also supports domain-specific
+    // calls and anchors without a legal Input Gain axis. Keep the same
+    // native objective, permission/receipt gate and independent replay.
+    const auto measured_refit=[&](ExperimentalCandidate best,
+        std::vector<double> incumbent)->ExperimentalCandidate {
+        auto best_total=canonical_diagnostic_total(baseline,anchor,best.draft,
+            best.evidence,fixed_population,*inventory);
+        if(!best_total)return best;
+        const auto attempt=[&](std::size_t axis,double value) {
+            if(stopped()||refinement_issues>=route_limit||value==incumbent[axis])return;
+            auto next=incumbent;next[axis]=value;
+            const auto draft=experimental_inventory_draft(baseline,anchor,*inventory,radii,next);
+            if(!draft)return;
+            const auto measured=measure_once(*draft);
+            if(!measured||!experimental_receipt_usable(*measured,*draft))return;
+            const auto total=canonical_diagnostic_total(baseline,anchor,*draft,*measured,
+                fixed_population,*inventory);
+            if(total&&choose_final_diagnostic(*best_total,*total)==SearchFinalChoice::refined) {
+                best={*draft,*measured};best_total=total;incumbent=std::move(next);
+            }
+        };
+        // One residual-guided pass, then explicit L and second Tonal
+        // pass if capacity remains. Later passes can never regress the
+        // measured canonical incumbent. A stopped search proves no
+        // global infeasibility.
+        const auto axes=experimental_select_axes(*inventory,best.evidence.residuals,
+            fixed_cost,best.evidence.target,inventory->bindings.size());
+        for(const auto axis:axes) {
+            if(stopped()||refinement_issues>=route_limit)break;
+            const auto slot=inventory->bindings[axis].request.slot;
+            if(slot==Slot::input_gain||slot==Slot::p2)continue;
+            attempt(axis,static_cast<double>(signs[axis]));
+        }
+        for(const auto axis:axes) {
+            if(stopped()||refinement_issues>=route_limit)break;
+            const auto slot=inventory->bindings[axis].request.slot;
+            if(slot!=Slot::input_gain&&slot!=Slot::p2)continue;
+            // Measured target residual is an orientation, not a headroom
+            // guarantee. The native ceiling / protected gates still decide.
+            int direction=signs[axis];
+            if(const auto ledger=engine_v3::project_host_binding_ledger(receipts,context,
+                fixed_population,best.draft.candidate_identity,best.evidence.ticket))
+                for(const auto& row:ledger->ledger.rows)
+                    if(row.binding_id=="rgsml.reference-match.binding.loudness.l01"&&
+                       row.corrective&&!row.protected_component&&row.required_in_k&&
+                       row.candidate_z&&row.desired_z&&std::isfinite(*row.desired_z-*row.candidate_z))
+                        direction=*row.desired_z>*row.candidate_z?1:-1;
+            attempt(axis,static_cast<double>(direction));
+        }
+        const auto tonal_axes=experimental_select_axes(*inventory,best.evidence.residuals,
+            fixed_cost,best.evidence.target,inventory->bindings.size());
+        for(const auto axis:tonal_axes) {
+            if(stopped()||refinement_issues>=route_limit)break;
+            if(inventory->bindings[axis].request.slot!=Slot::peq)continue;
+            attempt(axis,0.5*static_cast<double>(signs[axis]));
+        }
+        return best;
+    };
+
     const auto run_v21=[&]()->std::optional<ExperimentalCandidate> {
-        if(!std::all_of(context.requested.begin(),context.requested.end(),[](bool value){return value;}))
-            return {};
+        const auto generic=[&] {
+            return measured_refit(ExperimentalCandidate{anchor,anchor_evidence},
+                std::vector<double>(inventory->bindings.size(),0.0));
+        };
+        if(!std::all_of(context.requested.begin(),context.requested.end(),[](bool value){return value;})||
+           inventory->bindings.size()<2U||inventory->bindings.size()>8U)
+            return generic();
         std::optional<std::size_t> gain_axis;
         for(std::size_t i=0;i<inventory->bindings.size();++i) {
             const auto& binding=inventory->bindings[i];
             if(binding.request.slot==Slot::input_gain&&
                binding.request.field==m09_frozen::NativeField::gain_db) {
-                if(gain_axis)return {};
+                if(gain_axis)return generic();
                 gain_axis=i;
             }
         }
         if(!gain_axis||!engine_v3::multi_secant_retained_p2_allowed(
-            baseline,anchor,*inventory,request.permissions,false))return {};
+            baseline,anchor,*inventory,request.permissions,false))return generic();
         const auto target_lufs=anchor_evidence.integrated_lufs;
         const auto anchor_tds=engine_v3::iso_tds_cost(
             fixed_cost.domain_loss,anchor_evidence.target.domain_loss);
-        if(!target_lufs||!std::isfinite(*target_lufs)||!anchor_tds)return {};
+        if(!target_lufs||!std::isfinite(*target_lufs)||!anchor_tds)return generic();
         auto best=ExperimentalCandidate{anchor,anchor_evidence};
         auto best_tds=*anchor_tds;
         std::vector<double> incumbent(inventory->bindings.size(),0.0);
@@ -251,12 +396,14 @@ template<class Evaluate,class Coordinates>
                 }
             }
         }
-        return best;
+        // The iso witness is retained; use only remaining budget for the
+        // actual target-driven full comparison. Preserve a safe earlier
+        // incumbent if the measured follow-up cannot beat it.
+        return measured_refit(std::move(best),std::move(incumbent));
     };
 
     const auto run_v3=[&]()->std::optional<ExperimentalCandidate> {
-        if(!std::all_of(context.requested.begin(),context.requested.end(),[](bool value){return value;})||
-           !engine_v3::multi_secant_retained_p2_allowed(
+        if(!engine_v3::multi_secant_retained_p2_allowed(
                baseline,anchor,*inventory,request.permissions,false))return {};
         // Neutral reference coordinates are regularization anchors, NOT
         // the loudness target. Orient the V3 gain secant with the measured
@@ -291,28 +438,48 @@ template<class Evaluate,class Coordinates>
                 }
             }
         }
-        const auto probes=engine_v3::multi_secant_probes(
-            baseline,anchor,*inventory,v3_radii,v3_signs);
-        if(!probes||probes->size()!=inventory->bindings.size()+1U)return {};
-        std::vector<std::string> tickets;
-        tickets.reserve(probes->size());
-        tickets.push_back(anchor_evidence.ticket);
+        // CI055/075 research reduction: only admitted measured directions
+        // enter the 2–8 axis model. Unprobed/refused directions remain
+        // frozen at zero delta; final host assessment uses the full inventory.
+        if(route_limit<3U)return {};
+        const auto axes=experimental_select_axes(*inventory,anchor_evidence.residuals,
+            fixed_cost,anchor_evidence.target,(std::min)(std::size_t{8},route_limit-1U));
+        accounting.v3_axes_inventory=inventory->bindings.size();
+        accounting.v3_axes_planned=axes.size();
+        std::vector<std::string> tickets{anchor_evidence.ticket};
+        std::vector<CoordinateRequest> model_requests;
+        std::vector<double> model_radii;
+        std::vector<int> model_signs;
         std::vector<m10_frozen::ExactCacheBytes> excluded;
         for(const auto& entry:request.stream)
             if(entry.candidate&&entry.candidate->candidate_identity!=anchor.candidate_identity)
                 excluded.push_back(entry.candidate->candidate_identity);
-        for(std::size_t i=1;i<probes->size();++i) {
-            if(stopped()||refinement_issues>=route_limit)return {};
+        for(const auto axis:axes) {
+            if(stopped())return {};
+            if(refinement_issues>=route_limit-1U)break;
+            std::vector<double> fractions(inventory->bindings.size(),0.0);
+            fractions[axis]=static_cast<double>(v3_signs[axis]);
+            const auto probe=experimental_inventory_draft(baseline,anchor,*inventory,v3_radii,fractions);
+            ++accounting.v3_axes_attempted;
+            if(!probe||probe->candidate_identity==anchor.candidate_identity)continue;
             const auto before=refinement_issues;
-            const auto measured=measure_once((*probes)[i]);
+            const auto measured=measure_once(*probe);
             accounting.v3_probes+=refinement_issues-before;
-            if(!measured||!experimental_receipt_usable(*measured,(*probes)[i]))return {};
+            if(!measured||!experimental_receipt_usable(*measured,*probe))continue;
+            ++accounting.v3_axes_admitted;
             tickets.push_back(measured->ticket);
+            model_requests.push_back(inventory->bindings[axis].request);
+            model_radii.push_back(v3_radii[axis]);
+            model_signs.push_back(v3_signs[axis]);
         }
-        accounting.nomination_projection_cap=18U*inventory->bindings.size();
+        if(model_requests.size()<2U)return {};
+        const auto model=search_coordinates(baseline,anchor,model_requests,
+            inventory->sample_rate,request.permissions);
+        if(!model)return {};
+        accounting.nomination_projection_cap=18U*model->bindings.size();
         const auto nomination=engine_v3::nominate_multi_secant(
-            baseline,anchor,*inventory,v3_radii,request.permissions,owners,fixed_population,
-            context,receipts,tickets,cancellation,v3_signs,excluded,nullptr,{},false,false,false,
+            baseline,anchor,*model,model_radii,request.permissions,owners,fixed_population,
+            context,receipts,tickets,cancellation,model_signs,excluded,nullptr,{},false,false,false,
             &accounting.nomination_projections);
         if(!nomination||stopped()||nomination->draft.candidate_identity==anchor.candidate_identity)return {};
         const auto before=refinement_issues;
@@ -324,7 +491,7 @@ template<class Evaluate,class Coordinates>
 
     std::optional<ExperimentalCandidate> v21,v3;
     if(kind!=ExperimentalSearchKind::v21) {
-        accounting.v3_cap=(std::min)(refinement_limit,inventory->bindings.size()+1U);
+        accounting.v3_cap=(std::min)(refinement_limit,(std::min)(std::size_t{8},inventory->bindings.size())+1U);
         route_limit=accounting.v3_cap;
         v3=run_v3();
     }

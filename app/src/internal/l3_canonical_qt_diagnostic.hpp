@@ -9,6 +9,7 @@
 #include "l3_canonical_live_registry_scope.hpp"
 #include "l3_canonical_apply_preview.hpp"
 #include "l3_legacy_ordinary_recovery.hpp"
+#include <memory>
 #include <QDebug>
 #include <QtGlobal>
 
@@ -209,11 +210,35 @@ struct QtDiagnosticResult final {
         const char* mixedStage="not_entered";
         const bool traceDynamics=qEnvironmentVariableIntValue("RGSML_L3_CANONICAL_OWNER_TRACE")==1;
         std::optional<NativeDynamicsSeedAudit> dynamicsAudit;
+        auto trace=traceDynamics?std::make_unique<HostAttemptTrace>(HostAttemptTrace::max_events):nullptr;
+        std::optional<NativeGoldLedger> gold;
+        const auto reportTrace=[&] {
+            if(!trace)return;
+            const auto events=trace->snapshot();
+            qInfo("Canonical attempt trace: events=%zu truncated=%d",events.size(),trace->truncated()?1:0);
+            for(const auto& event:events)
+                qInfo("Canonical attempt trace: plan=%zu issued=%d stage=%u state=%u reason=%u",
+                    event.plan_ordinal,event.execution_issued?1:0,static_cast<unsigned>(event.stage),
+                    static_cast<unsigned>(event.value),static_cast<unsigned>(event.reason));
+            if(!gold){qInfo("Canonical Gold ledger: unavailable");return;}
+            for(std::size_t domain=0;domain<gold->domains.size();++domain) {
+                const auto& row=gold->domains[domain];
+                const auto actual=gold->canonical.domains[domain].proximity.raw;
+                const auto prior=out.fixed_proximity->domains[domain].proximity.raw;
+                qInfo("Canonical Gold ledger domain=%zu candidate_available=%d candidate=%.17g fixed_available=%d fixed=%.17g reconciled=%d",
+                    domain,actual?1:0,actual.value_or(0.0),prior?1:0,prior.value_or(0.0),
+                    row.ordinary_reconciled?1:0);
+            }
+            for(const auto& row:gold->rows)if(row.contribution_pp)
+                qInfo("Canonical Gold contribution binding=%zu component=%zu pp=%.17g",
+                    row.binding,row.component,*row.contribution_pp);
+        };
         auto run=run_mixed_ordinary_native_search(*baseline,owners,*pair.value(),*fixed,spec,
             policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
             policy.file_based_lra_policy_attested,experiment.budget,permissions,allocate,protected_ids,
             experiment.p2_coordinates,cancellation,parallel,preview,experiment.engine,&mixedStage,
-            nullptr,nullptr,nullptr,traceDynamics?&dynamicsAudit:nullptr);
+            nullptr,trace.get(),traceDynamics?&gold:nullptr,traceDynamics?&dynamicsAudit:nullptr);
+        reportTrace();
         if(traceDynamics) {
             if(!dynamicsAudit)qInfo("Canonical dynamics seed bank: not observed");
             else {
@@ -233,6 +258,17 @@ struct QtDiagnosticResult final {
                     dynamicsAudit->transient_available[2]?1:0);
             }
         }
+        // Compact actual search evidence, before any V2 fallback releases
+        // the experimental graph. No PCM or paths, no extra render.
+        if(run&&run->experiment&&uses_experimental_host_search(experiment.engine.id)) {
+            const auto& measured=run->experiment->search.experimental_budget;
+            if(measured)qInfo("Experimental ledger: v3_axes=%zu/%zu/%zu/%zu v3=%zu+%zu/%zu v21=%zu/%zu projections=%zu/%zu pareto=%zu/%zu cap=%zu terminal=%s; global reference feasibility not established",
+                measured->v3_axes_admitted,measured->v3_axes_attempted,measured->v3_axes_planned,
+                measured->v3_axes_inventory,measured->v3_probes,measured->v3_nomination,measured->v3_cap,
+                measured->v21_attempts,measured->v21_cap,measured->nomination_projections,
+                measured->nomination_projection_cap,measured->pareto.frontier.size(),measured->pareto.observed,
+                measured->refinement_cap,engine_terminal_name(run->experiment->host_summary().terminal));
+        }
         // A rejected experimental diagnostic cannot enter Apply. The explicit
         // Product menu may request ONE independently budgeted V2 fallback on
         // the same immutable originals/Fixed; never retry the experimental arm.
@@ -251,7 +287,9 @@ struct QtDiagnosticResult final {
             run=run_mixed_ordinary_native_search(*baseline,owners,*pair.value(),*fixed,spec,
                 policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
                 policy.file_based_lra_policy_attested,experiment.budget,permissions,allocate,protected_ids,
-                experiment.p2_coordinates,cancellation,nullptr,preview,*fallback,&mixedStage);
+                experiment.p2_coordinates,cancellation,nullptr,preview,*fallback,&mixedStage,
+                nullptr,trace.get(),traceDynamics?&gold:nullptr);
+            reportTrace();
         }
         if(!run)qInfo("Canonical mixed search refused: stage=%s",mixedStage);
         if(run) {
