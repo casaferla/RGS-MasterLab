@@ -5,6 +5,7 @@ import QtQuick
 FocusScope {
     id: root
     property string glyph: ""
+    property real glyphAspect: 1
     property string label: ""
     property string fullName: label
     property string centerText: ""
@@ -67,6 +68,7 @@ FocusScope {
         indicatorMode: true
         indicatorLit: root.processing || root.applied || root.reviewReady
         indicatorGlyph: root.glyph
+        glyphAspect: root.glyphAspect
         indicatorText: root.centerText
         indicatorReviewEnabled: root.familyReviewEligible
         indicatorActionEnabled: root.actionAvailable

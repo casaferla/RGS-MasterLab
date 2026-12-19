@@ -115,6 +115,9 @@ ApplicationWindow {
     // The main AH control and Scan AH share the same native start authority.
     readonly property bool autoHealScanStartAvailable: !!appRpOfflineScan && appRpOfflineScan.canStart
         && !privateAutoHealOfflineRosterBlocked && !(appOvertoneModel && appOvertoneModel.busy)
+    readonly property bool overtoneActionAvailable: sourceSelection.hasSource && auditionSelector.rawAvailable
+        && !!appOvertoneModel && appOvertoneModel.available && !privateAutoHealOfflineRosterBlocked
+        && !(appRpOfflineScan && appRpOfflineScan.busy)
     function startAutoHealScan() {
         if (!autoHealScanStartAvailable) return false
         appRpOfflineScan.start()
@@ -156,7 +159,7 @@ ApplicationWindow {
     }
     readonly property int fixedContextColumnWidth: 245
     readonly property int fixedChainWidth: 164
-    readonly property int fixedContextHeight: 284
+    readonly property int fixedContextHeight: 290
     readonly property int fixedLeftColumnWidth: fixedContextColumnWidth + fixedChainWidth + 6
     readonly property color warning: "#F2B632"
     // The reference waveform is an independently cached WAV summary.
@@ -1097,8 +1100,7 @@ ApplicationWindow {
             StudioButton {
                 text: "Choose WAV"
                 accentColor: root.autoHealModuleColors.overtone
-                enabled: !!root.appOvertoneModel && root.appOvertoneModel.available &&
-                    !root.appOvertoneModel.busy && !root.privateAutoHealOfflineRosterBlocked
+                enabled: root.overtoneActionAvailable && !root.appOvertoneModel.busy
                 onClicked: overtoneInputDialog.open()
             }
             StudioButton {
@@ -1127,7 +1129,7 @@ ApplicationWindow {
         title: "Overtone diagnostic input WAV"
         fileMode: FileDialog.OpenFile
         nameFilters: ["WAV audio (*.wav *.wave)"]
-        onAccepted: if (root.appOvertoneModel && !root.privateAutoHealOfflineRosterBlocked)
+        onAccepted: if (root.overtoneActionAvailable && !root.appOvertoneModel.busy)
             root.appOvertoneModel.start(selectedFile)
     }
     FileDialog {
@@ -1455,7 +1457,7 @@ ApplicationWindow {
                 // single-domain requests, including zero/absent preview.
                 breathingEnabled: amountControl.matching && root.autoMatchBreathing
                     && (amountControl.directMode
-                        ? root.directEndpointBreath(amountControl.amountStore.lastEndpointIndex, amountControl.amountIndex)
+                        ? (!amountControl.amountStore.lastRequestBalance && root.directEndpointBreath(amountControl.amountStore.lastEndpointIndex, amountControl.amountIndex))
                         : amountControl.amountIndex === 0 || (root.autoMatchDomainMask & (1 << (amountControl.amountIndex - 1))) !== 0)
                 achievedAvailable: !amountControl.buttonMode && amountControl.achievedReport !== null
                 achievedScope: amountControl.amountIndex === 0 && achievedAvailable
@@ -1554,6 +1556,7 @@ ApplicationWindow {
                 autoMatchAmounts.resultsRequested = false
                 autoMatchAmounts.historyRequested = false
                 autoMatchAmounts.lastEndpointIndex = -1
+                autoMatchAmounts.lastRequestBalance = false
             }
         }
         readonly property bool amountsEditable: !!root.appAutoMatchModel
@@ -1595,6 +1598,7 @@ ApplicationWindow {
             const started = index === 0 ? match.startJoint() : match.startDomain(index - 1)
             if (started !== true) return false
             lastEndpointIndex = index
+            lastRequestBalance = false
             historyRequested = false
             resultsRequested = true
             return true
@@ -1605,6 +1609,7 @@ ApplicationWindow {
                 || typeof match.startBalance !== "function") return false
             if (match.startBalance() !== true) return false
             lastEndpointIndex = 0
+            lastRequestBalance = true
             historyRequested = false
             resultsRequested = true
             return true
@@ -1683,6 +1688,7 @@ ApplicationWindow {
             resultsRequested = true
         }
         property int lastEndpointIndex: -1
+        property bool lastRequestBalance: false
         function closeResults() {
             historyRequested = false
             resultsRequested = false
@@ -3331,10 +3337,11 @@ ApplicationWindow {
                             readonly property int profileStripHeight: commonControlShell ? 28 : 34
                             readonly property int actionStripHeight: 22
                             readonly property int stripGap: 2
+                            readonly property int mainGlowClearance: 6
                             readonly property int commonDomainDiameter: 52
                             readonly property int commonMainDiameter: 58
                             readonly property int commonRowHeight: 72
-                            readonly property int directDomainColumnGap: 36
+                            readonly property int directDomainColumnGap: 84
                             // AH upper row is staggered by half a four-column cell.
                             readonly property int commonMainWidth: 76
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
@@ -3449,7 +3456,7 @@ ApplicationWindow {
                                 return true
                             }
                             function statusPosForGrid() {
-                                return controlInset+profileStripHeight+stripGap+commonRowHeight+4
+                                return controlInset+profileStripHeight+stripGap+mainGlowClearance+commonRowHeight+4
                             }
                             function verifyAmountLayout() {
                                 if (!verifyWorkspaceShellGeometry() || !realRegionPanel.verifyRegionLayout()) {
@@ -3472,7 +3479,7 @@ ApplicationWindow {
                                         || Math.abs(directMatchActions.height-actionStripHeight)>0.5) return false
                                     const statusPos = directMatchStatus.mapToItem(adaptiveContextWorkspace,0,0)
                                     if (!directMatchStatus.visible || Math.abs(statusPos.x-(controlInset+commonMainWidth+8))>0.5
-                                        || Math.abs(statusPos.y-(controlInset+profileStripHeight+stripGap))>0.5
+                                        || Math.abs(statusPos.y-(controlInset+profileStripHeight+stripGap+mainGlowClearance))>0.5
                                         || Math.abs(directMatchStatus.width-(width-2*controlInset-commonMainWidth-8))>0.5
                                         || Math.abs(directMatchStatus.height-commonRowHeight)>0.5) return false
                                     for (let i=0;i<processingProfileButtons.count;++i) {
@@ -3524,6 +3531,11 @@ ApplicationWindow {
                                         || Math.abs(commonDomainGrid.height-2*commonRowHeight)>0.5
                                         || Math.abs(gridPos.x+commonDomainGrid.width/2-width/2)>0.5
                                         || Math.abs(gridPos.y-(statusPosForGrid()))>0.5) return false
+                                    if (balanceAction.visible && (!balanceAction.visualValid
+                                        || Math.abs(balanceAction.x+balanceAction.width/2-width/2)>0.5
+                                        || Math.abs(balanceAction.y+balanceAction.height/2-gridPos.y-commonDomainGrid.height/2)>0.5
+                                        || balanceAction.width > directDomainColumnGap
+                                        || Math.abs(balanceAction.glyphAspect-(commonRowHeight+directDomainColumnGap)/commonRowHeight)>0.01)) return false
                                     for (let i = 0; i < amountDomains.count; ++i) {
                                         const control = amountDomains.itemAt(i)
                                         if (!control || !control.geometryValid(adaptiveContextWorkspace)
@@ -3691,7 +3703,7 @@ ApplicationWindow {
                                 visible: adaptiveContextWorkspace.matching
                                 anchors.fill: parent
                                 anchors.margins: adaptiveContextWorkspace.commonControlShell ? adaptiveContextWorkspace.controlInset : 6
-                                anchors.topMargin: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.controlInset+adaptiveContextWorkspace.profileStripHeight+adaptiveContextWorkspace.stripGap : 6
+                                anchors.topMargin: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.controlInset+adaptiveContextWorkspace.profileStripHeight+adaptiveContextWorkspace.stripGap+adaptiveContextWorkspace.mainGlowClearance : 6
                                 anchors.bottomMargin: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.controlInset+adaptiveContextWorkspace.actionStripHeight+adaptiveContextWorkspace.stripGap : 6
                                 spacing: adaptiveContextWorkspace.directMatching ? 4 : 2
                                 RowLayout {
@@ -3725,7 +3737,7 @@ ApplicationWindow {
                                             y: adaptiveContextWorkspace.directMatching ? directMatchStatus.y - height - 4 : 6
                                             text: adaptiveContextWorkspace.directMatching
                                                 ? (autoMatchAmounts.lastEndpointIndex < 0 ? ""
-                                                    : autoMatchAmounts.lastEndpointIndex === 0 ? "Joint"
+                                                    : autoMatchAmounts.lastRequestBalance ? "Balance" : autoMatchAmounts.lastEndpointIndex === 0 ? "Joint"
                                                     : "Sequential · " + adaptiveContextWorkspace.domainNames[autoMatchAmounts.lastEndpointIndex - 1])
                                                 : adaptiveContextWorkspace.matching ? "TOTAL MATCH %" : "RESTORATION"
                                             color: root.textPrimary
@@ -3900,7 +3912,7 @@ ApplicationWindow {
                                                 : !!hum && hum.insightState > 0 ? hum.statusText
                                                 : dc ? dc.statusText : "Diagnostic unavailable."
                                             readonly property string modeDetail: isAm && autoMatchAmounts.lastEndpointIndex >= 0
-                                                ? (autoMatchAmounts.lastEndpointIndex === 0 ? "Joint" : "Sequential · " + adaptiveContextWorkspace.domainNames[autoMatchAmounts.lastEndpointIndex-1]) : ""
+                                                ? (autoMatchAmounts.lastRequestBalance ? "Balance" : autoMatchAmounts.lastEndpointIndex === 0 ? "Joint" : "Sequential · " + adaptiveContextWorkspace.domainNames[autoMatchAmounts.lastEndpointIndex-1]) : ""
                                             function sentence(value) {
                                                 return value.length ? value.charAt(0) + value.slice(1).toLowerCase() : value
                                             }
@@ -3999,27 +4011,32 @@ ApplicationWindow {
                                         }
                                     }
                                 }
-                                StudioButton {
+                                // Anchored to the declarative domain-grid geometry, not an
+                                // imperative mapToItem whose dependencies miss layout changes.
+                                AutoHealIndicator {
                                     id: balanceAction
                                     objectName: "autoMatchBalance"
                                     parent: adaptiveContextWorkspace
                                     visible: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel
                                              && typeof root.appAutoMatchModel.startBalance === "function"
-                                    enabled: visible && autoMatchAmounts.amountsEditable && root.appAutoMatchModel.canStart
-                                    x: commonDomainGrid.mapToItem(parent, commonDomainGrid.width/2, 0).x-width/2
-                                    y: commonDomainGrid.mapToItem(parent, 0, commonDomainGrid.height/2).y-height/2
-                                    width: 56
-                                    height: 24
+                                    actionAvailable: visible && autoMatchAmounts.amountsEditable && root.appAutoMatchModel.canStart
+                                    enabled: actionAvailable || activity === "processing"
+                                    x: (parent.width-width)/2
+                                    y: adaptiveContextWorkspace.statusPosForGrid()+adaptiveContextWorkspace.commonRowHeight-height/2
+                                    width: 68
+                                    height: adaptiveContextWorkspace.commonRowHeight
                                     z: 3
-                                    text: "Balance"
-                                    minimumControlWidth: 0
-                                    contentPadding: 3
-                                    accentColor: root.accent
-                                    onClicked: autoMatchAmounts.startBalance()
-                                    StudioTooltipDwell { id: balanceDwell; anchors.fill: parent }
-                                    ToolTip.visible: balanceDwell.ready
-                                    ToolTip.delay: 0
-                                    ToolTip.text: "Improve the weakest measured domains while preserving the current overall mean."
+                                    requestedDiameter: adaptiveContextWorkspace.commonDomainDiameter
+                                    label: "Balance"
+                                    fullName: "AutoMatch Balance"
+                                    glyph: "am-balance"
+                                    moduleTint: "#60D9BD"
+                                    glyphAspect: (adaptiveContextWorkspace.commonRowHeight+adaptiveContextWorkspace.directDomainColumnGap)
+                                        / adaptiveContextWorkspace.commonRowHeight
+                                    breath: root.autoMatchBreath
+                                    activity: autoMatchAmounts.lastRequestBalance && root.autoMatchBreathing ? "processing" : "inactive"
+                                    actionHint: "Improve the weakest measured domains while preserving the current overall mean."
+                                    onActionRequested: autoMatchAmounts.startBalance()
                                 }
                                 RowLayout {
                                     id: directMatchActions
@@ -4078,7 +4095,7 @@ ApplicationWindow {
                                 visible: !adaptiveContextWorkspace.matching
                                 anchors.fill: parent
                                 anchors.margins: adaptiveContextWorkspace.controlInset
-                                anchors.topMargin: adaptiveContextWorkspace.controlInset+adaptiveContextWorkspace.profileStripHeight+adaptiveContextWorkspace.stripGap
+                                anchors.topMargin: adaptiveContextWorkspace.controlInset+adaptiveContextWorkspace.profileStripHeight+adaptiveContextWorkspace.stripGap+adaptiveContextWorkspace.mainGlowClearance
                                 anchors.bottomMargin: adaptiveContextWorkspace.controlInset+adaptiveContextWorkspace.actionStripHeight+adaptiveContextWorkspace.stripGap
                                 spacing: 4
                                 readonly property var modules: [
@@ -4120,6 +4137,7 @@ ApplicationWindow {
                                         const cell = ahRadialIndicators.itemAt(i)
                                         if (!cell || !cell.visible || cell.activeFocusOnTab || !cell.visualValid
                                             || cell.activity !== activityFor(modules[i].label) || cell.diameter <= 0
+                                            || cell.actionAvailable !== (modules[i].label === "OVERTONE" && root.overtoneActionAvailable)
                                             || cell.label !== displayLabel(modules[i].label)
                                             || !Qt.colorEqual(cell.moduleTint,modules[i].tint)
                                             || Math.abs(cell.diameter-adaptiveContextWorkspace.commonDomainDiameter)>0.5
@@ -4199,14 +4217,20 @@ ApplicationWindow {
                                             activity: rpWorkspaceContent.activityFor(modelData.label)
                                             moduleTint: modelData.tint
                                             breath: root.autoHealBreath
-                                            actionAvailable: modelData.label === "OVERTONE" && !!root.appOvertoneModel
-                                                && root.appOvertoneModel.available && !root.privateAutoHealOfflineRosterBlocked
+                                            actionAvailable: modelData.label === "OVERTONE" && root.overtoneActionAvailable
                                             actionHint: "Overtone · independent offline diagnostic"
                                             onActionRequested: overtoneDialog.open()
                                             StudioTooltipDwell { id: moduleDwell; anchors.fill: parent }
-                                            ToolTip.visible: moduleDwell.ready && modelData.label === "OVERTONE" && !actionAvailable
+                                            ToolTip.visible: moduleDwell.ready && !actionAvailable
                                             ToolTip.delay: 0
-                                            ToolTip.text: "Overtone: local diagnostic launcher unavailable"
+                                            ToolTip.text: modelData.label === "OVERTONE"
+                                                ? (!sourceSelection.hasSource ? "Open a Source first" : "Overtone: local diagnostic launcher unavailable or busy")
+                                                : modelData.label === "NOISE" || modelData.label === "HISS"
+                                                    ? "Not measured by this offline scan"
+                                                    : modelData.label === "CLIP" ? "RAW equal-run observations; not a clipping diagnosis"
+                                                    : modelData.label === "CLICK" || modelData.label === "CRACKLE"
+                                                        ? "RAW curvature observations; not an independent impulse diagnosis"
+                                                        : "Read-only diagnostic indicator"
                                         }
                                     }
                                 }
@@ -4237,6 +4261,7 @@ ApplicationWindow {
                                     && guide.x+rpGuidanceButton.width <= width+0.5
                                     && guide.y+rpGuidanceButton.height <= height+0.5
                                     && rpAnalyzeDc.enabled === (!!root.appRpDcModel && root.appRpDcModel.canAnalyze)
+                                    && ahCategoryChain.verifyGroups()
                             }
                             anchors.fill: parent
                             visible: !root.masteringWorkspace
@@ -4365,6 +4390,18 @@ ApplicationWindow {
                                 ScrollView {
                                     id: ahCategoryChain
                                     objectName: "autoHealCategoryChain"
+                                    function verifyGroups() {
+                                        if (categoryRows.count !== groups.length) return false
+                                        const keys = []
+                                        for (let i=0; i<groups.length; ++i) {
+                                            const g=groups[i], row=categoryRows.itemAt(i)
+                                            if (!row || row.height !== 52 || row.width <= 0
+                                                || g.unmeasured === true || Number(g.visibleCount)<=0
+                                                || keys.indexOf(g.key)>=0 || row.modelData.key!==g.key) return false
+                                            keys.push(g.key)
+                                        }
+                                        return true
+                                    }
                                     readonly property var groups: {
                                         const source = rpUnifiedEditor.offlineRosterFamilies
                                         const result = []
@@ -4376,30 +4413,87 @@ ApplicationWindow {
                                     visible: groups.length > 0
                                     Layout.fillWidth: true
                                     Layout.minimumHeight: 0
-                                    Layout.preferredHeight: Math.min(104, groups.length * 28)
+                                    Layout.fillHeight: visible
+                                    Layout.preferredHeight: groups.length * 54
                                     contentWidth: availableWidth
                                     clip: true
                                     Column {
                                         width: ahCategoryChain.availableWidth
                                         spacing: 2
                                         Repeater {
+                                            id: categoryRows
                                             model: ahCategoryChain.groups
-                                            delegate: StudioButton {
+                                            delegate: Rectangle {
+                                                id: categoryRow
                                                 required property var modelData
                                                 objectName: "autoHealCategory_" + modelData.key
                                                 width: parent.width
-                                                height: 26
-                                                accentColor: workspaceAccentTheme.rpPrimary
-                                                text: (rpUnifiedEditor.offlineRosterObservationOnly && modelData.key === "Clip" ? "Runs"
-                                                    : rpUnifiedEditor.offlineRosterObservationOnly && modelData.key === "Impulse" ? "Curve" : modelData.key)
-                                                    + " · " + modelData.visibleCount
-                                                Accessible.name: "Navigate to " + modelData.key + " observations"
-                                                onClicked: rpUnifiedEditor.selectOfflineFamily(modelData.key)
+                                                height: 52
+                                                radius: 4
+                                                readonly property bool selected: rpUnifiedEditor.offlineSelectedFamily === modelData.key
+                                                readonly property string title: rpUnifiedEditor.offlineRosterObservationOnly && modelData.key === "Clip" ? "Runs"
+                                                    : rpUnifiedEditor.offlineRosterObservationOnly && modelData.key === "Impulse" ? "Curve" : modelData.key
+                                                readonly property var identity: {
+                                                    const key = modelData.key
+                                                    const modules = rpWorkspaceContent.modules
+                                                    const label = key === "DC" ? "DC" : key === "Hum" ? "HUM"
+                                                        : key === "Clip" ? "CLIP" : key === "Impulse" ? "CLICK"
+                                                        : key.toUpperCase()
+                                                    return modules.find(m => m.label === label)
+                                                }
+                                                readonly property color familyTint: identity ? identity.tint : workspaceAccentTheme.rpPrimary
+                                                color: selected ? "#1A324A" : categoryMouse.containsMouse ? "#122538" : "#0D1D2B"
+                                                border.color: selected ? workspaceAccentTheme.rpPrimary : "#1A324A"
+                                                border.width: 1
+                                                activeFocusOnTab: true
+                                                Accessible.role: Accessible.Button
+                                                Accessible.name: "Navigate to " + title + " observations"
+                                                Accessible.onPressAction: rpUnifiedEditor.selectOfflineFamily(modelData.key)
+                                                Keys.onReturnPressed: rpUnifiedEditor.selectOfflineFamily(modelData.key)
+                                                Keys.onSpacePressed: rpUnifiedEditor.selectOfflineFamily(modelData.key)
+                                                MouseArea {
+                                                    id: categoryMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: {
+                                                        rpUnifiedEditor.selectOfflineFamily(categoryRow.modelData.key)
+                                                        categoryRow.forceActiveFocus()
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    width: 3; radius: 1
+                                                    anchors.left: parent.left
+                                                    anchors.top: parent.top
+                                                    anchors.bottom: parent.bottom
+                                                    color: categoryRow.familyTint
+                                                }
+                                                StudioIcon {
+                                                    x: 7; width: 16; height: 16
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    kind: categoryRow.identity ? categoryRow.identity.glyph : "adaptive-brain"
+                                                    strokeColor: categoryRow.familyTint
+                                                    glowEnabled: categoryRow.selected
+                                                }
+                                                Text {
+                                                    x: 25; y: 8; width: parent.width-29; height: 16
+                                                    text: categoryRow.title
+                                                    color: categoryRow.selected ? "#F5F8FC" : "#C4D4E0"
+                                                    font.family: "Segoe UI"; font.pixelSize: 12; font.weight: Font.DemiBold
+                                                    elide: Text.ElideRight
+                                                }
+                                                Text {
+                                                    x: 25; y: 25; width: parent.width-29; height: 26
+                                                    text: categoryRow.modelData.visibleCount + " observations"
+                                                    color: "#7A8E9E"
+                                                    font.family: "Segoe UI"; font.pixelSize: 9
+                                                    wrapMode: Text.WordWrap
+                                                }
                                             }
                                         }
                                     }
                                 }
-                                Item { Layout.fillHeight: true }
+                                Item { Layout.fillHeight: !ahCategoryChain.visible; visible: !ahCategoryChain.visible }
                                 StudioButton {
                                     id: rpGuidanceButton
                                     objectName: "openPrepareAdviceDialog"

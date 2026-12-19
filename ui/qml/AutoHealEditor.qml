@@ -27,6 +27,7 @@ Rectangle {
     readonly property bool offlineRosterVisible: privateOfflineRoster.visible
     readonly property bool offlineRosterObservationOnly: privateOfflineRoster.observationOnly
     readonly property var offlineRosterFamilies: offlineRosterVisible ? privateOfflineRoster.families : []
+    readonly property string offlineSelectedFamily: offlineRosterVisible && privateOfflineRoster.selectedRow ? privateOfflineRoster.selectedRow.family : ""
     function selectOfflineFamily(key) { return privateOfflineRoster.selectFamily(key) }
     property string privateRecoveryKey: ""
     readonly property bool privateRecoveryPending: privateRecoveryKey.length > 0

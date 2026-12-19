@@ -4,6 +4,7 @@ Canvas {
     id: icon
 
     property string kind: ""
+    property real balanceAspect: 1
     property color strokeColor: "#DDE6F3"
     property color fillColor: strokeColor
     property real strokeWidth: 1.8
@@ -23,6 +24,7 @@ Canvas {
     antialiasing: true
 
     onKindChanged: requestPaint()
+    onBalanceAspectChanged: requestPaint()
     onStrokeColorChanged: requestPaint()
     onFillColorChanged: requestPaint()
     onStrokeWidthChanged: requestPaint()
@@ -141,6 +143,20 @@ Canvas {
                 ctx.fill()
             }
             ctx.restore()
+        } else if (kind === "am-balance") {
+            // Four inward arrows follow the rectangular domain-centre vectors.
+            const ratio = Math.max(0.1, balanceAspect)
+            const norm = Math.sqrt(ratio*ratio+1)
+            ctx.lineWidth = 1.15
+            for (const dx of [-1,1]) for (const dy of [-1,1]) {
+                const ux = dx*ratio/norm, uy = dy/norm
+                const tx = 9+3.0*ux, ty = 9+3.0*uy
+                const sx = 9+8.0*ux, sy = 9+8.0*uy
+                line(sx,sy,tx,ty)
+                line(tx,ty,tx+2.6*ux-1.6*uy,ty+2.6*uy+1.6*ux)
+                line(tx,ty,tx+2.6*ux+1.6*uy,ty+2.6*uy-1.6*ux)
+            }
+            ctx.beginPath(); ctx.arc(9,9,1.45,0,Math.PI*2); ctx.fill()
         } else if (kind === "adaptive-brain") {
             // Shared AM/AH identity: identical 18-unit geometry, caller tint.
             // One rounded path and the existing phosphor renderer.

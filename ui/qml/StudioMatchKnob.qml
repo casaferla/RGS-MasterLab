@@ -32,6 +32,7 @@ Item {
     readonly property bool indicatorReviewGlyphVisible: indicatorReviewAdmitted &&
         (directHovered || activeFocus || directDown)
     property string endpointGlyph: ""
+    property real glyphAspect: 1
     readonly property bool endpointGlyphVisible: directEndpoint && !indicatorMode
         && !endpointMeasured && endpointGlyph.length > 0
     // Static identity is not a measured arc or processing state.
@@ -55,7 +56,7 @@ Item {
         && identityGapRadius - identityGapStrokeWidth / 2 >= identityDialSize * 0.305 + 0.5
     readonly property color identityGapColor: Qt.alpha(accentColor, 0.48)
     readonly property real identityGlowStrength: breathingEnabled
-        ? 0.40 + 0.35 * breathingPhase : 0.24
+        ? 0.40 + 0.35 * breathingPhase : directHovered ? 0.85 : 0.24
     property string indicatorGlyph: ""
     property string indicatorText: ""
     readonly property bool pushControl: directEndpoint || selectionMode
@@ -509,6 +510,7 @@ Item {
                 (root.indicatorMode && root.indicatorGlyph.length > 0)
             kind: root.indicatorReviewGlyphVisible ? "remove-dsp"
                 : root.indicatorMode ? root.indicatorGlyph : root.endpointGlyph
+            balanceAspect: root.glyphAspect
             strokeColor: root.indicatorReviewGlyphVisible ? "#F27683" : root.accentColor
             fillColor: strokeColor
             strokeWidth: 1.1
