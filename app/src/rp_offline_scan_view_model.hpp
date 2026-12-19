@@ -25,6 +25,7 @@ class RpOfflineScanViewModel final : public QObject {
     Q_PROPERTY(QString scopeSummary READ scope_summary NOTIFY changed)
     Q_PROPERTY(QString rawDigest READ raw_digest NOTIFY changed)
     Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
+    Q_PROPERTY(QVariantList rejectedRows READ rejected_rows NOTIFY changed)
     Q_PROPERTY(QVariantList families READ families NOTIFY changed)
     Q_PROPERTY(bool canUndo READ can_undo NOTIFY changed)
     Q_PROPERTY(bool canRedo READ can_redo NOTIFY changed)
@@ -72,14 +73,16 @@ public:
     }
     [[nodiscard]] bool can_undo()const{const auto* r=review();return r&&r->can_undo();}
     [[nodiscard]] bool can_redo()const{const auto* r=review();return r&&r->can_redo();}
-    [[nodiscard]] QVariantList rows()const{
+    [[nodiscard]] QVariantList rows()const{return observation_rows(false);}
+    [[nodiscard]] QVariantList rejected_rows()const{return available()?observation_rows(true):QVariantList{};}
+    [[nodiscard]] QVariantList observation_rows(bool rejected)const{
         QVariantList result;
         const auto* r=presentation();
         if(!r)return result;
         const auto& all=r->rows();
         for(std::size_t i=0;i<all.size();++i){
             const auto& row=all[i];
-            if(row.choice==Choice::dismissed)continue;
+            if((row.choice==Choice::dismissed)!=rejected)continue;
             const auto label=r->channels()==1U?QStringLiteral("C"):row.channel==0U?QStringLiteral("L"):QStringLiteral("R");
             const auto scope=QStringLiteral("%1 [%2, %3)").arg(label,decimal(row.begin),decimal(row.begin+row.length));
             QString detail;
@@ -208,6 +211,7 @@ public:
         const bool ok=scan_.edit_review(revision,[&](Review& r){
             if(intent==QStringLiteral("undo")&&target.isEmpty())return r.undo();
             if(intent==QStringLiteral("redo")&&target.isEmpty())return r.redo();
+            if(intent==QStringLiteral("restore-all")&&target.isEmpty())return r.restore_all();
             if(intent==QStringLiteral("family")){
                 for(const auto group:groups_)if(group_text(group)==target)return r.dismiss_group(group);
                 return false;
@@ -216,6 +220,7 @@ public:
             const auto key=target.toULongLong(&parsed);
             if(!parsed||!key||key>r.rows().size()||decimal(key)!=target)return false;
             const auto index=static_cast<std::size_t>(key-1U);
+            if(intent==QStringLiteral("restore"))return r.restore(index);
             if(intent==QStringLiteral("accept"))return r.choose(index,Choice::reviewed);
             if(intent==QStringLiteral("defer"))return r.choose(index,Choice::deferred);
             if(intent==QStringLiteral("trash")||intent==QStringLiteral("swipe"))return r.choose(index,Choice::dismissed);

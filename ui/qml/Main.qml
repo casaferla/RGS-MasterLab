@@ -1064,7 +1064,8 @@ ApplicationWindow {
         id: menuItem
         implicitWidth: 230
         implicitHeight: 30
-        contentItem: Text { leftPadding: 10; rightPadding: 10; text: menuItem.text; color: menuItem.enabled ? root.textPrimary : "#586773"; font.family: "Segoe UI"; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+        contentItem: Text { leftPadding: 10; rightPadding: menuItem.subMenu ? 24 : 10; text: menuItem.text; color: menuItem.enabled ? root.textPrimary : "#586773"; font.family: "Segoe UI"; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+        arrow: Text { visible: !!menuItem.subMenu; text: "›"; color: menuItem.enabled ? root.textPrimary : "#586773"; font.pixelSize: 16; x: menuItem.width-width-10; y: (menuItem.height-height)/2 }
         background: Rectangle { color: menuItem.highlighted && menuItem.enabled ? "#173043" : "transparent" }
     }
 
@@ -2676,6 +2677,7 @@ ApplicationWindow {
                         popupType: Popup.Item
                         width: 230
                         title: "&Edit"
+                        delegate: StudioMenuItem {}
                         background: Rectangle { color: root.surface; border.color: root.border }
                         StudioMenuItem {
                             objectName: "menuUndoDspChainChange"

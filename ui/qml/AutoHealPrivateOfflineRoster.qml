@@ -30,7 +30,12 @@ Item {
     onPartialObservationChanged: { retireGestures(); selectedIndex = 0 }
     readonly property bool observationOnly: available && typeof rosterModel.observationOnly === "boolean"
         && rosterModel.observationOnly
-    readonly property var rows: available ? rosterModel.rows : []
+    readonly property bool supportsTrash: observationOnly && !partialObservation && rosterModel.rejectedRows !== undefined
+    property bool trashMode: false
+    readonly property var rejectedRows: supportsTrash ? rosterModel.rejectedRows : []
+    readonly property var rows: available ? (trashMode && supportsTrash ? rejectedRows : rosterModel.rows) : []
+    onSupportsTrashChanged: if (!supportsTrash) trashMode = false
+    onTrashModeChanged: { retireGestures(); selectedIndex = 0 }
     readonly property var families: available ? rosterModel.families : []
     readonly property string scopeSummary: available && typeof rosterModel.scopeSummary === "string"
         ? rosterModel.scopeSummary : ""
@@ -52,6 +57,9 @@ Item {
             return observationOnly && target === ""
         if (intent === "undo" || intent === "redo")
             return target === "" && (intent === "undo" ? rosterModel.canUndo === true : rosterModel.canRedo === true)
+        if (intent === "restore-all") return supportsTrash && trashMode && target === "" && rejectedRows.length > 0
+        if (intent === "restore") return supportsTrash && trashMode && rejectedRows.some(row => row.key === target)
+        if (trashMode) return false
         const list = intent === "family" ? families
             : intent === "trash" || intent === "swipe" || intent === "accept" || intent === "defer" ? rows : []
         for (let i=0; i<list.length; ++i)
@@ -72,7 +80,7 @@ Item {
             || !allowed(gesture.intent,gesture.target)) return false
         return rosterModel.submitKey(gesture.intent,gesture.revision,gesture.target,true) === true
     }
-    onRosterModelChanged: { retireGestures(); selectedIndex = 0 }
+    onRosterModelChanged: { retireGestures(); selectedIndex = 0; trashMode = false }
     onVisibleCountChanged: selectedIndex = Math.max(0,Math.min(selectedIndex,visibleCount-1))
     function completeSwipe(gesture,dx,dy) {
         if (!gesture || gesture.intent !== "swipe" || !Number.isFinite(dx) || !Number.isFinite(dy)
@@ -83,12 +91,12 @@ Item {
         id: header
         width: parent.width; height: 22
         Label {
-            width: Math.max(0,parent.width-undoButton.width-redoButton.width-(copyButton.visible ? copyButton.width : 0)-8)
+            width: Math.max(0,parent.width-undoButton.width-redoButton.width-(copyButton.visible ? copyButton.width : 0)-(trashToggle.visible ? trashToggle.width : 0)-8)
             height: parent.height
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: root.accent; font.pixelSize: 10
-            text: (root.partialObservation ? "SCAN IN PROGRESS · " : root.observationOnly ? "OBSERVATIONS ONLY · " : "DRAFT ONLY · ") + root.visibleCount
+            text: (root.trashMode ? "TRASH · " : root.partialObservation ? "SCAN IN PROGRESS · " : root.observationOnly ? "OBSERVATIONS ONLY · " : "DRAFT ONLY · ") + root.visibleCount
                 + (root.scopeSummary.length > 0 ? " · " + root.scopeSummary + root.dcDiagnosticDetail : " observations")
             Accessible.description: root.scopeSummary + root.dcDiagnosticDetail
                 + (root.observationOnly && typeof root.rosterModel.rawDigest === "string"
@@ -97,6 +105,19 @@ Item {
             ToolTip.visible: summaryDwell.ready
             ToolTip.delay: 0
             StudioTooltipDwell { id: summaryDwell; anchors.fill: parent }
+        }
+        StudioSegmentButton {
+            id: trashToggle
+            objectName: "offlineRosterTrashToggle"
+            accentColor: root.accent; useWorkspaceAccent: true
+            minimumControlWidth: 0; contentPadding: 2
+            visible: root.supportsTrash
+            anchors.right: copyButton.left
+            width: 64; height: parent.height
+            text: root.trashMode ? "Cards" : "Bin " + root.rejectedRows.length
+            labelPixelSize: 10
+            Accessible.name: root.trashMode ? "Return to observations" : "Open dismissed observations"
+            onClicked: root.trashMode = !root.trashMode
         }
         StudioSegmentButton {
             accentColor: root.accent
@@ -215,11 +236,11 @@ Item {
             objectName: "offlineRosterAccept"
             anchors.right: deferButton.left
             width: 48; height: parent.height
-            text: root.observationOnly ? "Review" : "Accept"; labelPixelSize: 10
-            enabled: root.selectedRow!==null && root.allowed("accept",root.selectedRow.key)
-            Accessible.name: root.observationOnly ? "Mark selected numerical observation reviewed, no repair" : "Accept selected observation as draft only"
+            text: root.trashMode ? "Restore" : root.observationOnly ? "Review" : "Accept"; labelPixelSize: 10
+            enabled: root.selectedRow!==null && root.allowed(root.trashMode ? "restore" : "accept",root.selectedRow.key)
+            Accessible.name: root.trashMode ? "Restore selected dismissed observation to pending" : root.observationOnly ? "Mark selected numerical observation reviewed, no repair" : "Accept selected observation as draft only"
             property var gesture: null
-            onPressed: gesture=root.selectedRow ? root.capture("accept",root.selectedRow.key) : null
+            onPressed: gesture=root.selectedRow ? root.capture(root.trashMode ? "restore" : "accept",root.selectedRow.key) : null
             onCanceled: gesture=null
             onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
         }
@@ -232,11 +253,11 @@ Item {
             objectName: "offlineRosterDefer"
             anchors.right: trash.left
             width: 46; height: parent.height
-            text: "Defer"; labelPixelSize: 10
-            enabled: root.selectedRow!==null && root.allowed("defer",root.selectedRow.key)
-            Accessible.name: "Defer selected draft observation"
+            text: root.trashMode ? "All" : "Defer"; labelPixelSize: 10
+            enabled: root.trashMode ? root.allowed("restore-all","") : root.selectedRow!==null && root.allowed("defer",root.selectedRow.key)
+            Accessible.name: root.trashMode ? "Restore all dismissed observations to pending" : "Defer selected draft observation"
             property var gesture: null
-            onPressed: gesture=root.selectedRow ? root.capture("defer",root.selectedRow.key) : null
+            onPressed: gesture=root.trashMode ? root.capture("restore-all","") : root.selectedRow ? root.capture("defer",root.selectedRow.key) : null
             onCanceled: gesture=null
             onClicked: { const g=gesture; gesture=null; root.dispatch(g) }
         }

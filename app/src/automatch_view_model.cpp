@@ -111,7 +111,7 @@ bool AutoMatchViewModel::engine_menu_available()const noexcept {
     return direct_ordinary_product_&&engine_composition_==EngineComposition::v2_product;
 }
 bool AutoMatchViewModel::engine_menu_editable()const {
-    return owner()&&engine_menu_available()&&!refreshing_&&!retirePreviousProject_&&
+    return owner()&&engine_menu_available()&&!retirePreviousProject_&&
         !busy()&&!adoption_pending()&&!transfer_ready();
 }
 QString AutoMatchViewModel::engine_choice()const {
@@ -120,7 +120,7 @@ QString AutoMatchViewModel::engine_choice()const {
     return env.isEmpty()?QStringLiteral("V2"):env;
 }
 bool AutoMatchViewModel::selectEngine(const QString& name) {
-    if(!engine_menu_editable()||
+    if(refreshing_||!engine_menu_editable()||
        (name!=QStringLiteral("V1")&&name!=QStringLiteral("V2")&&name!=QStringLiteral("V2.1")&&
         name!=QStringLiteral("V3")&&name!=QStringLiteral("V2.1+V3")))return false;
     engine_choice_=name;
@@ -1048,6 +1048,8 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
 void AutoMatchViewModel::cancel() {
     if(!owner()||refreshing_||!can_cancel())return;
     if(canonical_selected())canonicalAction_->cancel();else action_.cancel();
+    previousGlobalMatch_.clear();
+    previousMatchPrepared_.reset();
     refresh();
 }
 bool AutoMatchViewModel::adopt() {
@@ -1175,8 +1177,10 @@ QVariantList AutoMatchViewModel::global_actual_match()const {
     return a::measured_ui_reporting(display,actual->global_reporting);
 }
 QVariantList AutoMatchViewModel::previous_global_match()const {
-    if(!owner()||retirePreviousProject_||busy()||can_adopt()||previousGlobalMatch_.size()!=5||
-       global_actual_match().size()!=5)return {};
+    if(!owner()||retirePreviousProject_||busy()||previousGlobalMatch_.size()!=5)return {};
+    // Candidate Ready compares the fresh review against the prior measured PCM;
+    // after Apply only independent actual numerical evidence can display it.
+    if((can_adopt()?global_review_match():global_actual_match()).size()!=5)return {};
     const auto prepared=previousMatchPrepared_.lock();
     if(!prepared||selector_.prepared_realization_snapshot()!=prepared||
        gold_.selection_revision()!=previousMatchReferenceRevision_)return {};

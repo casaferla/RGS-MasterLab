@@ -3185,6 +3185,26 @@ int main(int argc, char* argv[])
                 ? QByteArrayLiteral("amount-editor-contract=PASS\n")
                 : QByteArrayLiteral("amount-editor-contract=FAIL\n");
             bool ok=manifest.write(editorRecord)==editorRecord.size() && editorOk;
+            // Exercise the idle selector on its synchronous changed notification:
+            // a transient owner reentrancy guard must not freeze the QML binding.
+            if(autoMatchViewModel.engine_menu_available() &&
+               autoMatchViewModel.engine_choice()==QStringLiteral("V2")){
+                bool editableOnNotification=false;
+                const auto probe=QObject::connect(&autoMatchViewModel,
+                    &rgsml::app::AutoMatchViewModel::changed,&application,[&]{
+                        editableOnNotification=autoMatchViewModel.engine_menu_editable();
+                    });
+                autoMatchViewModel.refresh();
+                QObject::disconnect(probe);
+                const bool engineOk=editableOnNotification
+                    && autoMatchViewModel.selectEngine(QStringLiteral("V1"))
+                    && autoMatchViewModel.engine_choice()==QStringLiteral("V1")
+                    && autoMatchViewModel.selectEngine(QStringLiteral("V2"))
+                    && autoMatchViewModel.engine_choice()==QStringLiteral("V2");
+                const QByteArray record=engineOk?QByteArrayLiteral("engine-idle-selector=PASS\n"):
+                    QByteArrayLiteral("engine-idle-selector=FAIL\n");
+                ok=(manifest.write(record)==record.size())&&engineOk&&ok;
+            }
             // Exercise the actual Product Edit popup, not a surrogate menu.
             auto* editMenu=win->findChild<QObject*>(QStringLiteral("desktopEditMenu"));
             auto* copyMenu=win->findChild<QObject*>(QStringLiteral("menuCopyAutoMatchVerification"));
@@ -3217,7 +3237,7 @@ int main(int argc, char* argv[])
                 const bool logged=manifest.write(geometry)==geometry.size();
                 const bool minimumOk=!name.startsWith(QStringLiteral("minimum-"))
                     || (win->width()==1184 && win->height()==688);
-                const bool panelOk=std::abs(panel->height()-284.0)<=0.5
+                const bool panelOk=std::abs(panel->height()-290.0)<=0.5
                     && std::abs(panel->width()-245.0)<=0.5;
                 const bool shellOk=invokeCheck("verifyWorkspaceShellGeometry");
                 const bool enlargedOk=!name.startsWith(QStringLiteral("enlarged-"))

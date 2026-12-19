@@ -174,6 +174,16 @@ public:
                 if(rows_[i].group==group)next[i]=Choice::dismissed;
         });
     }
+    // Restoring is a new revision-bound review decision, not a repair or PCM mutation.
+    [[nodiscard]] bool restore(std::size_t index){
+        if(!complete_||index>=rows_.size()||rows_[index].choice!=Choice::dismissed)return false;
+        return edit([&](auto& next){next[index]=Choice::pending;});
+    }
+    [[nodiscard]] bool restore_all(){
+        if(!complete_)return false;
+        return edit([&](auto& next){for(std::size_t i=0;i<rows_.size();++i)
+            if(next[i]==Choice::dismissed)next[i]=Choice::pending;});
+    }
     [[nodiscard]] std::size_t count_choice(Choice choice)const noexcept{
         std::size_t count=0;
         for(const auto& row:rows_)if(row.choice==choice)++count;
