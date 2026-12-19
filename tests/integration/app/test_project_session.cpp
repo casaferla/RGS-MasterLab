@@ -723,6 +723,18 @@ ApplicationWindow {
     QVERIFY(historyKnob->setProperty("endpointHistorical",false));
     QTRY_COMPARE(historyKnob->property("endpointDisplayText").toString(),QStringLiteral("37%"));
     QTRY_VERIFY(std::abs(historyKnob->property("fraction").toDouble()-.37)<1e-8);
+    QVERIFY(!historyKnob->property("previousTickVisible").toBool());
+    QVERIFY(historyKnob->setProperty("previousScore",-0.88));
+    QVERIFY(historyKnob->setProperty("previousScoreAvailable",true));
+    QTRY_VERIFY(historyKnob->property("previousTickVisible").toBool());
+    QVERIFY(historyKnob->setProperty("breathingEnabled",true));
+    QTRY_VERIFY(!historyKnob->property("previousTickVisible").toBool());
+    QVERIFY(historyKnob->setProperty("breathingEnabled",false));
+    QVERIFY(historyKnob->setProperty("endpointHistorical",true));
+    QTRY_VERIFY(!historyKnob->property("previousTickVisible").toBool());
+    QVERIFY(historyKnob->setProperty("endpointHistorical",false));
+    QVERIFY(historyKnob->setProperty("endpointAvailable",false));
+    QTRY_VERIFY(!historyKnob->property("previousTickVisible").toBool());
     qInfo("AM_QA_HISTORY_KNOB_QML_PASS");
     auto* overtone=root->findChild<QQuickItem*>(QStringLiteral("amQaOvertoneAction"));
     auto* legacyAh=root->findChild<QQuickItem*>(QStringLiteral("amQaLegacyAhIndicator"));
