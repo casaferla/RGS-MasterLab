@@ -329,8 +329,9 @@ template<class Evaluate,class Coordinates>
         v3=run_v3();
     }
     if(kind!=ExperimentalSearchKind::v3&&!stopped()) {
-        // V3 retains its explicit allocation; V2.1 shares existing receipts
-        // and can spend only the remainder of the same host refinement cap.
+        // Release unused V3 allocation only after that route has terminated.
+        // Retain its actual charges and the independent fresh reserve.
+        accounting.v3_cap=accounting.v3_probes+accounting.v3_nomination;
         accounting.v21_cap=refinement_limit-accounting.v3_cap;
         route_limit=refinement_issues+accounting.v21_cap;
         const auto before=refinement_issues;

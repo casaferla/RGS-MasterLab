@@ -362,6 +362,11 @@ class P2RealNativeProductTest final:public QObject {
                    result->search.screen.trials.size()!=result->host_trial_calls){
                 failure=std::string{name}+": strategy budget ledger did not reconcile";return false;
             }
+            if(engine->id==canonical::EngineId::hybrid&&
+               (accounting->v3_cap!=accounting->v3_probes+accounting->v3_nomination||
+                accounting->v21_cap+accounting->v3_cap!=accounting->refinement_cap)){
+                failure="hybrid did not release unused V3 allocation";return false;
+            }
             const auto events=trace.snapshot();
             if(events.empty()||events.front().engine.id!=engine->id||trace.truncated()){
                 failure=std::string{name}+": engine attempt trace missing or truncated";
