@@ -254,7 +254,8 @@ ApplicationWindow {
     // continuously; width/height thresholds must not switch control density.
     readonly property bool useAdaptiveDspComposition: true
     readonly property int sourceTransportPanelHeight: 168
-    readonly property int transportStripHeight: 72
+    readonly property int transportStripHeight: 60
+    readonly property int sourceCommandHeight: 44
     readonly property int auditionRegionStripHeight: 44
     readonly property int upperStripHorizontalPadding: 12
     readonly property int auditionRegionVerticalPadding: 2
@@ -3159,7 +3160,7 @@ ApplicationWindow {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 32
+                        Layout.preferredHeight: root.sourceCommandHeight
                         spacing: 12
                         Rectangle {
                             Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 4; color: "#0E2632"; border.color: sourceSelection.hasSource ? root.accent : root.border
@@ -3190,7 +3191,7 @@ ApplicationWindow {
                             importDark: workspaceAccentTheme.dark
                             iconStrokeColor: enabled ? importBright : "#65717C"
                             contentPadding: 8
-                            Layout.preferredWidth: 134; Layout.preferredHeight: 32
+                            Layout.preferredWidth: 134; Layout.preferredHeight: root.sourceCommandHeight
                             KeyNavigation.backtab: masteringWorkspaceButton
                             KeyNavigation.tab: referenceOpenButton
                             onClicked: sourceDialog.open()
@@ -3210,7 +3211,7 @@ ApplicationWindow {
                             signalLabelColor: root.referenceAccent
                             tone: "secondary"
                             contentPadding: 8
-                            Layout.preferredWidth: 157; Layout.preferredHeight: 32
+                            Layout.preferredWidth: 157; Layout.preferredHeight: root.sourceCommandHeight
                             KeyNavigation.backtab: sourceOpenButton
                             KeyNavigation.tab: playPauseButton
                             onClicked: goldDialog.open()
@@ -3317,6 +3318,7 @@ ApplicationWindow {
                             readonly property int commonDomainDiameter: 52
                             readonly property int commonMainDiameter: 58
                             readonly property int commonRowHeight: 72
+                            readonly property int directDomainColumnGap: 12
                             // AH upper row is staggered by half a four-column cell.
                             readonly property int commonMainWidth: 76
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
@@ -3502,7 +3504,7 @@ ApplicationWindow {
                                     const actionsTop = directMatchActions.mapToItem(adaptiveContextWorkspace, 0, 0).y
                                     const gridPos=commonDomainGrid.mapToItem(adaptiveContextWorkspace,0,0)
                                     if (totalAmount.dialSize!==commonMainDiameter
-                                        || Math.abs(commonDomainGrid.width-2*commonRowHeight)>0.5
+                                        || Math.abs(commonDomainGrid.width-2*commonRowHeight-directDomainColumnGap)>0.5
                                         || Math.abs(commonDomainGrid.height-2*commonRowHeight)>0.5
                                         || Math.abs(gridPos.x+commonDomainGrid.width/2-width/2)>0.5
                                         || Math.abs(gridPos.y-(statusPosForGrid()))>0.5) return false
@@ -3510,13 +3512,13 @@ ApplicationWindow {
                                         const control = amountDomains.itemAt(i)
                                         if (!control || !control.geometryValid(adaptiveContextWorkspace)
                                             || control.dialSize!==commonDomainDiameter
-                                            || Math.abs(control.x-(i%2)*commonRowHeight)>0.5
+                                            || Math.abs(control.x-(i%2)*(commonRowHeight+directDomainColumnGap))>0.5
                                             || Math.abs(control.y-Math.floor(i/2)*commonRowHeight)>0.5
                                             || Math.abs(control.width-commonRowHeight)>0.5
                                             || Math.abs(control.height-commonRowHeight)>0.5
                                             || control.mapToItem(adaptiveContextWorkspace, 0, 0).y + control.height > actionsTop + 0.5) return false
                                         const pos=control.mapToItem(adaptiveContextWorkspace,0,0)
-                                        const expectedX=gridPos.x+(i%2)*commonRowHeight
+                                        const expectedX=gridPos.x+(i%2)*(commonRowHeight+directDomainColumnGap)
                                         if (Math.abs(pos.x-expectedX)>0.5 || pos.x<controlInset-0.5
                                             || pos.x+control.width>width-controlInset+0.5
                                             || Math.abs(pos.y-gridPos.y-Math.floor(i/2)*commonRowHeight)>0.5) return false
@@ -3948,11 +3950,11 @@ ApplicationWindow {
                                     id: commonDomainGrid
                                     objectName: "goldAutomatchView"
                                     columns: adaptiveContextWorkspace.directMatching ? 2 : 4
-                                    columnSpacing: 0
+                                    columnSpacing: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.directDomainColumnGap : 0
                                     rowSpacing: 0
                                     Layout.fillWidth: !adaptiveContextWorkspace.directMatching
                                     Layout.alignment: Qt.AlignHCenter
-                                    Layout.minimumWidth: adaptiveContextWorkspace.directMatching ? 2*adaptiveContextWorkspace.commonRowHeight : 0
+                                    Layout.minimumWidth: adaptiveContextWorkspace.directMatching ? 2*adaptiveContextWorkspace.commonRowHeight + adaptiveContextWorkspace.directDomainColumnGap : 0
                                     Layout.preferredWidth: adaptiveContextWorkspace.directMatching ? Layout.minimumWidth : -1
                                     Layout.maximumWidth: adaptiveContextWorkspace.directMatching ? Layout.minimumWidth : 16777215
                                     Layout.fillHeight: true

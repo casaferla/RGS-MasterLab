@@ -383,14 +383,6 @@ Item {
                     anchors.margins: 5
                     spacing: 4
                     ComboBox {
-                        objectName: "amQaSpectrumMode"
-                        width: 124; height: 28
-                        font.pixelSize: 10
-                        model: ["Absolute PSD","Role overlay","Relative peak","Band Δ","Correlation"]
-                        currentIndex: root.spectrumMode
-                        onActivated: root.spectrumMode=currentIndex
-                    }
-                    ComboBox {
                         objectName: "amQaSpectrumSpan"
                         width: 70; height: 28
                         font.pixelSize: 10
@@ -416,6 +408,14 @@ Item {
                         model: ["±3 dB","±6 dB","±12 dB"]
                         currentIndex: [3,6,12].indexOf(root.bandDeltaSpan)
                         onActivated: root.bandDeltaSpan=[3,6,12][currentIndex]
+                    }
+                    ComboBox {
+                        objectName: "amQaSpectrumMode"
+                        width: 124; height: 28
+                        font.pixelSize: 10
+                        model: ["Absolute PSD","Role overlay","Relative peak","Band Δ","Correlation"]
+                        currentIndex: root.spectrumMode
+                        onActivated: root.spectrumMode=currentIndex
                     }
                 }
                 Canvas {
