@@ -2707,6 +2707,12 @@ ApplicationWindow {
                             popupType: Popup.Item
                             background: Rectangle { color: root.surface; border.color: root.border }
                             StudioMenuItem {
+                                text: (root.appAutoMatchModel && root.appAutoMatchModel.engineChoice === "V1" ? "✓  " : "    ") + "V1 (comparison)"
+                                enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.engineMenuEditable === true
+                                    && !root.monitorExclusive && !root.privateAutoHealReviewBlocked
+                                onTriggered: root.appAutoMatchModel.selectEngine("V1")
+                            }
+                            StudioMenuItem {
                                 text: (root.appAutoMatchModel && root.appAutoMatchModel.engineChoice === "V2" ? "✓  " : "    ") + "V2"
                                 enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.engineMenuEditable === true
                                     && !root.monitorExclusive && !root.privateAutoHealReviewBlocked

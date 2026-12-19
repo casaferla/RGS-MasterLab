@@ -121,7 +121,7 @@ QString AutoMatchViewModel::engine_choice()const {
 }
 bool AutoMatchViewModel::selectEngine(const QString& name) {
     if(!engine_menu_editable()||
-       (name!=QStringLiteral("V2")&&name!=QStringLiteral("V2.1")&&
+       (name!=QStringLiteral("V1")&&name!=QStringLiteral("V2")&&name!=QStringLiteral("V2.1")&&
         name!=QStringLiteral("V3")&&name!=QStringLiteral("V2.1+V3")))return false;
     engine_choice_=name;
     emit changed();
@@ -974,7 +974,16 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         }else if(legacyRecovery){
             research.recover_legacy_ordinary=true;
         }
-        if(engine_composition_!=EngineComposition::v1){
+        // V1 uses the existing bounded mixed-ordinary search policy above,
+        // not V2 seed generation or its larger work budget.
+        const bool selectedV1=engine_menu_available()&&engine_choice_==QStringLiteral("V1");
+        if(selectedV1){
+            const auto v1=can::resolve_engine("V1",1U,can::EngineScope::qualification);
+            if(!v1||!direct_endpoint||!mixedOrdinary){
+                error_=QStringLiteral("V1 requires the ordinary direct endpoint.");emit changed();return false;
+            }
+            research.engine=*v1;
+        }else if(engine_composition_!=EngineComposition::v1){
             if(!direct_ordinary_product_||!direct_endpoint||!mixedOrdinary){
                 error_=QStringLiteral("V2 requires the ordinary direct endpoint.");
                 emit changed();return false;
