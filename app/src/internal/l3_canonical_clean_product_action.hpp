@@ -120,7 +120,8 @@ public:
                 std::optional<SeedParallelContext> parallel;
 #if defined(_WIN32) && defined(_M_X64)
                 const auto& policy=input->policy;
-                if(policy.qualify_independent_candidate_pairs&&policy.playback_admission&&
+                if(!uses_experimental_host_search(experiment.engine.id)&&
+                   policy.qualify_independent_candidate_pairs&&policy.playback_admission&&
                    policy.playback_admission->allows()&&std::thread::hardware_concurrency()>=2U) {
                     const auto view=input->capture.current.source.prepared->view();
                     const auto envelope=offline::candidate_pair_qualification_envelope(

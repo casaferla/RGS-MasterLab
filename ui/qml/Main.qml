@@ -2612,6 +2612,46 @@ ApplicationWindow {
                             onTriggered: root.copyAutoMatchDiagnostics()
                         }
                         MenuSeparator { }
+                        Menu {
+                            id: autoMatchEngineMenu
+                            objectName: "autoMatchEngineMenu"
+                            title: "AutoMatch engine"
+                            enabled: root.masteringWorkspace && !!root.appAutoMatchModel
+                                && root.appAutoMatchModel.engineMenuAvailable === true
+                            width: 250
+                            popupType: Popup.Item
+                            background: Rectangle { color: root.surface; border.color: root.border }
+                            StudioMenuItem {
+                                text: (root.appAutoMatchModel && root.appAutoMatchModel.engineChoice === "V2" ? "✓  " : "    ") + "V2"
+                                enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.engineMenuEditable === true
+                                    && !root.monitorExclusive && !root.privateAutoHealReviewBlocked
+                                onTriggered: root.appAutoMatchModel.selectEngine("V2")
+                            }
+                            StudioMenuItem {
+                                text: (root.appAutoMatchModel && root.appAutoMatchModel.engineChoice === "V2.1" ? "✓  " : "    ") + "V2.1 (experimental)"
+                                enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.engineMenuEditable === true
+                                    && !root.monitorExclusive && !root.privateAutoHealReviewBlocked
+                                onTriggered: root.appAutoMatchModel.selectEngine("V2.1")
+                            }
+                            StudioMenuItem {
+                                text: (root.appAutoMatchModel && root.appAutoMatchModel.engineChoice === "V3" ? "✓  " : "    ") + "V3 (experimental)"
+                                enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.engineMenuEditable === true
+                                    && !root.monitorExclusive && !root.privateAutoHealReviewBlocked
+                                onTriggered: root.appAutoMatchModel.selectEngine("V3")
+                            }
+                            StudioMenuItem {
+                                text: (root.appAutoMatchModel && root.appAutoMatchModel.engineChoice === "V2.1+V3" ? "✓  " : "    ") + "V2.1+V3 (experimental)"
+                                enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.engineMenuEditable === true
+                                    && !root.monitorExclusive && !root.privateAutoHealReviewBlocked
+                                onTriggered: root.appAutoMatchModel.selectEngine("V2.1+V3")
+                            }
+                            MenuSeparator {}
+                            StudioMenuItem {
+                                text: root.appAutoMatchModel && root.appAutoMatchModel.engineResultText
+                                    ? "Last: " + root.appAutoMatchModel.engineResultText : "No search result"
+                                enabled: false
+                            }
+                        }
                         StudioMenuItem { text: "Preferences"; enabled: false }
                         MenuSeparator { }
                         StudioMenuItem {

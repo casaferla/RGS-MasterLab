@@ -48,6 +48,9 @@ struct QtDiagnosticResult final {
     std::optional<double> independently_measured_fixed_peak;
     bool native_v2_owner_bridge{};
     std::optional<MbeqSeedAudit> mbeq_seed_audit;
+    // Keep the rejected experimental run's measured budget and terminal visible.
+    std::optional<EngineRunSummary> experimental_fallback;
+    std::shared_ptr<const SearchExperiment::ExperimentalBudget> experimental_fallback_budget;
     // Host verification is not Apply authority. V2 can enter the existing
     // typed owner-review path only when explicitly admitted by this worker.
     [[nodiscard]] bool proposal_ready_for_owner_review()const noexcept {
@@ -94,7 +97,8 @@ struct QtDiagnosticResult final {
     const bool native_v2=uses_v2_seed_generation(experiment.engine.id)&&
         qualify_live_owner_bridge&&ordinary_session&&experiment.mixed_ordinary_search&&
         experiment.existing_instance_ordinary&&!experiment.recover_legacy_ordinary;
-    if(!selected_engine||(experiment.engine.id!=EngineId::v1&&!native_v2))return out;
+    if(!selected_engine||(experiment.engine.id!=EngineId::v1&&!native_v2)||
+       (experiment.allow_experimental_v2_fallback&&(!native_v2||!uses_experimental_host_search(experiment.engine.id))))return out;
     out.existing_instance_search=experiment.existing_instance_ordinary;
     out.mixed_ordinary_search=experiment.mixed_ordinary_search;
     if(experiment.mixed_ordinary_search&&!experiment.existing_instance_ordinary)return out;
@@ -229,16 +233,36 @@ struct QtDiagnosticResult final {
                     dynamicsAudit->transient_available[2]?1:0);
             }
         }
+        // A rejected experimental diagnostic cannot enter Apply. The explicit
+        // Product menu may request ONE independently budgeted V2 fallback on
+        // the same immutable originals/Fixed; never retry the experimental arm.
+        if(experiment.allow_experimental_v2_fallback&&run&&run->experiment&&!cancelled()&&
+           run->experiment->required_fallback_engine()==EngineId::v2) {
+            const auto rejected=run->experiment->host_summary();
+            if(!rejected.reconciled())return out;
+            out.experimental_fallback=rejected;
+            out.experimental_fallback_budget=run->experiment->search.experimental_budget;
+            qInfo("AutoMatch explicit fallback: %s terminal=%s evaluations=%zu fresh=%zu cap=%zu -> V2 (separate cap=%u)",
+                selected_engine->name.data(),engine_terminal_name(rejected.terminal),
+                rejected.evaluations,rejected.fresh_attempts,rejected.evaluation_cap,experiment.budget.total_attempts);
+            run.reset();
+            const auto fallback=resolve_engine("V2",1U,EngineScope::product);
+            if(!fallback)return out;
+            run=run_mixed_ordinary_native_search(*baseline,owners,*pair.value(),*fixed,spec,
+                policy.exact_generation,policy.amount,policy.requested,policy.independent_ceiling_db_tp,
+                policy.file_based_lra_policy_attested,experiment.budget,permissions,allocate,protected_ids,
+                experiment.p2_coordinates,cancellation,nullptr,preview,*fallback,&mixedStage);
+        }
         if(!run)qInfo("Canonical mixed search refused: stage=%s",mixedStage);
         if(run) {
             out.existing_seed_count=run->stream.existing;
             out.additive_seed_count=run->stream.additive;
-            if(experiment.engine.id==EngineId::v2)out.mbeq_seed_audit=run->stream.mbeq_audit;
+            if(experiment.engine.id==EngineId::v2||out.experimental_fallback)out.mbeq_seed_audit=run->stream.mbeq_audit;
             if(run->experiment) {
                 const auto summary=run->experiment->host_summary();
                 if(!summary.reconciled())return out;
                 qInfo("AutoMatch host summary: engine=%s terminal=%s cap=%zu reserve=%zu evaluations=%zu receipts=%zu fresh=%zu parallel=%d",
-                    selected_engine->name.data(),engine_terminal_name(summary.terminal),
+                    registered_engine(summary.engine)->name.data(),engine_terminal_name(summary.terminal),
                     summary.evaluation_cap,summary.reserved_fresh,summary.evaluations,
                     summary.receipts,summary.fresh_attempts,summary.parallel_requested?1:0);
                 out.search=NativeScheduledSearch{std::move(run->stream.entries),std::move(*run->experiment),{},{},{},gate.corrective,false};

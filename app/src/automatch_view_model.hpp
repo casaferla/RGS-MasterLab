@@ -62,6 +62,10 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(bool breathingActive READ breathing_active NOTIFY changed)
     Q_PROPERTY(bool processingProfilesAvailable READ processing_profiles_available NOTIFY changed)
     Q_PROPERTY(QString processingProfileKey READ processing_profile_key NOTIFY changed)
+    Q_PROPERTY(bool engineMenuAvailable READ engine_menu_available CONSTANT)
+    Q_PROPERTY(bool engineMenuEditable READ engine_menu_editable NOTIFY changed)
+    Q_PROPERTY(QString engineChoice READ engine_choice NOTIFY changed)
+    Q_PROPERTY(QString engineResultText READ engine_result_text NOTIFY changed)
 public:
     using Action=l3_automatch::NativeQtProductAction;
     enum class EngineComposition {v1, v2_qualification, v2_product};
@@ -144,6 +148,11 @@ public:
     [[nodiscard]] bool processing_profiles_available()const noexcept;
     [[nodiscard]] QString processing_profile_key()const;
     Q_INVOKABLE bool toggleProcessingProfile(const QString& key);
+    [[nodiscard]] bool engine_menu_available()const noexcept;
+    [[nodiscard]] bool engine_menu_editable()const;
+    [[nodiscard]] QString engine_choice()const;
+    [[nodiscard]] QString engine_result_text()const;
+    Q_INVOKABLE bool selectEngine(const QString& name);
     // All values are captured once before dispatch; the ceiling is the
     // independent AutoMatch/M16 safety limit, never the WAV Export setting.
     // Product presents only the five artistic amounts. The independent
@@ -205,6 +214,8 @@ private:
     const bool product_parallel_default_;
     // Immutable native composition; never selected by QML or project data.
     const EngineComposition engine_composition_;
+    // Process-local choice; never serialized into a project or changed during review.
+    QString engine_choice_;
     [[nodiscard]] bool native_am_par_requested()const noexcept;
     const bool endpoint_button_mode_{qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_BUTTON_TEST")==1};
     const bool endpoint_direct_mode_{qEnvironmentVariableIntValue("RGSML_AM_ENDPOINT_DIRECT_TEST")==1};

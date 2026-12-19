@@ -258,8 +258,41 @@ template<class Evaluate,class Coordinates>
         if(!std::all_of(context.requested.begin(),context.requested.end(),[](bool value){return value;})||
            !engine_v3::multi_secant_retained_p2_allowed(
                baseline,anchor,*inventory,request.permissions,false))return {};
+        // Neutral reference coordinates are regularization anchors, NOT
+        // the loudness target. Orient the V3 gain secant with the measured
+        // L01 residual; keep the legal trust radius and real native vetoes.
+        auto v3_radii=radii;
+        auto v3_signs=signs;
+        if(const auto ledger=engine_v3::project_host_binding_ledger(
+            receipts,context,fixed_population,anchor.candidate_identity,anchor_evidence.ticket)) {
+            for(const auto& row:ledger->ledger.rows) {
+                if(row.binding_id!="rgsml.reference-match.binding.loudness.l01"||
+                   !row.corrective||row.protected_component||!row.required_in_k||
+                   !row.candidate_z||!row.desired_z)continue;
+                const double residual=*row.desired_z-*row.candidate_z;
+                if(!std::isfinite(residual)||std::abs(residual)<1e-6)continue;
+                for(std::size_t j=0;j<inventory->bindings.size();++j) {
+                    const auto& binding=inventory->bindings[j];
+                    if(binding.request.slot!=Slot::input_gain||
+                       binding.request.field!=m09_frozen::NativeField::gain_db)continue;
+                    const int direction=residual>0.0?1:-1;
+                    const double room=direction>0?binding.transform.upper()-binding.initial_physical:
+                        binding.initial_physical-binding.transform.lower();
+                    double radius=(std::min)(radii[j],room);
+                    if(direction>0) {
+                        const auto headroom=engine_v3::iso_headroom_gain_radius(
+                            radius,anchor_evidence.full_m16_peak,context.ceiling);
+                        if(!headroom)continue;
+                        radius=*headroom;
+                    }
+                    if(std::isfinite(radius)&&radius>0.0) {
+                        v3_radii[j]=radius;v3_signs[j]=direction;
+                    }
+                }
+            }
+        }
         const auto probes=engine_v3::multi_secant_probes(
-            baseline,anchor,*inventory,radii,signs);
+            baseline,anchor,*inventory,v3_radii,v3_signs);
         if(!probes||probes->size()!=inventory->bindings.size()+1U)return {};
         std::vector<std::string> tickets;
         tickets.reserve(probes->size());
@@ -278,8 +311,8 @@ template<class Evaluate,class Coordinates>
         }
         accounting.nomination_projection_cap=18U*inventory->bindings.size();
         const auto nomination=engine_v3::nominate_multi_secant(
-            baseline,anchor,*inventory,radii,request.permissions,owners,fixed_population,
-            context,receipts,tickets,cancellation,signs,excluded,nullptr,{},false,false,false,
+            baseline,anchor,*inventory,v3_radii,request.permissions,owners,fixed_population,
+            context,receipts,tickets,cancellation,v3_signs,excluded,nullptr,{},false,false,false,
             &accounting.nomination_projections);
         if(!nomination||stopped()||nomination->draft.candidate_identity==anchor.candidate_identity)return {};
         const auto before=refinement_issues;

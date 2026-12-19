@@ -353,6 +353,40 @@ class P2RealNativeProductTest final:public QObject {
             if(result->total_attempts()>budget.total_attempts){
                 failure=std::string{name}+": attempt budget exceeded";return false;
             }
+            // NON-FQ functional gate: a measured experimental search can
+            // legitimately decline the probe/nominee. Never pass an anchor
+            // as a verified witness; keep effectiveness separate from operation.
+            const auto& accounting=result->search.experimental_budget;
+            if(!accounting||!accounting->reconciled()||
+               accounting->v3_probes+accounting->v3_nomination+accounting->v21_attempts+
+                   result->search.screen.trials.size()!=result->host_trial_calls){
+                failure=std::string{name}+": strategy budget ledger did not reconcile";return false;
+            }
+            const auto events=trace.snapshot();
+            if(events.empty()||events.front().engine.id!=engine->id||trace.truncated()){
+                failure=std::string{name}+": engine attempt trace missing or truncated";
+                return false;
+            }
+            if(result->authorizes_apply()){failure=std::string{name}+": diagnostic strategy authorizes Apply";return false;}
+            const bool v3Family=engine->id==canonical::EngineId::v3||engine->id==canonical::EngineId::hybrid;
+            if(v3Family&&accounting->v3_probes==0U){
+                failure=std::string{name}+": V3 native probe route not exercised";return false;
+            }
+            if(v3Family&&!result->host_verified_proposal_ready()) {
+                if(result->search.cancelled||result->required_fallback_engine()!=canonical::EngineId::v2||
+                   (summary.terminal!=canonical::EngineTerminal::no_improvement&&
+                    summary.terminal!=canonical::EngineTerminal::no_proposal&&
+                    summary.terminal!=canonical::EngineTerminal::fresh_rejected&&
+                    summary.terminal!=canonical::EngineTerminal::no_admissible_candidate)||
+                   (summary.terminal==canonical::EngineTerminal::no_improvement&&result->fresh_attempts!=0U)) {
+                    failure=std::string{name}+": rejected strategy did not name safe V2 fallback";return false;
+                }
+                qInfo("Engine functional witness %s terminal=%s fallback=V2; effectiveness NOT QUALIFIED; probes=%zu nomination=%zu v21=%zu projections=%zu/%zu attempts=%zu/%zu",
+                    name,canonical::engine_terminal_name(summary.terminal),accounting->v3_probes,
+                    accounting->v3_nomination,accounting->v21_attempts,accounting->nomination_projections,
+                    accounting->nomination_projection_cap,result->total_attempts(),static_cast<std::size_t>(budget.total_attempts));
+                continue;
+            }
             if(result->fresh_attempts!=1U){
                 failure=std::string{name}+": expected one fresh replay, observed "+
                     std::to_string(result->fresh_attempts)+" terminal="+
@@ -379,22 +413,10 @@ class P2RealNativeProductTest final:public QObject {
                canonical::choose_final_diagnostic(*anchorTotal,*result->total)!=canonical::SearchFinalChoice::refined){
                 failure=std::string{name}+": candidate did not improve authenticated anchor";return false;
             }
-            const auto& accounting=result->search.experimental_budget;
-            if(!accounting||!accounting->reconciled()||
-               accounting->v3_probes+accounting->v3_nomination+accounting->v21_attempts+
-                   result->search.screen.trials.size()!=result->host_trial_calls){
-                failure=std::string{name}+": strategy budget ledger did not reconcile";return false;
-            }
             qInfo("Engine witness %s anchor_total=%.12g candidate_total=%.12g anchor_balanced=%.12g candidate_balanced=%.12g v3_probes=%zu v3_nomination=%zu v21=%zu projections=%zu/%zu",
                 name,anchorTotal->total,result->total->total,anchorTotal->balanced_target,result->total->balanced_target,
                 accounting->v3_probes,accounting->v3_nomination,accounting->v21_attempts,
                 accounting->nomination_projections,accounting->nomination_projection_cap);
-            if(result->authorizes_apply()){failure=std::string{name}+": diagnostic strategy authorizes Apply";return false;}
-            const auto events=trace.snapshot();
-            if(events.empty()||events.front().engine.id!=engine->id||trace.truncated()){
-                failure=std::string{name}+": engine attempt trace missing or truncated";
-                return false;
-            }
             qInfo("Experimental native %s: host attempts=%zu total=%zu fresh PASS; qualification only",
                 name,result->host_trial_calls,result->total_attempts());
         }

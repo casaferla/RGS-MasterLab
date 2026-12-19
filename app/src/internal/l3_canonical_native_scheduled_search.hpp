@@ -33,6 +33,7 @@ struct ScheduledSearchPolicy final {
     bool existing_instance_ordinary{}; // explicit existing-instance qualification route
     bool mixed_ordinary_search{}; // shared existing/additions screen, requires ordinary instance scope
     EngineSelection engine{}; // immutable selection for the direct mixed route
+    bool allow_experimental_v2_fallback{}; // explicit NON-FQ Product menu opt-in; separate bounded V2 run
 };
 struct GainHypothesisContext final {
     std::optional<double> fixed_peak_linear,residual_db;

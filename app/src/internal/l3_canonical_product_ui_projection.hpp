@@ -78,9 +78,36 @@ namespace rgsml::app::l3_automatch::canonical {
                 .arg(audit.reused_existing?QStringLiteral("reused"):QStringLiteral("new module"))
                 .arg(static_cast<qulonglong>(audit.reuse_capacity));
     }
+    if(diagnostic.experimental_fallback) {
+        const auto& previous=*diagnostic.experimental_fallback;
+        const auto descriptor=registered_engine(previous.engine);
+        if(descriptor)text+=QStringLiteral("\nExperimental %1 rejected (%2); explicit V2 fallback, attempts %3/%4")
+            .arg(QString::fromLatin1(descriptor->name.data()))
+            .arg(QString::fromLatin1(engine_terminal_name(previous.terminal)))
+            .arg(static_cast<qulonglong>(previous.evaluations+previous.fresh_attempts))
+            .arg(static_cast<qulonglong>(previous.evaluation_cap));
+        if(diagnostic.experimental_fallback_budget) {
+            const auto& b=*diagnostic.experimental_fallback_budget;
+            text+=QStringLiteral("\nExperimental budget: probes=%1, nomination=%2, V2.1=%3, projections=%4/%5")
+                .arg(static_cast<qulonglong>(b.v3_probes)).arg(static_cast<qulonglong>(b.v3_nomination))
+                .arg(static_cast<qulonglong>(b.v21_attempts)).arg(static_cast<qulonglong>(b.nomination_projections))
+                .arg(static_cast<qulonglong>(b.nomination_projection_cap));
+        }
+    }
     if(!diagnostic.search)return text;
     const auto& run=diagnostic.search->experiment;
+    if(const auto actual=registered_engine(run.engine))
+        text+=QStringLiteral("\nActual engine: ")+QString::fromLatin1(actual->name.data());
     text+=QStringLiteral("\nHost terminal: ")+QString::fromLatin1(engine_terminal_name(run.host_summary().terminal));
+    if(run.search.experimental_budget) {
+        const auto& b=*run.search.experimental_budget;
+        text+=QStringLiteral("\nExperimental native cap=%1; V3=%2+%3/%4; V2.1=%5/%6; projections=%7/%8")
+            .arg(static_cast<qulonglong>(b.refinement_cap))
+            .arg(static_cast<qulonglong>(b.v3_probes)).arg(static_cast<qulonglong>(b.v3_nomination))
+            .arg(static_cast<qulonglong>(b.v3_cap)).arg(static_cast<qulonglong>(b.v21_attempts))
+            .arg(static_cast<qulonglong>(b.v21_cap)).arg(static_cast<qulonglong>(b.nomination_projections))
+            .arg(static_cast<qulonglong>(b.nomination_projection_cap));
+    }
     std::size_t measured=0U,admissible=0U,seedCount=0U,complementCount=0U,repairCount=0U,tonalGainCount=0U,refinementCount=0U;
     // Counts overlap: one rejected seed can violate several independent
     // gates. An absent observation is not evidence that a gate passed.

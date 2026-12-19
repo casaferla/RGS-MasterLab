@@ -105,6 +105,39 @@ bool AutoMatchViewModel::toggleProcessingProfile(const QString& key) {
     emit changed();
     return true;
 }
+bool AutoMatchViewModel::engine_menu_available()const noexcept {
+    return direct_ordinary_product_&&engine_composition_==EngineComposition::v2_product;
+}
+bool AutoMatchViewModel::engine_menu_editable()const {
+    return owner()&&engine_menu_available()&&!refreshing_&&!retirePreviousProject_&&
+        !busy()&&!adoption_pending()&&!transfer_ready();
+}
+QString AutoMatchViewModel::engine_choice()const {
+    if(!engine_choice_.isEmpty())return engine_choice_;
+    const auto env=qEnvironmentVariable("RGSML_L3_EXPERIMENTAL_ENGINE").trimmed();
+    return env.isEmpty()?QStringLiteral("V2"):env;
+}
+bool AutoMatchViewModel::selectEngine(const QString& name) {
+    if(!engine_menu_editable()||
+       (name!=QStringLiteral("V2")&&name!=QStringLiteral("V2.1")&&
+        name!=QStringLiteral("V3")&&name!=QStringLiteral("V2.1+V3")))return false;
+    engine_choice_=name;
+    emit changed();
+    return true;
+}
+QString AutoMatchViewModel::engine_result_text()const {
+    if(!owner()||retirePreviousProject_||!canonical_selected())return {};
+    const auto* diagnostic=canonicalAction_->diagnostic_for_qualification();
+    if(!diagnostic)return {};
+    if(diagnostic->experimental_fallback) {
+        const auto requested=can::registered_engine(diagnostic->experimental_fallback->engine);
+        return requested?QStringLiteral("%1 → V2 (%2)").arg(QString::fromLatin1(requested->name.data()),
+            diagnostic->search?QStringLiteral("fallback"):QStringLiteral("fallback attempted")):QString{};
+    }
+    if(!diagnostic->search)return {};
+    const auto actual=can::registered_engine(diagnostic->search->experiment.engine);
+    return actual?QString::fromLatin1(actual->name.data()):QString{};
+}
 void AutoMatchViewModel::refresh_offline_playback() {
     if(!owner())return;
     if(!offline_transport_){
@@ -923,7 +956,9 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
                 error_=QStringLiteral("V2 requires the ordinary direct endpoint.");
                 emit changed();return false;
             }
-            const auto experimentalEngine=qEnvironmentVariable("RGSML_L3_EXPERIMENTAL_ENGINE").trimmed();
+            const auto experimentalEngine=engine_choice_.isEmpty()?
+                qEnvironmentVariable("RGSML_L3_EXPERIMENTAL_ENGINE").trimmed():
+                (engine_choice_==QStringLiteral("V2")?QString{}:engine_choice_);
             const bool experimental=experimentalEngine==QStringLiteral("V2.1")||
                 experimentalEngine==QStringLiteral("V3")||
                 experimentalEngine==QStringLiteral("V2.1+V3");
@@ -938,6 +973,7 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
                 experimental?experimentalEngine.toStdString():std::string{"V2"},1U,scope);
             if(!engine){error_=QStringLiteral("V2 engine unavailable.");emit changed();return false;}
             research.engine=*engine;
+            research.allow_experimental_v2_fallback=experimental&&engine_menu_available()&&!engine_choice_.isEmpty();
             research.budget=can::v2_seed_budget();
             research.budget.refinement.max_attempts=12U;
             research.budget.refinement.coordinate_pair_blocks=true;
