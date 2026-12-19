@@ -15296,6 +15296,12 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(scanVm.can_start()&&!scanVm.can_cancel());
         QVERIFY(scanMain.dispatchOfflineScan(QStringLiteral("Scan AH")));
         QVERIFY(diagnostic.holds_diagnostics()&&!diagnostic.start(true));
+        QTRY_VERIFY_WITH_TIMEOUT((scanVm.refresh(),diagnostic.state()==Scan::State::hum_running),60000);
+        QVERIFY(scanVm.presentation_available()&&!scanVm.available()&&scanVm.busy());
+        QCOMPARE(scanVm.rows().size(),qsizetype{19});
+        QVERIFY(scanVm.revision_key().isEmpty()&&!scanVm.can_undo()&&!scanVm.can_redo());
+        QVERIFY(!scanVm.submitKey(QStringLiteral("accept"),QString{},QStringLiteral("1"),true));
+        QVERIFY(!scanVm.submitKey(QStringLiteral("copy-report"),QString{},QString{},true));
         QTRY_VERIFY_WITH_TIMEOUT((scanVm.refresh(),diagnostic.state()==Scan::State::observed),60000);
         QVERIFY(!scanActivity->load(std::memory_order_acquire)&&!scanVm.busy()&&
             !scanVm.can_start()&&scanVm.can_cancel()&&scanChanges.count()>0);

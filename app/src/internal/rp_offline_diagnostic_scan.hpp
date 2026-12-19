@@ -138,12 +138,9 @@ public:
                 }
                 const auto dcRecord=dc_.current_record();
                 if(!dcRecord){begin_retirement(State::failed);return;}
-                // The first window is the row-level H1 witness; remaining
-                // windows are retained chronologically, including the last.
-                priorHum_.push_back(measured);
-                auto initial=std::move(priorHum_.front());
-                priorHum_.erase(priorHum_.begin());
-                review_=RpOfflineObservationReview::build(*dcRecord,initial,*dc_.current_shape(),std::move(priorHum_));
+                // Policy executes middle/last first and the initial window
+                // last to preserve the original H1 readback contract.
+                review_=RpOfflineObservationReview::build(*dcRecord,hum_.current()->channels(),*dc_.current_shape(),std::move(priorHum_));
                 rawPresentation_.reset();
                 if(!review_){begin_retirement(State::failed);return;}
                 ++reviewRevision_;
