@@ -90,6 +90,10 @@ Item {
     property string endpointStage: ""
     // Historical percentages are readable but never draw a current-result arc.
     property bool endpointHistorical: false
+    property bool previousScoreAvailable: false
+    property real previousScore: 0
+    readonly property bool previousTickVisible: directEndpoint && !indicatorMode && endpointMeasured &&
+        !endpointHistorical && !breathingEnabled && previousScoreAvailable && Number.isFinite(previousScore)
     readonly property bool endpointMeasured: endpointAvailable && Number.isFinite(endpointValue)
     signal selectionToggled()
     signal directActivated()
@@ -389,6 +393,25 @@ Item {
             ctx.lineWidth = 1.0
             ctx.stroke()
 
+            // Previous measured score: exact position on the displayed 0..100 scale.
+            // Negative or >100 raw values use the same end-stop as the live arc;
+            // the tooltip retains the signed, unclamped previous value.
+            if (root.previousTickVisible) {
+                const angle = start + sweep * Math.max(0, Math.min(1, root.previousScore / 100.0))
+                const half = Math.max(2.0, size * 0.085) / 2 + 1
+                ctx.save()
+                ctx.beginPath()
+                ctx.moveTo(cx + Math.cos(angle)*(r-half), cy + Math.sin(angle)*(r-half))
+                ctx.lineTo(cx + Math.cos(angle)*(r+half), cy + Math.sin(angle)*(r+half))
+                ctx.lineCap = "butt"
+                ctx.strokeStyle = "#000000"
+                ctx.lineWidth = 3
+                ctx.stroke()
+                ctx.strokeStyle = "#FFFFFF"
+                ctx.lineWidth = 1
+                ctx.stroke()
+                ctx.restore()
+            }
             // A circular push control has no rotary pointer.
             if (!root.rotaryPointerVisible) return
             // Pointer tracks the same 270-degree arc, never a static
@@ -528,6 +551,8 @@ Item {
     onBreathingEnabledChanged: dial.requestPaint()
     onSelectionOnChanged: dial.requestPaint()
     onSelectionMixedChanged: dial.requestPaint()
+    onPreviousTickVisibleChanged: dial.requestPaint()
+    onPreviousScoreChanged: dial.requestPaint()
     onEndpointAvailableChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onEndpointValueChanged: { dial.requestPaint(); breathingArc.requestPaint() }
     onAchievedAvailableChanged: dial.requestPaint()
@@ -548,6 +573,7 @@ Item {
     }
     ToolTip.text: root.pushControl ? root.interactionHint + (root.endpointStage.length > 0
         ? "\n" + root.endpointStage + ": " + (root.endpointMeasured ? root.endpointValue.toFixed(2) + "%" : "unavailable") : "")
+        + (root.previousTickVisible ? "\nPrevious measured: " + root.previousScore.toFixed(2) + "%" : "")
         : root.interactionHint + (root.showAchieved
         ? "\nAchieved (independent numerical measurement): " + root.achievedValue.toFixed(2) + "%"
           + (root.achievedScope.length > 0 ? "\n" + root.achievedScope : "")

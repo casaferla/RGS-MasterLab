@@ -49,6 +49,8 @@ AutoMatchViewModel::AutoMatchViewModel(Action::Controllers product,const Action:
         // review belonging to the project that has just been replaced.
         retirePreviousProject_=true;
         historyEvidence_={};
+        previousGlobalMatch_.clear();
+        previousMatchPrepared_.reset();
         QTimer::singleShot(0,this,&AutoMatchViewModel::refresh);
     });
 }
@@ -308,7 +310,7 @@ QString AutoMatchViewModel::direct_admission_text()const {
         return QStringLiteral("Load SOURCE audio.");
     if(!gold_.has_gold())return QStringLiteral("Load REFERENCE audio.");
     if(project.private_m12_audition_publication()==ProjectSessionViewModel::M12AuditionPublication::pending)
-        return QStringLiteral("Wait for the current processed preview.");
+        return QStringLiteral("Waiting for current PROCESSED measurement / preview.");
     if(!offline_transport_)return QStringLiteral("Playback transport unavailable.");
     const auto transport=offline_transport_->playback_snapshot();
     if(!transport)return QStringLiteral("Playback transport unavailable.");
@@ -916,6 +918,12 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     }
     const auto block=core::FrameCount::create(4096);
     if(!block)return false;
+    // Capture only an available measured current result, never a search preview or historical archive.
+    auto priorGlobal=canonical&&direct_endpoint ? global_actual_match() : QVariantList{};
+    if(canonical&&direct_endpoint&&priorGlobal.size()!=5)
+        priorGlobal=restored_global_match();
+    const auto priorPrepared=selector_.prepared_realization_snapshot();
+    const auto priorReference=gold_.selection_revision();
     ++amount_revision_;
     auto operation=a::begin_native_qt_product_session_on_owner(product_.upstream.project,
         product_,fanout_,selector_,gold_,amount,requested,ceiling,*block.value(),
@@ -1008,6 +1016,9 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
         error_=QStringLiteral("AutoMatch search could not start.");emit changed();return false;
     }
     historyEvidence_={};
+    previousGlobalMatch_=priorGlobal.size()==5 ? std::move(priorGlobal) : QVariantList{};
+    previousMatchPrepared_=priorPrepared;
+    previousMatchReferenceRevision_=priorReference;
     canonicalSelected_=canonical;
     search_clock_.start();
     finished_search_ms_=-1;
@@ -1061,6 +1072,8 @@ bool AutoMatchViewModel::change_canonical_history(bool redo) {
         publishing_=false;error_=QString::fromStdString(result.error()->message());refresh();return false;
     }
     historyEvidence_=std::move(retained);
+    previousGlobalMatch_.clear();
+    previousMatchPrepared_.reset();
     // A successful explicit history transition supersedes the last search.
     // Retire its numerical evidence before polling, not as an external stale input.
     // Keep canonical selection and the project's independent history authority.
@@ -1140,6 +1153,14 @@ QVariantList AutoMatchViewModel::global_actual_match()const {
     if(!actual||!actual->passes())return {};
     const a::m08_frozen::AmountConfig display{1.0,{1.0,1.0,1.0,1.0},0U};
     return a::measured_ui_reporting(display,actual->global_reporting);
+}
+QVariantList AutoMatchViewModel::previous_global_match()const {
+    if(!owner()||retirePreviousProject_||busy()||can_adopt()||previousGlobalMatch_.size()!=5||
+       global_actual_match().size()!=5)return {};
+    const auto prepared=previousMatchPrepared_.lock();
+    if(!prepared||selector_.prepared_realization_snapshot()!=prepared||
+       gold_.selection_revision()!=previousMatchReferenceRevision_)return {};
+    return previousGlobalMatch_;
 }
 QVariantList AutoMatchViewModel::global_unchanged_match()const {
     if(!owner()||retirePreviousProject_||transfer_busy()||transfer_ready()||!canonical_selected())return {};

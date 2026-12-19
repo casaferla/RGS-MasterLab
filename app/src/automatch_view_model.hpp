@@ -51,6 +51,7 @@ class AutoMatchViewModel final : public QObject {
     Q_PROPERTY(bool canCopyRestoredMeasurement READ can_copy_restored_measurement NOTIFY changed)
     Q_PROPERTY(QVariantList achievedMatch READ achieved_match NOTIFY changed)
     Q_PROPERTY(QVariantList globalActualMatch READ global_actual_match NOTIFY changed)
+    Q_PROPERTY(QVariantList previousGlobalMatch READ previous_global_match NOTIFY changed)
     Q_PROPERTY(QVariantList globalUnchangedMatch READ global_unchanged_match NOTIFY changed)
     Q_PROPERTY(QVariantList globalReviewMatch READ global_review_match NOTIFY changed)
     Q_PROPERTY(QVariantList searchPreviewMatch READ search_preview_match NOTIFY changed)
@@ -136,6 +137,7 @@ public:
     [[nodiscard]] QString verification_note()const;
     [[nodiscard]] QVariantList achieved_match()const;
     [[nodiscard]] QVariantList global_actual_match()const;
+    [[nodiscard]] QVariantList previous_global_match()const;
     [[nodiscard]] QVariantList global_unchanged_match()const;
     [[nodiscard]] QVariantList global_review_match()const;
     [[nodiscard]] QVariantList search_preview_match()const;
@@ -203,6 +205,10 @@ private:
     [[nodiscard]] bool history_context_current()const;
     [[nodiscard]] HistoryEvidence capture_history_evidence()const;
     HistoryEvidence historyEvidence_;
+    // Presentation only; captured from measured current PCM before the next admitted AM.
+    QVariantList previousGlobalMatch_;
+    std::weak_ptr<const render::RenderResult> previousMatchPrepared_;
+    std::uint64_t previousMatchReferenceRevision_{};
     Action::Controllers product_;
     const Action::Fanout& fanout_;
     AuditionSourceSelector& selector_;

@@ -1420,6 +1420,14 @@ ApplicationWindow {
                 endpointValue: endpointAvailable ? amountControl.endpointReport.raw : 0
                 endpointStage: amountControl.endpointReport ? amountControl.endpointReport.stage : ""
                 endpointHistorical: !!amountControl.endpointReport && amountControl.endpointReport.historical === true
+                readonly property var previousRow: {
+                    const vm = root.appAutoMatchModel
+                    const rows = vm && vm.previousGlobalMatch
+                    return amountControl.directMode && rows && rows.length === 5
+                        ? rows[amountControl.amountIndex] : null
+                }
+                previousScoreAvailable: !!previousRow && previousRow.available === true && Number.isFinite(previousRow.achieved)
+                previousScore: previousScoreAvailable ? previousRow.achieved : 0
                 onDirectActivated: {
                     if (amountControl.directMode)
                         amountControl.amountStore.startEndpoint(amountControl.amountIndex)
@@ -3858,6 +3866,7 @@ ApplicationWindow {
                                             readonly property bool isAm: adaptiveContextWorkspace.matching
                                             readonly property bool working: isAm ? root.autoMatchBreathing
                                                 : (!!dc && dc.insightState === 1) || (!!hum && hum.insightState === 1)
+                                                  || (!!root.appRpOfflineScan && root.appRpOfflineScan.busy)
                                             readonly property string activeDsp: vm && vm.evaluatingDspTypes ? vm.evaluatingDspTypes.join(", ") : ""
                                             readonly property string admission: vm && vm.directAdmissionText ? vm.directAdmissionText : ""
                                             readonly property string headline: isAm ? (!vm ? "Unavailable"
@@ -3869,6 +3878,7 @@ ApplicationWindow {
                                             readonly property string detail: isAm ? (!vm ? "" : vm.historyEvidenceAvailable === true ? vm.historyStatusText
                                                 : admission.length ? admission : (vm.elapsedTimeText || "") + (activeDsp.length ? " · " + activeDsp : ""))
                                                 : !auditionSelector.rawAvailable ? "Original SOURCE unavailable."
+                                                : !!root.appRpOfflineScan && (root.appRpOfflineScan.busy || root.appRpOfflineScan.available) ? root.appRpOfflineScan.statusText
                                                 : !!hum && hum.insightState > 0 ? hum.statusText
                                                 : dc ? dc.statusText : "Diagnostic unavailable."
                                             readonly property string modeDetail: isAm && autoMatchAmounts.lastEndpointIndex >= 0
