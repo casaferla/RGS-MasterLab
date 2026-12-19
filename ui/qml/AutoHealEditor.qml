@@ -23,6 +23,11 @@ Rectangle {
     property var privateReviewModel: null
     // Draft-only optional laboratory projection, never attached by ordinary Main.
     property var privateOfflineRosterModel: null
+    // Both the left category projection and the right cards use this exact roster.
+    readonly property bool offlineRosterVisible: privateOfflineRoster.visible
+    readonly property bool offlineRosterObservationOnly: privateOfflineRoster.observationOnly
+    readonly property var offlineRosterFamilies: offlineRosterVisible ? privateOfflineRoster.families : []
+    function selectOfflineFamily(key) { return privateOfflineRoster.selectFamily(key) }
     property string privateRecoveryKey: ""
     readonly property bool privateRecoveryPending: privateRecoveryKey.length > 0
     signal privateRecoveryCloseRequested(string key)

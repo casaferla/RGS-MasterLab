@@ -60,9 +60,10 @@ try {
     # No PATH additions and no current-directory mutation of the host.
     $stdout=Join-Path $job 'worker.stdout.txt'
     $stderr=Join-Path $job 'worker.stderr.txt'
-    Write-Host "Offline job $job — to cancel, create cancel.request in this directory."
+    Write-Host "Offline job $job - to cancel, create cancel.request in this directory."
     if(Test-Cancelled){throw 'Overtone cancelled before worker launch'}
     $p=Start-Process -FilePath (Join-Path $worker 'sr15f.exe') -WorkingDirectory $job -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
+    $null=$p.Handle
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $lastProgress=''
     while(!$p.WaitForExit(1000)){
@@ -75,7 +76,7 @@ try {
         }
     }
     if((Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){throw 'Overtone cancelled; no result admitted'}
-    $p.Refresh()
+    if($null -eq $p.ExitCode){throw 'Missing worker exit code'}
     $log=Get-Content -LiteralPath $stdout -Raw
     if($p.ExitCode -ne 0 -or $log -notmatch '(?m)^INFERENCE ORT_1\.32\.0\s*$' -or
        $log -notmatch '(?m)^DIAGNOSTIC_COMPLETE (BYPASS|REVIEW_ONLY|REJECT_[A-Z_]+)\s*$'){
@@ -98,7 +99,7 @@ try {
         $provenance+= "candidate_sha256=$candidateHash"
     }
     $provenance | Set-Content -LiteralPath (Join-Path $result 'RGS_DIAGNOSTIC_PROVENANCE.txt') -Encoding ascii
-    if(Test-Cancelled){throw 'Overtone cancelled before publication'}
+    if((Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){throw 'Overtone cancelled before publication'}
     $published=$true
     Write-Host "Diagnostic only: $decision. RGS source and project unchanged."
 } finally {

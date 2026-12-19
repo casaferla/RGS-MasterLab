@@ -103,13 +103,22 @@ ApplicationWindow {
     readonly property bool autoHealBreathing: !masteringWorkspace && visible
         && ((!!appRpDcModel && appRpDcModel.insightState === 1)
             || (!!appRpH1Readout && appRpH1Readout.insightState === 1)
+            || (!!appRpOfflineScan && appRpOfflineScan.busy)
             || (!!appOvertoneModel && appOvertoneModel.busy))
-    property real autoHealBreath: 0.45
+    property real autoHealBreath: 0.12
     SequentialAnimation on autoHealBreath {
         running: root.autoHealBreathing
         loops: Animation.Infinite
-        NumberAnimation { from: 0.45; to: 0.95; duration: 1550; easing.type: Easing.InOutSine }
-        NumberAnimation { from: 0.95; to: 0.45; duration: 1550; easing.type: Easing.InOutSine }
+        NumberAnimation { from: 0.12; to: 1.0; duration: 900; easing.type: Easing.InOutSine }
+        NumberAnimation { from: 1.0; to: 0.12; duration: 900; easing.type: Easing.InOutSine }
+    }
+    // The main AH control and Scan AH share the same native start authority.
+    readonly property bool autoHealScanStartAvailable: !!appRpOfflineScan && appRpOfflineScan.canStart
+        && !privateAutoHealOfflineRosterBlocked && !(appOvertoneModel && appOvertoneModel.busy)
+    function startAutoHealScan() {
+        if (!autoHealScanStartAvailable) return false
+        appRpOfflineScan.start()
+        return true
     }
     property bool autoHealDetached: false
     property real autoHealDockReferenceWidth: 0
@@ -4048,7 +4057,7 @@ ApplicationWindow {
                                     return "inactive"
                                 }
                                 function verifyIndicators() {
-                                    if (ahRadialIndicators.count !== 8 || rpWorkspaceHeading.enabled
+                                    if (ahRadialIndicators.count !== 8 || rpWorkspaceHeading.actionAvailable !== root.autoHealScanStartAvailable
                                         || !rpWorkspaceHeading.visible || !rpWorkspaceHeading.visualValid
                                         || rpWorkspaceHeading.activeFocusOnTab) return false
                                     const cells = []
@@ -4093,17 +4102,20 @@ ApplicationWindow {
                                         property string text: "AutoHeal"
                                         label: text
                                         glyph: "adaptive-brain"
-                                        fullName: "AutoHeal — not available yet"
+                                        fullName: "AutoHeal — offline descriptive scan"
+                                         actionAvailable: root.autoHealScanStartAvailable
+                                         actionHint: "Start AutoHeal scan (observation only)"
+                                         onActionRequested: root.startAutoHealScan()
                                         moduleTint: workspaceAccentTheme.rpPrimary
                                         breath: root.autoHealBreath
-                                        activity: rpWorkspaceContent.activityFor("DC") === "processing"
+                                        activity: (!!root.appRpOfflineScan && root.appRpOfflineScan.busy)
+                                            || rpWorkspaceContent.activityFor("DC") === "processing"
                                             || rpWorkspaceContent.activityFor("HUM") === "processing" ? "processing" : "inactive"
                                         requestedDiameter: adaptiveContextWorkspace.commonMainDiameter
                                         Layout.minimumWidth: adaptiveContextWorkspace.commonMainWidth
                                         Layout.preferredWidth: Layout.minimumWidth
                                         Layout.maximumWidth: Layout.minimumWidth
                                         Layout.fillHeight: true
-                                        enabled: false
                                     }
                                     Item {
                                         id: rpStatusHost
@@ -4259,11 +4271,11 @@ ApplicationWindow {
                                     text: root.appRpOfflineScan && root.appRpOfflineScan.canCancel
                                         ? (root.appRpOfflineScan.busy ? "Cancel scan" : "Clear scan") : "Scan AH"
                                     accentColor: workspaceAccentTheme.rpPrimary
-                                    enabled: !!root.appRpOfflineScan && (root.appRpOfflineScan.canStart || root.appRpOfflineScan.canCancel)
+                                    enabled: !!root.appRpOfflineScan && (root.autoHealScanStartAvailable || root.appRpOfflineScan.canCancel)
                                     onClicked: {
                                         if (!root.appRpOfflineScan) return
                                         if (root.appRpOfflineScan.canCancel) root.appRpOfflineScan.cancel()
-                                        else if (root.appRpOfflineScan.canStart) root.appRpOfflineScan.start()
+                                        else root.startAutoHealScan()
                                     }
                                     Accessible.name: "Offline descriptive AutoHeal scan, no correction"
                                     Accessible.description: root.appRpOfflineScan ? root.appRpOfflineScan.statusText : ""
@@ -4295,6 +4307,46 @@ ApplicationWindow {
                                     StudioTooltipDwell {
                                         id: rpH1MeasurementDwell
                                         anchors.fill: parent
+                                    }
+                                }
+                                // Non-DSP category modules are a read-only projection of
+                                // the same roster displayed in the editor. Only actual visible
+                                // rows create groups, never an unmeasured category or a repair.
+                                ScrollView {
+                                    id: ahCategoryChain
+                                    objectName: "autoHealCategoryChain"
+                                    readonly property var groups: {
+                                        const source = rpUnifiedEditor.offlineRosterFamilies
+                                        const result = []
+                                        for (let i=0; i<source.length; ++i)
+                                            if (source[i].unmeasured !== true && Number(source[i].visibleCount) > 0)
+                                                result.push(source[i])
+                                        return result
+                                    }
+                                    visible: groups.length > 0
+                                    Layout.fillWidth: true
+                                    Layout.minimumHeight: 0
+                                    Layout.preferredHeight: Math.min(104, groups.length * 28)
+                                    contentWidth: availableWidth
+                                    clip: true
+                                    Column {
+                                        width: ahCategoryChain.availableWidth
+                                        spacing: 2
+                                        Repeater {
+                                            model: ahCategoryChain.groups
+                                            delegate: StudioButton {
+                                                required property var modelData
+                                                objectName: "autoHealCategory_" + modelData.key
+                                                width: parent.width
+                                                height: 26
+                                                accentColor: workspaceAccentTheme.rpPrimary
+                                                text: (rpUnifiedEditor.offlineRosterObservationOnly && modelData.key === "Clip" ? "Runs"
+                                                    : rpUnifiedEditor.offlineRosterObservationOnly && modelData.key === "Impulse" ? "Curve" : modelData.key)
+                                                    + " · " + modelData.visibleCount
+                                                Accessible.name: "Navigate to " + modelData.key + " observations"
+                                                onClicked: rpUnifiedEditor.selectOfflineFamily(modelData.key)
+                                            }
+                                        }
                                     }
                                 }
                                 Item { Layout.fillHeight: true }

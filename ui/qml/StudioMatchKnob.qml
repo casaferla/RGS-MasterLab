@@ -213,7 +213,7 @@ Item {
         border.width: 1
         border.color: "#0A1117"
     }
-    readonly property real directTravel: Math.max(2, Math.min(4, height * 0.065))
+    readonly property real directTravel: Math.max(1, Math.min(2, height * 0.035))
     Item {
         id: movingFace
         objectName: "autoMatchDirectFace"
@@ -361,6 +361,7 @@ Item {
                         // Direct endpoints encode magnitude by angle alone; never dim a
                         // small verified result or a disabled Review/Apply control.
                         ctx.globalAlpha = weights[pass] * (root.directEndpoint ? 1.0 : (a + b) / 2)
+                            * (root.indicatorMode && root.breathingEnabled ? 0.28 : 1.0)
                         ctx.beginPath()
                         ctx.arc(cx, cy, r, start + sweep * a, start + sweep * b, false)
                         ctx.stroke()
@@ -519,7 +520,7 @@ Item {
             && directCap.width < directBevel.width
             && directCap.width > width * 0.55
             && directSidewall.y > directBevel.y
-            && directTravel >= 2 && directTravel <= 4
+            && directTravel >= 1 && directTravel <= 2
     }
     onIndicatorModeChanged: { directKeyDown = 0; dial.requestPaint(); breathingArc.requestPaint() }
     onIndicatorLitChanged: { dial.requestPaint(); breathingArc.requestPaint() }

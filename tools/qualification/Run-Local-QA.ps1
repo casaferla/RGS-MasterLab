@@ -26,7 +26,7 @@ $env:QTEST_FUNCTION_TIMEOUT='900000'
 $env:RGSML_PLAYBACK_FIR_ROOT=Join-Path $bin 'resources\fir'
 $env:RGSML_LOCAL_QA_FIR_ROOT=$env:RGSML_PLAYBACK_FIR_ROOT
 $plugins=@(Get-ChildItem -LiteralPath $bin -Recurse -File -Filter 'qoffscreen.dll' | Where-Object {$_.Directory.Name -eq 'platforms'} | ForEach-Object {$_.Directory.Parent.FullName} | Sort-Object -Unique)
-$qml=@(Get-ChildItem -LiteralPath $bin -Recurse -Directory -Filter 'QtQuick' | Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'qmldir')} | ForEach-Object {$_.Parent.FullName} | Sort-Object -Unique)
+$qml=@(Get-ChildItem -LiteralPath $root -Recurse -Directory -Filter 'QtQuick' | Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'qmldir')} | ForEach-Object {$_.Parent.FullName} | Sort-Object -Unique)
 Remove-Item Env:QT_PLUGIN_PATH,Env:QML_IMPORT_PATH,Env:QML2_IMPORT_PATH -ErrorAction SilentlyContinue
 if(!$plugins.Count -or !$qml.Count){throw 'Packaged Qt offline prerequisites missing'}
 $env:QT_PLUGIN_PATH=$plugins -join ';'
@@ -46,12 +46,14 @@ try {
         Write-Host "Running $test"
         try {
             $p=Start-Process -FilePath $testExe -ArgumentList @($test,'-maxwarnings','0','-o',('"'+$log+',txt"')) -WorkingDirectory $bin -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
+            $null=$p.Handle
             if(!$p.WaitForExit(900000)){$p.Kill();$p.WaitForExit();$status='TIMEOUT'}
             else {
-                $p.Refresh(); $code=$p.ExitCode
+                $code=$p.ExitCode
+                if($null -eq $code){throw 'Missing process exit code'}
                 if(Test-Path -LiteralPath $log){
                     $body=Get-Content -LiteralPath $log -Raw
-                    if($code -eq 0 -and $body -match ('(?m)^PASS\s+:.*::'+[regex]::Escape($test)+'\(') -and $body -notmatch '(?m)^\s*(FAIL!|QFATAL|SKIP)'){$status='PASS'}
+                    if($code -eq 0 -and $body -match ('(?m)^PASS\s+:.*::'+[regex]::Escape($test)+'\(') -and $body -match '(?m)^Totals:.* 0 failed, 0 skipped,' -and $body -notmatch '(?m)^\s*(FAIL!|QFATAL|SKIP)'){$status='PASS'}
                     elseif($body -match '(?m)^\s*SKIP\s+:'){$status='SKIP'}
                     else{$status='FAIL_OR_INCOMPLETE'}
                 }
@@ -62,7 +64,7 @@ try {
     }
 } finally {
     Compress-Archive -Path (Join-Path $out '*') -DestinationPath ($out+'.zip')
-    Write-Host "Report: $out.zip — check for private paths before sharing."
+    Write-Host "Report: $out.zip - check for private paths before sharing."
 }
 if($results.Count -ne ($projectCases.Count+$engineCases.Count) -or @($results | Where-Object {$_ -ne 'PASS'}).Count){exit 1}
 exit 0

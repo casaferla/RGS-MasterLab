@@ -4,12 +4,14 @@ param(
     [Parameter(Mandatory=$true)][string]$SourceWav,
     [Parameter(Mandatory=$true)][string]$ReferenceWav,
     [Parameter(Mandatory=$true)][ValidateSet(44100,48000,88200,96000,176400,192000)][int]$SampleRate,
-    [string]$TestExe=(Join-Path $PSScriptRoot 'rgsml_project_session_tests.exe'),
-    [string]$QtBin=(Join-Path $PSScriptRoot '../bin'),
+    [string]$TestExe,
+    [string]$QtBin,
     [ValidateSet('serial','parallel')][string]$ReplayMode='parallel',
     [Parameter(Mandatory=$true)][string]$ReportDirectory
 )
 $ErrorActionPreference='Stop'
+if (!$TestExe) { $TestExe=Join-Path $PSScriptRoot 'rgsml_project_session_tests.exe' }
+if (!$QtBin) { $QtBin=Join-Path $PSScriptRoot '../bin' }
 $src=(Resolve-Path -LiteralPath $SourceWav).Path
 $ref=(Resolve-Path -LiteralPath $ReferenceWav).Path
 $exe=(Resolve-Path -LiteralPath $TestExe).Path

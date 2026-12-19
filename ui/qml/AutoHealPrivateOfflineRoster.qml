@@ -35,6 +35,14 @@ Item {
     property int selectedIndex: 0
     readonly property var selectedRow: visibleCount > 0
         ? rows[Math.max(0, Math.min(selectedIndex, visibleCount-1))] : null
+    // Navigation only: no family dismissal, decision or processing action.
+    function selectFamily(key) {
+        if (!visible || !enabled || !available || typeof key !== "string") return false
+        for (let i=0; i<rows.length; ++i) {
+            if (rows[i].family === key) { selectedIndex = i; return true }
+        }
+        return false
+    }
     function allowed(intent,target) {
         if (!available || typeof target !== "string") return false
         if (intent === "copy-report")
