@@ -49,6 +49,11 @@ public:
     [[nodiscard]] const RpOfflineObservationReview* current_review()const {
         return current_shape()&&may_run()&&review_?&*review_:nullptr;
     }
+    [[nodiscard]] const RpOfflineObservationReview* presentation_review()const {
+        if(const auto* completed=current_review())return completed;
+        return owner()&&state_==State::hum_running&&current_owner()&&may_run()&&
+            dc_.current_measurement()&&dc_.current_shape()&&rawPresentation_?&*rawPresentation_:nullptr;
+    }
     template<class Action> [[nodiscard]] bool edit_review(std::uint64_t revision,Action action){
         if(!current_review()||revision!=reviewRevision_||
            reviewRevision_==(std::numeric_limits<std::uint64_t>::max)())return false;
@@ -99,6 +104,10 @@ public:
                 (void)dc_.poll();
                 if(dc_.busy())return;
                 if(!dc_.current_measurement()||!dc_.current_shape()){begin_retirement(State::failed);return;}
+                const auto dcRecord=dc_.current_record();
+                if(!dcRecord){begin_retirement(State::failed);return;}
+                rawPresentation_=RpOfflineObservationReview::build_raw(*dcRecord,*dc_.current_shape());
+                if(!rawPresentation_){begin_retirement(State::failed);return;}
                 if(!start_hum_window()){
                     begin_retirement(State::refused);return;
                 }
@@ -129,7 +138,13 @@ public:
                 }
                 const auto dcRecord=dc_.current_record();
                 if(!dcRecord){begin_retirement(State::failed);return;}
-                review_=RpOfflineObservationReview::build(*dcRecord,hum_.current()->channels(),*dc_.current_shape(),std::move(priorHum_));
+                // The first window is the row-level H1 witness; remaining
+                // windows are retained chronologically, including the last.
+                priorHum_.push_back(measured);
+                auto initial=std::move(priorHum_.front());
+                priorHum_.erase(priorHum_.begin());
+                review_=RpOfflineObservationReview::build(*dcRecord,initial,*dc_.current_shape(),std::move(priorHum_));
+                rawPresentation_.reset();
                 if(!review_){begin_retirement(State::failed);return;}
                 ++reviewRevision_;
                 state_=State::observed;publish_activity(false);return;
@@ -155,7 +170,7 @@ private:
         if(activity_)activity_->store(active,std::memory_order_release);
     }
     const QThread* thread_=QThread::currentThread();
-    std::optional<RpOfflineObservationReview> review_;
+    std::optional<RpOfflineObservationReview> review_,rawPresentation_;
     std::uint64_t reviewRevision_{};
     std::optional<Job> stamp_;
     std::optional<core::FrameRange> scope_;
@@ -179,7 +194,7 @@ private:
         return stamp_&&scope_&&stamp_->owner_current(selector_,source_,fanout_,identity_probe);
     }
     void begin_retirement(State terminal){
-        review_.reset();priorHum_.clear();
+        review_.reset();rawPresentation_.reset();priorHum_.clear();
         retirement_=terminal;state_=State::cancelling;
         dc_.discard();hum_.discard();
         if(!dc_.busy()&&!hum_.busy())finish_retirement();

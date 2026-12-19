@@ -4772,7 +4772,7 @@ ApplicationWindow {
                         privateOfflineRosterModel: root.privateAutoHealOfflineRosterReady
                             ? root.privateAutoHealOfflineRosterModel
                             : !root.privateAutoHealOfflineRosterBlocked && root.appRpOfflineScan
-                              && root.appRpOfflineScan.available === true
+                              && root.appRpOfflineScan.presentationAvailable === true
                                 ? root.appRpOfflineScan : null
                         privateRecoveryKey: root.privateReviewRecoveryKey
                         onPrivateRecoveryCloseRequested: function(key) {

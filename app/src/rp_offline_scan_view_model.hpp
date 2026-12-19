@@ -20,6 +20,7 @@ class RpOfflineScanViewModel final : public QObject {
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
     Q_PROPERTY(QString shapeText READ shape_text NOTIFY changed)
     Q_PROPERTY(bool available READ available NOTIFY changed)
+    Q_PROPERTY(bool presentationAvailable READ presentation_available NOTIFY changed)
     Q_PROPERTY(QString revisionKey READ revision_key NOTIFY changed)
     Q_PROPERTY(QString scopeSummary READ scope_summary NOTIFY changed)
     Q_PROPERTY(QString rawDigest READ raw_digest NOTIFY changed)
@@ -39,6 +40,10 @@ public:
         return QThread::currentThread()==thread()?scan_.current_review():nullptr;
     }
     [[nodiscard]] bool available()const{return review()!=nullptr;}
+    [[nodiscard]] const Review* presentation()const {
+        return QThread::currentThread()==thread()?scan_.presentation_review():nullptr;
+    }
+    [[nodiscard]] bool presentation_available()const{return presentation()!=nullptr;}
     [[nodiscard]] bool observation_only()const noexcept{return true;}
     [[nodiscard]] QString revision_key()const{
         return available()?decimal(scan_.review_revision()):QString{};
@@ -55,8 +60,9 @@ public:
         return revision==revision_key()&&digest==raw_digest()?report:QString{};
     }
     [[nodiscard]] QString scope_summary()const{
-        const auto* r=review();
+        const auto* r=presentation();
         if(!r)return {};
+        if(!available())return QStringLiteral("RAW observations; H1 scan in progress; review not yet available");
         return QStringLiteral("RAW + %8 PREPARED H1 windows; %1 retained, %2 reviewed, %3 deferred, %4 dismissed; omitted plateau %5, curvature %6; Noise/Hiss not measured")
             .arg(decimal(r->rows().size())).arg(decimal(r->count_choice(Choice::reviewed)))
             .arg(decimal(r->count_choice(Choice::deferred))).arg(decimal(r->count_choice(Choice::dismissed)))
@@ -66,7 +72,7 @@ public:
     [[nodiscard]] bool can_redo()const{const auto* r=review();return r&&r->can_redo();}
     [[nodiscard]] QVariantList rows()const{
         QVariantList result;
-        const auto* r=review();
+        const auto* r=presentation();
         if(!r)return result;
         const auto& all=r->rows();
         for(std::size_t i=0;i<all.size();++i){
@@ -86,24 +92,24 @@ public:
             result.push_back(QVariantMap{
                 {QStringLiteral("key"),decimal(i+1U)},{QStringLiteral("family"),group_text(row.group)},
                 {QStringLiteral("draft"),choice_text(row.choice)},{QStringLiteral("detail"),scope+QStringLiteral(" · ")+detail},
-                {QStringLiteral("canAccept"),row.choice!=Choice::reviewed},
-                {QStringLiteral("canDefer"),row.choice!=Choice::deferred}});
+                {QStringLiteral("canAccept"),available()&&row.choice!=Choice::reviewed},
+                {QStringLiteral("canDefer"),available()&&row.choice!=Choice::deferred}});
         }
         return result;
     }
     [[nodiscard]] QVariantList families()const{
         QVariantList result;
-        const auto* r=review();
+        const auto* r=presentation();
         if(!r)return result;
         for(const auto group:groups_){
             std::size_t visible=0,dismissed=0;
             for(const auto& row:r->rows())if(row.group==group){
                 if(row.choice==Choice::dismissed)++dismissed;else ++visible;
             }
-            const bool unmeasured=group==Group::noise||group==Group::hiss;
+            const bool unmeasured=group==Group::noise||group==Group::hiss||(group==Group::hum&&!available());
             result.push_back(QVariantMap{{QStringLiteral("key"),group_text(group)},
                 {QStringLiteral("visibleCount"),decimal(visible)},{QStringLiteral("rejectedCount"),decimal(dismissed)},
-                {QStringLiteral("canReject"),visible>0U},{QStringLiteral("unmeasured"),unmeasured}});
+                {QStringLiteral("canReject"),available()&&visible>0U},{QStringLiteral("unmeasured"),unmeasured}});
         }
         return result;
     }

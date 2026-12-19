@@ -23,8 +23,11 @@ Item {
     property color accent: "#F4A340"
     property color foreground: "#E6EEF0"
     property color secondary: "#8A97A3"
-    readonly property bool available: !!rosterModel && rosterModel.available === true
-        && typeof rosterModel.revisionKey === "string" && rosterModel.revisionKey.length > 0
+    readonly property bool partialObservation: !!rosterModel
+        && rosterModel.presentationAvailable === true && rosterModel.available !== true
+    readonly property bool available: !!rosterModel && (partialObservation ||
+        (rosterModel.available === true && typeof rosterModel.revisionKey === "string" && rosterModel.revisionKey.length > 0))
+    onPartialObservationChanged: { retireGestures(); selectedIndex = 0 }
     readonly property bool observationOnly: available && typeof rosterModel.observationOnly === "boolean"
         && rosterModel.observationOnly
     readonly property var rows: available ? rosterModel.rows : []
@@ -44,7 +47,7 @@ Item {
         return false
     }
     function allowed(intent,target) {
-        if (!available || typeof target !== "string") return false
+        if (!available || partialObservation || typeof target !== "string") return false
         if (intent === "copy-report")
             return observationOnly && target === ""
         if (intent === "undo" || intent === "redo")
@@ -85,7 +88,7 @@ Item {
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             color: root.accent; font.pixelSize: 10
-            text: (root.observationOnly ? "OBSERVATIONS ONLY · " : "DRAFT ONLY · ") + root.visibleCount
+            text: (root.partialObservation ? "SCAN IN PROGRESS · " : root.observationOnly ? "OBSERVATIONS ONLY · " : "DRAFT ONLY · ") + root.visibleCount
                 + (root.scopeSummary.length > 0 ? " · " + root.scopeSummary + root.dcDiagnosticDetail : " observations")
             Accessible.description: root.scopeSummary + root.dcDiagnosticDetail
                 + (root.observationOnly && typeof root.rosterModel.rawDigest === "string"

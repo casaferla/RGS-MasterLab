@@ -40,6 +40,15 @@ public:
            !out.add_shape(shape))return {};
         return out;
     }
+    // Partial read-only projection of completed RAW observations. It
+    // cannot authorize decisions or a repair while H1 is being measured.
+    [[nodiscard]] static std::optional<RpOfflineObservationReview> build_raw(
+        const RpRestorationObservation& dc,const RpRawShapeObservation& shape){
+        RpOfflineObservationReview out;
+        out.rows_.reserve(capacity);
+        if(!out.add_dc(dc)||!out.add_shape(shape))return {};
+        return out;
+    }
 private:
     [[nodiscard]] bool add_dc(const RpRestorationObservation& dc){
         const auto count=dc.scope().native_format.channel_count();
@@ -101,7 +110,7 @@ private:
         return true;
     }
     [[nodiscard]] bool add_shape(const RpRawShapeObservation& shape){
-        if(shape.channels!=channels_||shape.frames!=frames_||rows_.size()!=3U*channels_)return false;
+        if(shape.channels!=channels_||shape.frames!=frames_||(rows_.size()!=channels_&&rows_.size()!=3U*channels_))return false;
         for(std::size_t ch=0;ch<channels_;++ch){
             const auto& list=shape.channel[ch].equal_runs;
             if(list.count>list.entries.size()||list.total<list.count)return false;
