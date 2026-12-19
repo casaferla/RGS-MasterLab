@@ -1,11 +1,11 @@
 # Local-only frozen Research15F worker. No playback, no RGS project mutation.
 param(
-    [Parameter(Mandatory=$true)][string]$WorkerDirectory,
+    [string]$WorkerDirectory,
+    [string]$SearchRoot = (Join-Path $env:USERPROFILE "Overtone_Pilot"),
     [Parameter(Mandatory=$true)][string]$InputWav,
     [Parameter(Mandatory=$true)][string]$OutputParent
 )
 $ErrorActionPreference='Stop'
-$worker=(Resolve-Path -LiteralPath $WorkerDirectory).Path
 $inputPath=(Resolve-Path -LiteralPath $InputWav).Path
 $parent=(Resolve-Path -LiteralPath $OutputParent).Path
 $pins=@{
@@ -22,10 +22,24 @@ $pins=@{
  'uv.dll'='fa569e682fc5fb7a8eb94c6829af9f30a569748dbbc6bce39735d48bc960bcf8'
  'libiompstubs5md.dll'='28dfb02012ddfa8a9549c53209820f7d6fac56c10e94e5920851b3640f69b4ff'
 }
-foreach($file in $pins.Keys){
-    $path=Join-Path $worker $file
-    if(!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $pins[$file]){throw "Unavailable or altered Research15F asset: $file"}
+function Test-PinnedWorker([string]$Directory) {
+    foreach($file in $pins.Keys){
+        $path=Join-Path $Directory $file
+        if(!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $pins[$file]){return $false}
+    }
+    return $true
 }
+if($WorkerDirectory){
+    $worker=(Resolve-Path -LiteralPath $WorkerDirectory).Path
+    if(!(Test-PinnedWorker $worker)){throw 'Unavailable or altered Research15F assets'}
+} else {
+    $worker=$null
+    foreach($exe in @(Get-ChildItem -LiteralPath $SearchRoot -Filter 'sr15f.exe' -File -Recurse -ErrorAction SilentlyContinue | Sort-Object FullName)){
+        if(Test-PinnedWorker $exe.Directory.FullName){$worker=$exe.Directory.FullName;break}
+    }
+    if(!$worker){throw 'No complete pinned Research15F runtime found; no inference performed'}
+}
+Write-Host "Verified runtime: $worker"
 # Do not convert, normalize, truncate or resample. Native worker enforces
 # exact float32 stereo RIFF, 48 kHz, finite samples, and 4096..14400000 frames.
 $job=Join-Path $parent ('Overtone15F_'+[guid]::NewGuid().ToString('N'))
@@ -41,11 +55,18 @@ try {
     $stderr=Join-Path $job 'worker.stderr.txt'
     Write-Host "Offline job $job — to cancel, create cancel.request in this directory."
     $p=Start-Process -FilePath (Join-Path $worker 'sr15f.exe') -WorkingDirectory $job -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
-    if(!$p.WaitForExit(1200000)){
-        New-Item -ItemType File -Force -Path (Join-Path $job 'cancel.request') | Out-Null
-        if(!$p.WaitForExit(30000)){$p.Kill();$p.WaitForExit()}
-        throw 'Overtone timed out; no result admitted'
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $lastProgress=''
+    while(!$p.WaitForExit(1000)){
+        $progress=Get-Content -LiteralPath $stdout -Tail 1 -ErrorAction SilentlyContinue
+        if($progress -and $progress -ne $lastProgress){Write-Host $progress;$lastProgress=$progress}
+        if($clock.ElapsedMilliseconds -ge 1200000 -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){
+            New-Item -ItemType File -Force -Path (Join-Path $job 'cancel.request') | Out-Null
+            if(!$p.WaitForExit(30000)){$p.Kill();$p.WaitForExit()}
+            throw 'Overtone cancelled or timed out; no result admitted'
+        }
     }
+    if(Test-Path -LiteralPath (Join-Path $job 'cancel.request')){throw 'Overtone cancelled; no result admitted'}
     $p.Refresh()
     $log=Get-Content -LiteralPath $stdout -Raw
     if($p.ExitCode -ne 0 -or $log -notmatch '(?m)^INFERENCE ORT_1\.32\.0\s*$' -or
@@ -56,6 +77,7 @@ try {
     if(!$decisionMatch.Success){throw 'Missing diagnostic decision'}
     $decision=$decisionMatch.Groups[1].Value
     if((Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash -ne $sourceHash){throw 'Source changed during diagnostic'}
+    if(!(Test-PinnedWorker $worker)){throw 'Runtime changed during diagnostic'}
     $result=Join-Path $job 'result'
     # Never expose raw neural or effective audio to the RGS project. Only F
     # may remain as a local diagnostic, and only for REVIEW_ONLY.
