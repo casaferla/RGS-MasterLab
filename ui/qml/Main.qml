@@ -4018,6 +4018,7 @@ ApplicationWindow {
                                     onClicked: autoMatchAmounts.startBalance()
                                     StudioTooltipDwell { id: balanceDwell; anchors.fill: parent }
                                     ToolTip.visible: balanceDwell.ready
+                                    ToolTip.delay: 0
                                     ToolTip.text: "Improve the weakest measured domains while preserving the current overall mean."
                                 }
                                 RowLayout {
