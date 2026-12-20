@@ -3374,3 +3374,20 @@ add_test(NAME rgsml_l3_m10_p2_real_native_product_tests
 set_tests_properties(rgsml_l3_m10_p2_real_native_product_tests PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     LABELS "l3;m10;p2;real_product;native_analysis;nonrelease")
+
+# Opt-in NON-FQ research only; never included in the Product qualification gate.
+option(RGSML_BUILD_AUTOHEAL_EXTERNAL_EXPERIMENTS "Build external M02/M03 experiments" OFF)
+if(RGSML_BUILD_AUTOHEAL_EXTERNAL_EXPERIMENTS)
+    add_executable(rgsml_autoheal_m02_experimental experimental/autoheal_m02/test_autoheal_m02.cpp)
+    target_include_directories(rgsml_autoheal_m02_experimental PRIVATE ${CMAKE_SOURCE_DIR})
+    target_link_libraries(rgsml_autoheal_m02_experimental PRIVATE rgsml_dsp rgsml_analysis rgsml_audio rgsml_core)
+    if(MSVC)
+        target_compile_options(rgsml_autoheal_m02_experimental PRIVATE /fp:strict /bigobj)
+    else()
+        target_compile_options(rgsml_autoheal_m02_experimental PRIVATE -fno-fast-math -ffp-contract=off)
+    endif()
+    add_test(NAME rgsml_autoheal_m02_experimental
+        COMMAND rgsml_autoheal_m02_experimental "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(rgsml_autoheal_m02_experimental PROPERTIES LABELS "experimental;autoheal;m02;non_fq;nonrelease")
+    add_subdirectory(experimental/autoheal_m03)
+endif()

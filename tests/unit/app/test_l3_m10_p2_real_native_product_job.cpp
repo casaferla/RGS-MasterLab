@@ -3758,8 +3758,8 @@ private slots:
         // a genuinely different candidate which must not be pruned.
         const canonical::SlotEdit enableComp{canonical::Slot::compressor,base->bindings[4].instance_id,
             *comp.value(),false};
-        const auto changed=canonical::draft(*base,std::span<const canonical::SlotEdit>{&enableComp,1});QVERIFY(changed);
-        const auto activeBase=canonical::capture(base->registry,changed->chain,changed->bindings);QVERIFY(activeBase);
+        const auto activatedCompressorDraft=canonical::draft(*base,std::span<const canonical::SlotEdit>{&enableComp,1});QVERIFY(activatedCompressorDraft);
+        const auto activeBase=canonical::capture(base->registry,activatedCompressorDraft->chain,activatedCompressorDraft->bindings);QVERIFY(activeBase);
         const auto addedAfter=canonical::stage_ordinary_additions(activeBase->registry,activeBase->chain,
             activeBase->bindings,std::span<const canonical::OrdinaryAddition>{&additions[0],1});QVERIFY(addedAfter);
         const canonical::CandidateDraft activeAdd{addedAfter->registry,addedAfter->chain,addedAfter->bindings,

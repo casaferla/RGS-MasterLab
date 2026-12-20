@@ -930,16 +930,16 @@ AnalysisApprovedContent { width: 900; height: 480; panelIndex: 1 }
     }
     // Independently measured PSD peak establishes the relative display
     // zero; absolute mode retains the user-selected common scale.
-    double peak=-std::numeric_limits<double>::infinity();
+    double psdDisplayPeak=-std::numeric_limits<double>::infinity();
     for(const auto& p:prepared->average_spectrum)
         if(p.hz>=20.0&&p.hz<=20000.0&&p.power_density.unrounded&&*p.power_density.unrounded>0.)
-            peak=std::max(peak,10.*std::log10(*p.power_density.unrounded));
-    QVERIFY(std::isfinite(peak));
+            psdDisplayPeak=std::max(psdDisplayPeak,10.*std::log10(*p.power_density.unrounded));
+    QVERIFY(std::isfinite(psdDisplayPeak));
     QVERIFY(root->setProperty("spectrumTop",-20));
     QVERIFY(root->setProperty("spectrumMode",0));
     QCOMPARE(root->property("selectedSpectrumDisplayTopDb").toDouble(),-20.);
     QVERIFY(root->setProperty("spectrumMode",2));
-    QVERIFY(std::abs(root->property("selectedSpectrumDisplayTopDb").toDouble()-peak)<1e-9);
+    QVERIFY(std::abs(root->property("selectedSpectrumDisplayTopDb").toDouble()-psdDisplayPeak)<1e-9);
     QVERIFY(root->setProperty("selectedRole",QStringLiteral("REFERENCE")));
     QTRY_VERIFY(!root->property("spectrumViewHasData").toBool());
     QVERIFY(root->setProperty("spectrumMode",0));
