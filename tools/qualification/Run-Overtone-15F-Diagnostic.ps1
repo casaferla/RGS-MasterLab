@@ -58,10 +58,11 @@ try {
     Copy-Item -LiteralPath $inputPath -Destination $copied
     if((Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash -ne $sourceHash){throw 'Input changed during copy'}
     $adaptation='native'
+    $info=$null
     $probe=Get-Command ffprobe.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $converter=Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if($probe){
-        $metadata=(& $probe.Source -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration -of json $copied | Out-String)
+        $metadata=(& $probe.Source -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration,duration_ts,time_base -of json $copied | Out-String)
         if($LASTEXITCODE -ne 0){throw 'Input format probe failed'}
         $streams=($metadata | ConvertFrom-Json).streams
         if(@($streams).Count -ne 1){throw 'Exactly one audio stream required'}
@@ -123,6 +124,46 @@ try {
     if($decision -eq 'REVIEW_ONLY'){
         $candidateHash=(Get-FileHash -LiteralPath (Join-Path $result 'diagnostic_F.wav') -Algorithm SHA256).Hash
         $provenance+= "candidate_sha256=$candidateHash"
+        # Adapt only the diagnostic additive F, never the source signal. Do not
+        # mix, audition or install this result until a real owner is qualified.
+        $nativeF=Join-Path $result 'diagnostic_F_native.wav'
+        $nativeStatus='UNAVAILABLE'
+        if($probe -and $converter -and $info -and $info.time_base -eq "1/$rate" -and [long]$info.duration_ts -gt 0){
+            try {
+                $fPath=Join-Path $result 'diagnostic_F.wav'
+                $fJson=(& $probe.Source -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration_ts,time_base -of json $fPath | Out-String)
+                if($LASTEXITCODE -ne 0){throw 'F probe failed'}
+                $fs=($fJson | ConvertFrom-Json).streams
+                if(@($fs).Count -ne 1){throw 'F audio stream count'}
+                $fr=[int]$fs[0].sample_rate
+                $fn=[long]$fs[0].duration_ts
+                $n=[long]$info.duration_ts
+                if($fr -le 0 -or $fn -le 0 -or [int]$fs[0].channels -ne 2 -or $fs[0].time_base -ne "1/$fr" -or
+                   $fs[0].codec_name -notin @('pcm_f32le','pcm_f64le') -or
+                   [math]::Abs($fn/[double]$fr-$n/[double]$rate) -gt (1.0/48000+1.0/$rate)){
+                    throw 'F/source duration or format mismatch'
+                }
+                # No gain, normalization or resampling of the source. Tail
+                # trim/pad is limited by the duration check and one worker frame.
+                $filter="aresample=${rate}:resampler=swr:filter_size=64:phase_shift=10:exact_rational=1:cutoff=0.95:osf=dbl,apad=whole_len=$n,atrim=end_sample=$n"
+                & $converter.Source -nostdin -v error -n -i $fPath -map 0:a:0 -map_metadata -1 -af $filter -c:a pcm_f64le $nativeF
+                if($LASTEXITCODE -ne 0 -or (Test-Cancelled)){throw 'F rate conversion failed or cancelled'}
+                $nativeJson=(& $probe.Source -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration_ts,time_base -of json $nativeF | Out-String)
+                if($LASTEXITCODE -ne 0){throw 'Native F probe failed'}
+                $ni=($nativeJson | ConvertFrom-Json).streams[0]
+                if([int]$ni.sample_rate -ne $rate -or [int]$ni.channels -ne 2 -or
+                   [long]$ni.duration_ts -ne $n -or $ni.time_base -ne "1/$rate" -or $ni.codec_name -ne 'pcm_f64le'){throw 'Native F geometry mismatch'}
+                if((Get-FileHash -LiteralPath $fPath -Algorithm SHA256).Hash -ne $candidateHash){throw 'F changed during adaptation'}
+                $nativeHash=(Get-FileHash -LiteralPath $nativeF -Algorithm SHA256).Hash
+                $provenance+= @("native_f_sha256=$nativeHash","native_f_rate=$rate","native_f_frames=$n",'native_f_scope=diagnostic additive only')
+                $nativeStatus='RATE_ADAPTED'
+            } catch {
+                Remove-Item -LiteralPath $nativeF -Force -ErrorAction SilentlyContinue
+                Write-Warning "Native F not admitted: $($_.Exception.Message)"
+            }
+        }
+        $provenance+= "native_f_status=$nativeStatus"
+        if((Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash -ne $sourceHash){throw 'Source changed during F adaptation'}
     }
     $provenance | Set-Content -LiteralPath (Join-Path $result 'RGS_DIAGNOSTIC_PROVENANCE.txt') -Encoding ascii
     if((Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){throw 'Overtone cancelled before publication'}

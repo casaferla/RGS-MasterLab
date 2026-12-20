@@ -6,6 +6,7 @@ Rectangle {
     id: root
     objectName: "dspWorkspace"
 
+    property bool globalHistoryHosted: false
     property var adapterModel: null
     property var autoMatchModel: null
     property real breathingPhase: 0.72
@@ -112,6 +113,7 @@ Rectangle {
         DspChainSelector {
             id: realChainSelector
             objectName: "dspChainSelector"
+            globalHistoryHosted: root.globalHistoryHosted
             autoMatchModel: root.autoMatchModel
             breathingPhase: root.breathingPhase
             adapterModel: root.adapterModel

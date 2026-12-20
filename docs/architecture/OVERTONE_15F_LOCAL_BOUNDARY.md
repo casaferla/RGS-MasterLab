@@ -19,9 +19,9 @@ Run only for offline diagnostics with your existing qualified local worker:
 .\Run-Overtone-15F-Diagnostic.ps1 -WorkerDirectory 'C:\path\to\15F-worker' -InputWav 'C:\path\input.wav' -OutputParent 'C:\path\diagnostics'
 ```
 Input contract is 48 kHz stereo IEEE float32 RIFF, 4096 to 14400000 frames;
-no implicit adapter. Research15F uses CPU ORT 1.32.0 and ATen 2.15.0;
+the worker itself remains fixed at this format. If the local FFmpeg and ffprobe executables are present, the launcher may adapt a supported stereo PCM source to the worker format. On REVIEW_ONLY, it may also retain a separate, frame-count-checked float64 diagnostic F at the original rate. The native source is not resampled or mixed into a candidate. Research15F uses CPU ORT 1.32.0 and ATen 2.15.0;
 assets are not downloaded or redistributed. Only REVIEW_ONLY may retain
-the diagnostic F; it is plausible generated high-band content, not
+the diagnostic F and its optional native-rate diagnostic derivative; it is plausible generated high-band content, not
 recovery of the original signal. BYPASS/REJECT/failure do not admit
 a candidate. No RGS owner transaction has been performed. The physical
 listening HOLD remains binding.

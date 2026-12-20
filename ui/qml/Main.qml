@@ -991,6 +991,36 @@ ApplicationWindow {
             && typeof owner.canChangeOrdinaryRemovalHistory === "function"
             && owner.canChangeOrdinaryRemovalHistory(redo)
     }
+    // One fixed history surface; never guess between competing native owners.
+    function historyOwner(redo) {
+        if (root.monitorExclusive) return ""
+        if (!root.masteringWorkspace)
+            return rpUnifiedEditor.historyAvailable(redo) ? "AutoHeal" : ""
+        const am = root.appAutoMatchModel
+        if (am && (am.busy || am.canAdopt)) return ""
+        const match = !!am && (redo ? am.canRedo : am.canUndo)
+        const chain = root.canChangeChainHistory(redo)
+        return match && chain ? "" : match ? "AutoMatch" : chain ? "DSP chain" : ""
+    }
+    function historyLabel(redo) {
+        const owner = historyOwner(redo)
+        return (redo ? "Redo" : "Undo") + (owner.length ? " · " + owner : " · no unambiguous action available")
+    }
+    function changeGlobalHistory(redo) {
+        const owner = root.historyOwner(redo)
+        if (owner === "AutoHeal") rpUnifiedEditor.changeHistory(redo)
+        else if (owner === "AutoMatch") {
+            if (redo) root.appAutoMatchModel.redo()
+            else root.appAutoMatchModel.undo()
+        } else if (owner === "DSP chain") root.ordinaryTopologyModel.requestChangeOrdinaryRemovalHistory(redo)
+    }
+    function historyShortcutAllowed(redo) {
+        return root.historyOwner(redo).length > 0
+            && (!root.activeFocusItem || typeof root.activeFocusItem.cursorPosition !== "number")
+    }
+    Shortcut { sequence: "Ctrl+Z"; enabled: root.historyShortcutAllowed(false); onActivated: root.changeGlobalHistory(false) }
+    Shortcut { sequence: "Ctrl+Y"; enabled: root.historyShortcutAllowed(true); onActivated: root.changeGlobalHistory(true) }
+    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: root.historyShortcutAllowed(true); onActivated: root.changeGlobalHistory(true) }
     readonly property bool ordinaryTopologyReset: !!root.ordinaryTopologyModel && ordinaryTopologyGeneration >= 0
         && typeof root.ordinaryTopologyModel.ordinaryHistoryIsReset === "function"
         && root.ordinaryTopologyModel.ordinaryHistoryIsReset()
@@ -2506,6 +2536,7 @@ ApplicationWindow {
         DspWorkspace {
             id: realDspWorkspace
             objectName: "dspWorkspace"
+            globalHistoryHosted: true
             workspaceAccentColor: root.accent
             autoMatchModel: root.appAutoMatchModel
             breathingPhase: root.autoMatchBreath
@@ -2681,19 +2712,15 @@ ApplicationWindow {
                         background: Rectangle { color: root.surface; border.color: root.border }
                         StudioMenuItem {
                             objectName: "menuUndoDspChainChange"
-                            text: root.ordinaryTopologyReset ? "Undo DSP chain reset" : "Undo DSP removal"
-                            enabled: root.canChangeChainHistory(false)
-                            onTriggered: Qt.callLater(function() {
-                                if (root.canChangeChainHistory(false)) root.ordinaryTopologyModel.requestChangeOrdinaryRemovalHistory(false)
-                            })
+                            text: root.historyLabel(false)
+                            enabled: root.historyOwner(false).length > 0
+                            onTriggered: root.changeGlobalHistory(false)
                         }
                         StudioMenuItem {
                             objectName: "menuRedoDspChainChange"
-                            text: root.ordinaryTopologyReset ? "Redo DSP chain reset" : "Redo DSP removal"
-                            enabled: root.canChangeChainHistory(true)
-                            onTriggered: Qt.callLater(function() {
-                                if (root.canChangeChainHistory(true)) root.ordinaryTopologyModel.requestChangeOrdinaryRemovalHistory(true)
-                            })
+                            text: root.historyLabel(true)
+                            enabled: root.historyOwner(true).length > 0
+                            onTriggered: root.changeGlobalHistory(true)
                         }
                         MenuSeparator { }
                         StudioMenuItem {
@@ -2839,20 +2866,6 @@ ApplicationWindow {
                                 if (!root.endpointDirectMode) autoMatchAmounts.startSearch()
                             }
                         }
-                        // History actions remain reachable even if a failed search
-                        // has returned the right-hand area to the DSP editor.
-                        StudioMenuItem {
-                            objectName: "menuAutoMatchUndo"
-                            text: "Undo match"
-                            enabled: root.masteringWorkspace && !!root.appAutoMatchModel && root.appAutoMatchModel.canUndo && !root.monitorExclusive
-                            onTriggered: root.appAutoMatchModel.undo()
-                        }
-                        StudioMenuItem {
-                            objectName: "menuAutoMatchRedo"
-                            text: "Redo match"
-                            enabled: root.masteringWorkspace && !!root.appAutoMatchModel && root.appAutoMatchModel.canRedo && !root.monitorExclusive
-                            onTriggered: root.appAutoMatchModel.redo()
-                        }
                         StudioMenuItem {
                             objectName: "menuAutoMatchResume"
                             text: "Resume prior match"
@@ -2968,6 +2981,33 @@ ApplicationWindow {
                         onClicked: {
                             if (root.requestWorkspaceMode("GOLD_AUTOMATCH"))
                                 prepareAdviceDialog.close()
+                        }
+                    }
+                }
+                RowLayout {
+                    objectName: "globalHistoryControls"
+                    spacing: 4
+                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                    Repeater {
+                        model: [false, true]
+                        delegate: StudioButton {
+                            id: historyButton
+                            required property bool modelData
+                            objectName: modelData ? "globalRedoButton" : "globalUndoButton"
+                            Layout.preferredWidth: 38
+                            Layout.preferredHeight: 32
+                            minimumControlWidth: 0
+                            contentPadding: 4
+                            text: ""
+                            iconKind: modelData ? "history-redo" : "history-undo"
+                            accentColor: workspaceAccentTheme.primary
+                            enabled: root.historyOwner(modelData).length > 0
+                            Accessible.name: root.historyLabel(modelData)
+                            ToolTip.text: root.historyLabel(modelData) + (modelData ? " (Ctrl+Y)" : " (Ctrl+Z)")
+                            ToolTip.visible: historyDwell.ready
+                            ToolTip.delay: 0
+                            StudioTooltipDwell { id: historyDwell; anchors.fill: parent }
+                            onClicked: root.changeGlobalHistory(modelData)
                         }
                     }
                 }
@@ -4680,34 +4720,6 @@ ApplicationWindow {
                                     RowLayout {
                                         Layout.fillWidth: true
                                         StudioButton {
-                                            objectName: "autoMatchUndoButton"
-                                            ToolTip.text: "Undo the last adopted match."
-                                            ToolTip.visible: autoMatchUndoButtonDwell.ready
-                                            ToolTip.delay: 0
-                                            StudioTooltipDwell {
-                                                id: autoMatchUndoButtonDwell
-                                                anchors.fill: parent
-                                            }
-                                            text: "Undo match"
-                                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canUndo
-                                                && !root.monitorExclusive
-                                            onClicked: root.appAutoMatchModel.undo()
-                                        }
-                                        StudioButton {
-                                            objectName: "autoMatchRedoButton"
-                                            ToolTip.text: "Restore the last undone match."
-                                            ToolTip.visible: autoMatchRedoButtonDwell.ready
-                                            ToolTip.delay: 0
-                                            StudioTooltipDwell {
-                                                id: autoMatchRedoButtonDwell
-                                                anchors.fill: parent
-                                            }
-                                            text: "Redo match"
-                                            enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canRedo
-                                                && !root.monitorExclusive
-                                            onClicked: root.appAutoMatchModel.redo()
-                                        }
-                                        StudioButton {
                                             objectName: "autoMatchResumeButton"
                                             text: "Resume prior"
                                             visible: !!root.appAutoMatchModel && root.appAutoMatchModel.canResume
@@ -4847,6 +4859,7 @@ ApplicationWindow {
                     AutoHealEditor {
                         id: rpUnifiedEditor
                         objectName: "autoHealUnifiedEditor"
+                        globalHistoryHosted: true
                         parent: root.autoHealDetached ? rpFloatingWindow.directEditorSurface : rpEditorSurface
                         anchors.fill: parent
                         visible: !root.masteringWorkspace

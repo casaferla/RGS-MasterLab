@@ -9,6 +9,7 @@ Rectangle {
     implicitWidth: 180
     implicitHeight: 300
 
+    property bool globalHistoryHosted: false
     property var adapterModel: null
     property var autoMatchModel: null
     property real breathingPhase: 0.72
@@ -311,12 +312,14 @@ Rectangle {
         }
         MenuSeparator { visible: root.resetChainVisible }
         MenuItem {
+            visible: !root.globalHistoryHosted
             text: root.resetHistory ? "Undo DSP chain reset" : "Undo DSP removal"
             enabled: !!root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
                 && root.removalCapabilityGeneration >= 0 && root.adapterModel.canChangeOrdinaryRemovalHistory(false)
             onTriggered: Qt.callLater(function() { root.adapterModel.requestChangeOrdinaryRemovalHistory(false) })
         }
         MenuItem {
+            visible: !root.globalHistoryHosted
             text: root.resetHistory ? "Redo DSP chain reset" : "Redo DSP removal"
             enabled: !!root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function"
                 && root.removalCapabilityGeneration >= 0 && root.adapterModel.canChangeOrdinaryRemovalHistory(true)
@@ -710,7 +713,7 @@ Rectangle {
                     }
 
                     Keys.onPressed: function(event) {
-                        if ((event.modifiers & Qt.ControlModifier) &&
+                        if (!root.globalHistoryHosted && (event.modifiers & Qt.ControlModifier) &&
                             (event.key === Qt.Key_Z || event.key === Qt.Key_Y) &&
                             root.adapterModel && typeof root.adapterModel.canChangeOrdinaryRemovalHistory === "function") {
                             const redo = event.key === Qt.Key_Y || !!(event.modifiers & Qt.ShiftModifier)

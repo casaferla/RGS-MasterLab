@@ -143,6 +143,17 @@ Canvas {
                 ctx.fill()
             }
             ctx.restore()
+        } else if (kind === "history-undo" || kind === "history-redo") {
+            ctx.save()
+            if (kind === "history-redo") { ctx.translate(18,0); ctx.scale(-1,1) }
+            ctx.beginPath()
+            ctx.moveTo(3,8)
+            ctx.bezierCurveTo(8,3,15,4,15,10)
+            ctx.bezierCurveTo(15,13,12,15,8,15)
+            ctx.stroke()
+            line(3,8,3,3)
+            line(3,8,8,8)
+            ctx.restore()
         } else if (kind === "am-balance") {
             // Four inward arrows follow the rectangular domain-centre vectors.
             const ratio = Math.max(0.1, balanceAspect)

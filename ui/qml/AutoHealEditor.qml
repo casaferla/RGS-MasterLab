@@ -4,6 +4,14 @@ import QtQuick.Layouts
 
 Rectangle {
     id: editor
+    property bool globalHistoryHosted: false
+    function historyAvailable(redo) {
+        return privateOfflineRoster.visible && privateOfflineRoster.enabled
+            && privateOfflineRoster.allowed(redo ? "redo" : "undo","")
+    }
+    function changeHistory(redo) {
+        return privateOfflineRoster.dispatch(privateOfflineRoster.capture(redo ? "redo" : "undo",""))
+    }
     property bool detached: false
     property real breath: 0.45
     function insightViewportMetrics() {
@@ -79,7 +87,7 @@ Rectangle {
             && diagnosticRow.y + diagnosticRow.height <= details.y + 0.5
             && insightPanel.width > 0 && insightPanel.height > 0
             && overview.x + overview.width <= insightPanel.x + 0.5
-            && !overview.enabled && (!waveformModel || !waveformModel.ready || waveformModel.fullFit)
+            && !rawOverviewWaveform.enabled && (!waveformModel || !waveformModel.ready || waveformModel.fullFit)
             && (nativeRibbon.visible ? nativeRibbon.width>0 && nativeRibbon.height>0 : insightTape.verifyLayout())
             && header.height === 40 && utility.width === 44 && utility.height === 40
             && dockIcon.width === 18 && dockIcon.height === 18
@@ -193,9 +201,10 @@ Rectangle {
             color: editor.panelColor
             border.color: editor.borderColor
             radius: 4
-            enabled: false
+            enabled: editor.offlineRosterVisible
             clip: true
             WaveformItem {
+                id: rawOverviewWaveform
                 anchors.fill: parent
                 anchors.margins: 5
                 presentation: editor.waveformModel
@@ -209,7 +218,7 @@ Rectangle {
             Item {
                 anchors.fill: parent
                 anchors.margins: 5
-                visible: editor.offlineRosterVisible && !!editor.waveformModel && editor.waveformModel.ready
+                visible: editor.offlineRosterVisible && !!editor.waveformModel && editor.waveformModel.ready && editor.waveformModel.fullFit
                 Repeater {
                     model: editor.offlineRosterVisible ? privateOfflineRoster.rows : []
                     delegate: Rectangle {
@@ -223,6 +232,13 @@ Rectangle {
                         color: Qt.alpha(editor.accent,current ? 0.19 : 0.05)
                         border.color: Qt.alpha(editor.offlineTrashMode ? editor.secondary : editor.accent,current ? 0.95 : 0.30)
                         border.width: current ? 2 : 1
+                    }
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: function(mouse) {
+                        if (width > 0 && height > 0)
+                            privateOfflineRoster.selectObservationAt(mouse.x/width,mouse.y/height,2/width)
                     }
                 }
             }
@@ -324,7 +340,25 @@ Rectangle {
                                     Text { width: parent.width; text: modelData.family + " · " + modelData.draft; color: editor.accent; elide: Text.ElideRight; font.pixelSize: 11 }
                                     Text { width: parent.width; text: modelData.detail; color: editor.foreground; wrapMode: Text.Wrap; font.pixelSize: 10 }
                                 }
-                                TapHandler { onTapped: privateOfflineRoster.selectedIndex = index }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    property var gesture: null
+                                    property real startX: 0
+                                    property real startY: 0
+                                    onPressed: function(mouse) {
+                                        startX = mouse.x; startY = mouse.y
+                                        gesture = privateOfflineRoster.capture(editor.offlineTrashMode ? "restore" : "swipe",modelData.key)
+                                    }
+                                    onCanceled: gesture = null
+                                    onReleased: function(mouse) {
+                                        const dx = mouse.x-startX, dy = mouse.y-startY
+                                        const g = gesture; gesture = null
+                                        if (Math.abs(dy) >= 36 && Math.abs(dy)>1.5*Math.abs(dx))
+                                            privateOfflineRoster.dispatch(g)
+                                        else if (Math.abs(dx)<8 && Math.abs(dy)<8)
+                                            privateOfflineRoster.selectedIndex = index
+                                    }
+                                }
                             }
                             ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
                         }
@@ -433,6 +467,7 @@ Rectangle {
                 anchors.fill: parent
                 anchors.margins: 5
                 rosterModel: editor.privateOfflineRosterModel
+                globalHistoryHosted: editor.globalHistoryHosted
                 presentationDetached: editor.detached
                 dcDiagnosticState: editor.dcInsight
                 accent: editor.accent

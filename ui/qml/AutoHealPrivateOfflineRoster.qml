@@ -52,6 +52,21 @@ Item {
     readonly property var selectedRow: visibleCount > 0
         ? rows[Math.max(0, Math.min(selectedIndex, visibleCount-1))] : null
     // Navigation only: no family dismissal, decision or processing action.
+    property bool globalHistoryHosted: false
+    function selectObservationAt(x,y,tolerance) {
+        if (!visible || !enabled || !available) return false
+        let best = -1, shortest = Infinity
+        for (let i=0;i<rows.length;++i) {
+            const row = rows[i], channels = Number(row.channels), channel = Number(row.channel)
+            const a = Number(row.beginFraction), b = Number(row.endFraction)
+            if (!Number.isFinite(a) || !Number.isFinite(b) || !(channels>0)
+                || Math.floor(y*channels)!==channel || x<a-tolerance || x>b+tolerance) continue
+            if (b-a<shortest) { best=i; shortest=b-a }
+        }
+        if (best<0) return false
+        selectedIndex=best
+        return true
+    }
     function selectFamily(key) {
         if (!visible || !enabled || !available || typeof key !== "string") return false
         for (let i=0; i<rows.length; ++i) {
@@ -154,7 +169,8 @@ Item {
             id: undoButton
             objectName: "offlineRosterUndo"
             anchors.right: redoButton.left
-            width: 48; height: parent.height
+            visible: !root.globalHistoryHosted
+            width: visible ? 48 : 0; height: parent.height
             text: "Undo"; labelPixelSize: 10
             enabled: root.allowed("undo","")
             property var gesture: null
@@ -170,7 +186,8 @@ Item {
             id: redoButton
             objectName: "offlineRosterRedo"
             anchors.right: parent.right
-            width: 48; height: parent.height
+            visible: !root.globalHistoryHosted
+            width: visible ? 48 : 0; height: parent.height
             text: "Redo"; labelPixelSize: 10
             enabled: root.allowed("redo","")
             property var gesture: null
