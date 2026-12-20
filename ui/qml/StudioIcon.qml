@@ -253,9 +253,26 @@ Canvas {
                 for(let i=0;i<6;++i) line(3+i*2.35,13,3+i*2.35,12-i*1.9)
                 line(3,10,15,2)
             } else if (kind === "ah-overtone") {
-                // Provisional harmonic-spectrum identity; shared phosphor renderer.
-                line(2,15,16,15)
-                for (let h=0; h<5; ++h) line(3+h*3,14,3+h*3,3+h*2)
+                // PO-approved distinct AI identity: 3 -> 2 -> 1 neural layers.
+                // Trim edges at node rims so the five hollow nodes remain legible.
+                const inputNodes = [[3,3.8],[3,9],[3,14.2]]
+                const hiddenNodes = [[9,6],[9,12]]
+                const outputNode = [15,9]
+                function edge(a,b,ar,br) {
+                    const dx=b[0]-a[0], dy=b[1]-a[1]
+                    const length=Math.sqrt(dx*dx+dy*dy)
+                    line(a[0]+ar*dx/length,a[1]+ar*dy/length,
+                         b[0]-br*dx/length,b[1]-br*dy/length)
+                }
+                ctx.lineWidth = 0.8
+                for (const a of inputNodes)
+                    for (const b of hiddenNodes) edge(a,b,1.35,1.35)
+                for (const a of hiddenNodes) edge(a,outputNode,1.35,1.65)
+                ctx.lineWidth = 1.05
+                for (const p of inputNodes.concat(hiddenNodes)) {
+                    ctx.beginPath(); ctx.arc(p[0],p[1],1.3,0,Math.PI*2); ctx.stroke()
+                }
+                ctx.beginPath(); ctx.arc(outputNode[0],outputNode[1],1.6,0,Math.PI*2); ctx.fill()
             } else if (kind === "ah-declick") {
                 ctx.beginPath(); ctx.moveTo(2,12); ctx.lineTo(6,11.5); ctx.lineTo(9,2)
                 ctx.lineTo(10,16); ctx.lineTo(13,10); ctx.lineTo(16,9.5); ctx.stroke()

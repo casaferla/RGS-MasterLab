@@ -28,6 +28,7 @@ $pins=@{
 }
 function Test-PinnedWorker([string]$Directory) {
     foreach($file in $pins.Keys){
+        if(Test-Cancelled){throw 'Overtone cancelled during runtime verification'}
         $path=Join-Path $Directory $file
         if(!(Test-Path -LiteralPath $path -PathType Leaf) -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $pins[$file]){return $false}
     }
@@ -38,7 +39,10 @@ if($WorkerDirectory){
     if(!(Test-PinnedWorker $worker)){throw 'Unavailable or altered Research15F assets'}
 } else {
     $worker=$null
-    foreach($exe in @(Get-ChildItem -LiteralPath $SearchRoot -Filter 'sr15f.exe' -File -Recurse -ErrorAction SilentlyContinue | Sort-Object FullName)){
+    foreach($exe in @(Get-ChildItem -LiteralPath $SearchRoot -Filter 'sr15f.exe' -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+        if(Test-Cancelled){throw 'Overtone cancelled during runtime discovery'}
+        $_
+    } | Sort-Object FullName)){
         if(Test-PinnedWorker $exe.Directory.FullName){$worker=$exe.Directory.FullName;break}
     }
     if(!$worker){throw 'No complete pinned Research15F runtime found; no inference performed'}
@@ -52,6 +56,44 @@ if(Test-Path -LiteralPath $job){throw 'Overtone job token already exists'}
 New-Item -ItemType Directory -Path $job | Out-Null
 $published=$false
 $p=$null
+# All auxiliary processes share the job cancel token and have finite lifetimes.
+# Start-Process holds a real handle in Windows PowerShell 5.1; no Refresh().
+function Invoke-BoundedMediaTool([string]$Executable,[string[]]$Arguments,[string]$Label,[int]$TimeoutMs) {
+    $stdoutPath=Join-Path $job ($Label+'.stdout.txt')
+    $stderrPath=Join-Path $job ($Label+'.stderr.txt')
+    $quoted=@(foreach($a in $Arguments){
+        if($a.Contains('"') -or $a.EndsWith('\')){throw 'Invalid media tool argument'}
+        '"'+$a+'"'
+    })
+    $aux=$null
+    try {
+        if((Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){throw "$Label cancelled before launch"}
+        Write-Host "MEDIA_PHASE $Label"
+        $aux=Start-Process -FilePath $Executable -ArgumentList $quoted -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath -PassThru -NoNewWindow
+        $null=$aux.Handle
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        while(!$aux.WaitForExit(250)){
+            if($timer.ElapsedMilliseconds -ge $TimeoutMs -or (Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){throw "$Label cancelled or timed out"}
+        }
+        if((Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){throw "$Label cancelled"}
+        if($null -eq $aux.ExitCode -or $aux.ExitCode -ne 0){throw "$Label failed: $($aux.ExitCode)"}
+        return (Get-Content -LiteralPath $stdoutPath -Raw)
+    } finally {
+        if($aux){
+            if(!$aux.HasExited){$aux.Kill();$aux.WaitForExit()}
+            $aux.Dispose()
+        }
+    }
+}
+function Read-WavGeometry([string]$Path,[string]$Label) {
+    $json=Invoke-BoundedMediaTool $probe.Source @('-v','error','-select_streams','a','-show_entries','stream=codec_name,sample_rate,channels,duration_ts,time_base:format=format_name','-of','json',$Path) $Label 30000
+    $metadata=$json | ConvertFrom-Json
+    if($metadata.format.format_name -ne 'wav' -or @($metadata.streams).Count -ne 1){throw "$Label requires a WAV with exactly one audio stream"}
+    $stream=$metadata.streams[0]
+    $hz=[int]$stream.sample_rate
+    if($hz -le 0 -or $stream.time_base -ne "1/$hz" -or [long]$stream.duration_ts -le 0){throw "$Label missing exact frame geometry"}
+    return $stream
+}
 try {
     $sourceHash=(Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash
     $copied=Join-Path $job 'input.wav'
@@ -62,22 +104,22 @@ try {
     $probe=Get-Command ffprobe.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $converter=Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if($probe){
-        $metadata=(& $probe.Source -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration,duration_ts,time_base -of json $copied | Out-String)
-        if($LASTEXITCODE -ne 0){throw 'Input format probe failed'}
-        $streams=($metadata | ConvertFrom-Json).streams
-        if(@($streams).Count -ne 1){throw 'Exactly one audio stream required'}
-        $info=$streams[0]
+        $info=Read-WavGeometry $copied 'source-probe'
         if([int]$info.channels -ne 2){throw 'Overtone diagnostic supports stereo only'}
         $rate=[int]$info.sample_rate
         if($rate -notin @(44100,48000,88200,96000,176400,192000)){throw 'Unsupported source sample rate'}
         if($info.codec_name -notin @('pcm_s16le','pcm_s24le','pcm_s32le','pcm_f32le','pcm_f64le')){throw 'Unsupported WAV PCM format'}
+        $duration=[long]$info.duration_ts/[double]$rate
+        if($duration -gt 300 -or $duration -lt (4096.0/48000)){throw 'Overtone diagnostic duration outside worker bound'}
         if($rate -ne 48000 -or $info.codec_name -ne 'pcm_f32le'){
             if(!$converter){throw 'Local ffmpeg required for diagnostic conversion'}
-            $duration=[double]::Parse([string]$info.duration,[Globalization.CultureInfo]::InvariantCulture)
-            if($duration -gt 300 -or $duration -lt (4096.0/48000)){throw 'Overtone diagnostic duration outside worker bound'}
             $normalized=Join-Path $job 'adapted.wav'
-            & $converter.Source -nostdin -v error -n -i $copied -map 0:a:0 -map_metadata -1 -ar 48000 -c:a pcm_f32le $normalized
-            if($LASTEXITCODE -ne 0 -or (Test-Cancelled)){throw 'Diagnostic conversion failed or cancelled'}
+            $null=Invoke-BoundedMediaTool $converter.Source @('-nostdin','-v','error','-n','-i',$copied,'-map','0:a:0','-map_metadata','-1','-ar','48000','-c:a','pcm_f32le',$normalized) 'input-adaptation' 120000
+            $adapted=Read-WavGeometry $normalized 'adapted-probe'
+            $adaptedFrames=[long]$adapted.duration_ts
+            if([int]$adapted.sample_rate -ne 48000 -or [int]$adapted.channels -ne 2 -or $adapted.codec_name -ne 'pcm_f32le' -or
+                $adaptedFrames -lt 4096 -or $adaptedFrames -gt 14400000 -or
+                [math]::Abs($adaptedFrames-$duration*48000) -gt 1.00001){throw 'Adapted worker geometry mismatch'}
             Remove-Item -LiteralPath $copied -Force
             Move-Item -LiteralPath $normalized -Destination $copied
             $adaptation="local_ffmpeg_$($rate)_$($info.codec_name)_to_48000_pcm_f32le"
@@ -89,6 +131,7 @@ try {
     $stderr=Join-Path $job 'worker.stderr.txt'
     Write-Host "Offline job $job - to cancel, create cancel.request in this directory."
     if(Test-Cancelled){throw 'Overtone cancelled before worker launch'}
+    Write-Host 'MEDIA_PHASE inference'
     $p=Start-Process -FilePath (Join-Path $worker 'sr15f.exe') -WorkingDirectory $job -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
     $null=$p.Handle
     $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -121,6 +164,9 @@ try {
     if($decision -ne 'REVIEW_ONLY'){Remove-Item -LiteralPath (Join-Path $result 'diagnostic_F.wav') -Force}
     elseif(!(Test-Path -LiteralPath (Join-Path $result 'diagnostic_F.wav') -PathType Leaf)){throw 'Missing F candidate'}
     $provenance=@("decision=$decision","input_sha256=$sourceHash","worker_input_sha256=$workerInputHash","adaptation=$adaptation","worker_sha256=$($pins['sr15f.exe'])",'scope=offline diagnostic only','apply=NOT_AVAILABLE','physical_playback=NOT_RUN')
+    if($info){
+        $provenance+= @("source_rate=$rate","source_frames=$($info.duration_ts)","source_codec=$($info.codec_name)","source_channels=$($info.channels)")
+    }
     if($decision -eq 'REVIEW_ONLY'){
         $candidateHash=(Get-FileHash -LiteralPath (Join-Path $result 'diagnostic_F.wav') -Algorithm SHA256).Hash
         $provenance+= "candidate_sha256=$candidateHash"
@@ -131,26 +177,20 @@ try {
         if($probe -and $converter -and $info -and $info.time_base -eq "1/$rate" -and [long]$info.duration_ts -gt 0){
             try {
                 $fPath=Join-Path $result 'diagnostic_F.wav'
-                $fJson=(& $probe.Source -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration_ts,time_base -of json $fPath | Out-String)
-                if($LASTEXITCODE -ne 0){throw 'F probe failed'}
-                $fs=($fJson | ConvertFrom-Json).streams
-                if(@($fs).Count -ne 1){throw 'F audio stream count'}
-                $fr=[int]$fs[0].sample_rate
-                $fn=[long]$fs[0].duration_ts
+                $fs=Read-WavGeometry $fPath 'candidate-probe'
+                $fr=[int]$fs.sample_rate
+                $fn=[long]$fs.duration_ts
                 $n=[long]$info.duration_ts
-                if($fr -le 0 -or $fn -le 0 -or [int]$fs[0].channels -ne 2 -or $fs[0].time_base -ne "1/$fr" -or
-                   $fs[0].codec_name -notin @('pcm_f32le','pcm_f64le') -or
+                if($fr -le 0 -or $fn -le 0 -or [int]$fs.channels -ne 2 -or $fs.time_base -ne "1/$fr" -or
+                   $fs.codec_name -notin @('pcm_f32le','pcm_f64le') -or
                    [math]::Abs($fn/[double]$fr-$n/[double]$rate) -gt (1.0/48000+1.0/$rate)){
                     throw 'F/source duration or format mismatch'
                 }
                 # No gain, normalization or resampling of the source. Tail
                 # trim/pad is limited by the duration check and one worker frame.
                 $filter="aresample=${rate}:resampler=swr:filter_size=64:phase_shift=10:exact_rational=1:cutoff=0.95:osf=dbl,apad=whole_len=$n,atrim=end_sample=$n"
-                & $converter.Source -nostdin -v error -n -i $fPath -map 0:a:0 -map_metadata -1 -af $filter -c:a pcm_f64le $nativeF
-                if($LASTEXITCODE -ne 0 -or (Test-Cancelled)){throw 'F rate conversion failed or cancelled'}
-                $nativeJson=(& $probe.Source -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration_ts,time_base -of json $nativeF | Out-String)
-                if($LASTEXITCODE -ne 0){throw 'Native F probe failed'}
-                $ni=($nativeJson | ConvertFrom-Json).streams[0]
+                $null=Invoke-BoundedMediaTool $converter.Source @('-nostdin','-v','error','-n','-i',$fPath,'-map','0:a:0','-map_metadata','-1','-af',$filter,'-c:a','pcm_f64le',$nativeF) 'candidate-adaptation' 120000
+                $ni=Read-WavGeometry $nativeF 'native-candidate-probe'
                 if([int]$ni.sample_rate -ne $rate -or [int]$ni.channels -ne 2 -or
                    [long]$ni.duration_ts -ne $n -or $ni.time_base -ne "1/$rate" -or $ni.codec_name -ne 'pcm_f64le'){throw 'Native F geometry mismatch'}
                 if((Get-FileHash -LiteralPath $fPath -Algorithm SHA256).Hash -ne $candidateHash){throw 'F changed during adaptation'}
@@ -164,26 +204,8 @@ try {
                 try {
                     $sumFilter='[0:a]aformat=sample_fmts=dbl[s];[1:a]aformat=sample_fmts=dbl[f];[s][f]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,aformat=sample_fmts=dbl,astats=metadata=0:reset=0'
                     $sumLog=Join-Path $job 'native-sum.stderr.txt'
-                    $sumStdout=Join-Path $job 'native-sum.stdout.txt'
-                    # Start-Process joins arguments: quote paths (Windows file
-                    # names cannot contain quotes); run with an explicit bound.
-                    $arguments=@('-hide_banner','-nostdin','-v','info','-i',('"{0}"' -f $inputPath),'-i',('"{0}"' -f $nativeF),'-filter_complex',('"{0}"' -f $sumFilter),'-c:a','pcm_f64le','-f','null','NUL')
-                    $sumProcess=$null
-                    try {
-                        if(Test-Cancelled){throw 'Cancelled before dry sum'}
-                        $sumProcess=Start-Process -FilePath $converter.Source -ArgumentList $arguments -RedirectStandardOutput $sumStdout -RedirectStandardError $sumLog -PassThru -NoNewWindow
-                        $null=$sumProcess.Handle
-                        $sumClock=[Diagnostics.Stopwatch]::StartNew()
-                        while(!$sumProcess.WaitForExit(250)){
-                            if($sumClock.ElapsedMilliseconds -gt 120000 -or (Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){throw 'Dry sum cancelled or timed out'}
-                        }
-                        if($sumProcess.ExitCode -ne 0){throw 'Dry sum failed'}
-                    } finally {
-                        if($sumProcess){
-                            if(!$sumProcess.HasExited){$sumProcess.Kill();$sumProcess.WaitForExit()}
-                            $sumProcess.Dispose()
-                        }
-                    }
+                    $arguments=@('-hide_banner','-nostdin','-v','info','-i',$inputPath,'-i',$nativeF,'-filter_complex',$sumFilter,'-c:a','pcm_f64le','-f','null','NUL')
+                    $null=Invoke-BoundedMediaTool $converter.Source $arguments 'native-sum' 120000
                     $stats=Get-Content -LiteralPath $sumLog -Raw
                     $overall=[regex]::Split($stats,'(?m)^\[Parsed_astats_[^\r\n]+\] Overall\s*$')
                     if($overall.Count -ne 2){throw 'Missing unique overall statistics'}

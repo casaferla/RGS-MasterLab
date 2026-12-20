@@ -1,0 +1,14 @@
+# CI 706 — Overtone AI identity + diagnostic process lifecycle (NON-FQ)
+
+CI 705 [run 50615039815](https://github.com/casaferla/RGS-MasterLab/actions/runs/50615039815), exact SHA 62651d912b8fc16925a62ff0d82829f3908f41a7, completed SUCCESS (Select focused CI scope, Product, Music Replay; other jobs skipped as selected). Both isolated writer and promotion refs identical before this new candidate. CI 705 does not qualify subsequent code.
+
+## Approved design
+Overtone's independent AI identity uses the 18-unit StudioIcon canvas: three hollow input nodes, two hollow hidden-layer nodes, one filled output and eight rim-trimmed edges. Same 52 px indicator face, shared actual activity breathing/hover/caption, reserved violet #B69AFF. To avoid a conflicting violet family, move Hum to muted copper, Crackle to cool silver, and the Mastering Dynamics domain to coral; the original other hues and interaction ownership are unchanged. QML Product verifyIndicators now verifies the actual glyph and reserved accent on Overtone, and no identical accent on the seven legacy indicators, while retaining the geometry and interaction contract. User visual acceptance still required.
+
+## Bounded local diagnostic
+Use the existing pinned worker, job and immutable source. All auxiliary ffprobe/FFmpeg invocations use a held process handle, short polling, time limits and existing dual cancel token; drain/kill a remaining process in finally. Inspect actual WAV, exact native frames, 48 kHz stereo float32 adapted geometry and maximum one-worker-frame rounding before inference. Record original geometry in provenance. UI displays the real named probe, adaptation, inference, candidate and dry-sum phases (no invented progress percent); runtime discovery/hash pass checks external cancellation between entries. The native F and numerical dry sum stay diagnostic only, never installed or played. Native no-ffprobe mode remains the worker's original strict contract. No weight, DSP, threshold, worker or release policy changes.
+
+Local checks before promotion: JavaScript vector branch executed with instrumented line/arc counts (8 edges, 6 nodes, exactly one filled output); FFmpeg 7.1.6 six rates x five PCM encodings 30/30 exact stream identity and original SHA recheck, max adapted frame rounding 0.5. This is format/conversion evidence, not AI quality, PowerShell execution or complete Qt rendering. Windows PowerShell 5.1 and actual Research15F worker are not available in the editing environment.
+
+## Residuals
+Native repair owner for seven AH categories, cross-owner chronological Undo/Redo (current ambiguous history remains disabled), productive Overtone owner/consent, real comparative engine and Balance qualification, and remaining semantic branch reconciliation are still open. No O2-P1 activation, main merge, PR/FQ, physical playback, or release claim.

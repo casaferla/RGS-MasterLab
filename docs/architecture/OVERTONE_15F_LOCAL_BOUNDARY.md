@@ -39,3 +39,6 @@ negative launcher tests (missing runtime and pre-cancelled invocation), and
 the cumulative Local QA runner. These are development NON-FQ checks; actual
 Research15F inference still requires the user's pinned local files and WAV.
 No physical listening, productive Apply, or claim of musical improvement.
+
+
+Post-CI705 candidate: all local ffprobe/FFmpeg auxiliary processes use a held process handle, finite timeout (30 seconds per probe, 120 seconds per conversion/dry sum), and the same external/internal cancel token as inference. Cancellation never authorizes result publication. Probe actual WAV container, exact one-stream sample geometry, supported PCM codec, original stereo native rate and duration; independently inspect the adapted 48 kHz float32 input for exact geometry within one worker frame before inference. The UI reports the actual auxiliary phases, with no synthetic progress percentage. Source rate, frames, PCM codec and channels are included in diagnostic provenance when ffprobe is available. If absent, only the original worker's strict native input contract applies. The original source is neither overwritten nor downconverted for use by RGS. Local FFmpeg fixture checks exercised 30 rate/codec combinations, not actual Windows PowerShell or worker inference.

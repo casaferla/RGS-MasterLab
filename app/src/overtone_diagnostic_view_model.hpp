@@ -112,6 +112,20 @@ private:
             const auto line=QString::fromUtf8(pending_.left(eol)).trimmed();
             pending_.remove(0,eol+1);
             if(!busy_||cancelling_)continue;
+            if(line.startsWith(QStringLiteral("MEDIA_PHASE "))) {
+                const auto phase=line.mid(12);
+                QString next;
+                if(phase==QStringLiteral("source-probe"))next=QStringLiteral("Overtone · checking source format");
+                else if(phase==QStringLiteral("input-adaptation"))next=QStringLiteral("Overtone · preparing independent 48 kHz analysis copy");
+                else if(phase==QStringLiteral("adapted-probe"))next=QStringLiteral("Overtone · verifying analysis copy");
+                else if(phase==QStringLiteral("inference"))next=QStringLiteral("Overtone · neural diagnostic");
+                else if(phase==QStringLiteral("candidate-probe"))next=QStringLiteral("Overtone · checking diagnostic candidate");
+                else if(phase==QStringLiteral("candidate-adaptation"))next=QStringLiteral("Overtone · adapting diagnostic F to source rate");
+                else if(phase==QStringLiteral("native-candidate-probe"))next=QStringLiteral("Overtone · verifying native-rate diagnostic F");
+                else if(phase==QStringLiteral("native-sum"))next=QStringLiteral("Overtone · numerical dry sum (no playback)");
+                if(!next.isEmpty()&&status_!=next){status_=next;emit changed();}
+                continue;
+            }
             static const QRegularExpression progress(QStringLiteral("^BLOCK ([0-9]+) ([0-9]+)$"));
             const auto match=progress.match(line);
             if(match.hasMatch()) {

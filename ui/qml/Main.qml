@@ -94,10 +94,11 @@ ApplicationWindow {
         privateOfflineStorage.model = candidate
         return privateAutoHealOfflineRosterReady && privateAutoHealOfflineRosterModel === candidate
     }
-    // PO approved 2026-12-10: module identity palette only, not outcome.
+    // Identity palette, not outcome; AI violet is reserved for Overtone.
+    readonly property color neuralAiAccent: "#B69AFF"
     readonly property var autoHealModuleColors: Object.freeze({
-        dc_offset: "#83B5DA", dehum: "#C2A0E9", declip: "#E5BC72",
-        denoise: "#86BFA5", dehiss: "#8FC5D0", declick: "#D9949F", decrackle: "#B7B6DC", overtone: "#E8BA78"
+        dc_offset: "#83B5DA", dehum: "#C59A70", declip: "#E5BC72",
+        denoise: "#86BFA5", dehiss: "#8FC5D0", declick: "#D9949F", decrackle: "#C1C9D0", overtone: root.neuralAiAccent
     })
     // Single presentation clock for actual AutoHeal diagnostic activity.
     readonly property bool autoHealBreathing: !masteringWorkspace && visible
@@ -3397,7 +3398,7 @@ ApplicationWindow {
                             // AH upper row is staggered by half a four-column cell.
                             readonly property int commonMainWidth: 76
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
-                            readonly property var domainColors: ["#E5BC55", "#AA76E8", "#40B9E8", "#5ACB78"]
+                            readonly property var domainColors: ["#E5BC55", "#E08C91", "#40B9E8", "#5ACB78"]
 
                             function verifyActionUnderlightContract() {
                                 const layers = [autoMatchActionUnderlightHalo, autoMatchActionUnderlightCore]
@@ -4189,7 +4190,7 @@ ApplicationWindow {
                                     { label: "HISS", fullName: "DEHISS", glyph: "ah-dehiss", tint: root.autoHealModuleColors.dehiss },
                                     { label: "CLICK", fullName: "DECLICK", glyph: "ah-declick", tint: root.autoHealModuleColors.declick },
                                     { label: "CRACKLE", fullName: "DECRACKLE", glyph: "ah-decrackle", tint: root.autoHealModuleColors.decrackle },
-                                    { label: "OVERTONE", fullName: "Overtone — independent offline spectral reconstruction", glyph: "ah-overtone", tint: root.autoHealModuleColors.overtone }
+                                    { label: "OVERTONE", fullName: "Overtone — independent neural spectral reconstruction diagnostic", glyph: "ah-overtone", tint: root.autoHealModuleColors.overtone }
                                 ]
                                 // Actual diagnostic processing only; no observation is applied.
                                 function displayLabel(key) {
@@ -4229,6 +4230,10 @@ ApplicationWindow {
                                             || cell.actionAvailable !== (modules[i].label === "OVERTONE" && root.overtoneActionAvailable)
                                             || cell.label !== displayLabel(modules[i].label)
                                             || !Qt.colorEqual(cell.moduleTint,modules[i].tint)
+                                            || cell.glyph !== modules[i].glyph
+                                            || (modules[i].label === "OVERTONE"
+                                                ? cell.glyph !== "ah-overtone" || !Qt.colorEqual(cell.moduleTint,root.neuralAiAccent)
+                                                : Qt.colorEqual(cell.moduleTint,root.neuralAiAccent))
                                             || Math.abs(cell.diameter-adaptiveContextWorkspace.commonDomainDiameter)>0.5
                                             || Math.abs(cell.y-Math.floor(i/4)*ahRadialPanel.cellHeight)>0.5
                                             || Math.abs(cell.x-(i%4)*ahRadialPanel.cellWidth)>0.5) return false
