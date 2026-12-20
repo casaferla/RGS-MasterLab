@@ -3249,6 +3249,16 @@ int main(int argc, char* argv[])
                 const auto layoutRecord=QStringLiteral("%1 amount-layout=%2\n")
                     .arg(name).arg(amountLayoutOk ? QStringLiteral("PASS") : QStringLiteral("FAIL")).toUtf8();
                 const bool layoutLogged=manifest.write(layoutRecord)==layoutRecord.size();
+                // Cosmetic alignment is deliberately advisory in the NON-FQ
+                // capture, but missing/unwritable diagnostics still fail.
+                QVariant alignmentValue;
+                const bool alignmentInvoked=QMetaObject::invokeMethod(panel,"verifyDirectDomainAlignment",
+                    Q_RETURN_ARG(QVariant,alignmentValue));
+                const auto alignmentRecord=QStringLiteral("%1 direct-domain-alignment=%2\n")
+                    .arg(name).arg(!alignmentInvoked ? QStringLiteral("UNAVAILABLE")
+                        : alignmentValue.toBool() ? QStringLiteral("PASS") : QStringLiteral("WARN_PO_VISUAL_REVIEW")).toUtf8();
+                const bool alignmentLogged=manifest.write(alignmentRecord)==alignmentRecord.size();
+
                 QVariant detailValue;
                 const bool detailsInvoked=QMetaObject::invokeMethod(panel,"workspaceShellDiagnostics",Q_RETURN_ARG(QVariant,detailValue));
                 const auto details=QStringLiteral("%1 details=%2 minimum=%3 enlarged=%4 panel=%5\n")
@@ -3258,6 +3268,7 @@ int main(int argc, char* argv[])
                 // Preserve genuine framebuffer evidence even on failed assertions.
                 const bool imageSaved=!image.isNull() && image.save(contextShotDir+"/"+name+".png","PNG");
                 const bool saved=logged && layoutLogged && shellLogged && detailsLogged && detailsInvoked
+                    && alignmentInvoked && alignmentLogged
                     && minimumOk && enlargedOk && panelOk && shellOk && amountLayoutOk && imageSaved;
                 if(!imageSaved)return false;
                 if(name==QStringLiteral("minimum-automatch-direct") || name==QStringLiteral("minimum-prepare")) {

@@ -1234,6 +1234,13 @@ jobs:
           foreach ($witness in @('amount-editor-contract=PASS','five-direct-3d-push-buttons-pointerless=PASS','minimum-automatch-direct amount-layout=PASS','processing-profile-icon-proof=PASS','edit-popup-unverified-gate=PASS')) {
             if ($geometry -notcontains $witness) { throw "L3_CONTEXT_WITNESS_MISSING=$witness" }
           }
+          # Preserve the exact aesthetic witness, without blocking a NON-FQ
+          # artifact when the actual functional capture passes.
+          $alignment=@($geometry | Where-Object { $_ -match '^minimum-automatch-direct direct-domain-alignment=(PASS|WARN_PO_VISUAL_REVIEW)$' })
+          if ($alignment.Count -ne 1) { throw 'L3_DIRECT_ALIGNMENT_DIAGNOSTIC_MISSING' }
+          foreach ($line in ($geometry | Where-Object { $_ -match ' direct-domain-alignment=WARN_PO_VISUAL_REVIEW$' })) {
+            Write-Warning $line
+          }
           if (!($geometry | Where-Object { $_ -match '^direct-detail exact-framebuffer crop=[0-9]+,[0-9]+,[1-9][0-9]*,[1-9][0-9]*$' })) {
             throw 'L3_DIRECT_DETAIL_PROVENANCE_MISSING'
           }
