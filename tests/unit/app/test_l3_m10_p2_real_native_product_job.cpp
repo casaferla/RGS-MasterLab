@@ -1597,6 +1597,14 @@ private slots:
         QVERIFY(!canonical::balance_eligible(fixed,lowerMean));
         QVERIFY(!canonical::balance_eligible(fixed,lowerWeakest));
         QVERIFY(!canonical::balance_eligible(fixed,otherCoverage));
+        const BalanceRank measured{{15.,45.,65.,98.},{1.,1.,1.,1.},223.,{65.,45.,15.,98.}};
+        const std::array<bool,4> all{true,true,true,true};
+        const std::array<bool,4> wanted{false,true,true,false};
+        QVERIFY(canonical::balance_focus(measured,all)==wanted);
+        const BalanceRank safe{{22.,46.,65.,98.},{1.,1.,1.,1.},231.,{65.,46.,22.,98.}};
+        const BalanceRank unsafe{{22.,46.,64.,98.},{1.,1.,1.,1.},230.,{64.,46.,22.,98.}};
+        QVERIFY(canonical::balance_preserves_strong_domains(measured,safe));
+        QVERIFY(!canonical::balance_preserves_strong_domains(measured,unsafe));
         QVERIFY(!canonical::balance_rank(a::m08_frozen::NativeProximityPopulationResult{}));
     }
     void canonicalResidualRoutesMatchM07BindingIds() {

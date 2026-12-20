@@ -21,6 +21,7 @@ namespace l3_automatch::canonical { class CleanProductAction; }
 class AutoMatchViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool canStart READ can_start NOTIFY changed)
+    Q_PROPERTY(bool canBalance READ can_balance NOTIFY changed)
     Q_PROPERTY(bool transferBusy READ transfer_busy NOTIFY changed)
     Q_PROPERTY(bool transferReady READ transfer_ready NOTIFY changed)
     Q_PROPERTY(bool transferListening READ transfer_listening NOTIFY changed)
@@ -100,6 +101,7 @@ public:
     Q_INVOKABLE void discardTransfer();
     Q_INVOKABLE bool applyTransfer();
     [[nodiscard]] bool can_start()const;
+    [[nodiscard]] bool can_balance()const;
     [[nodiscard]] bool busy()const;
     [[nodiscard]] bool can_adopt()const;
     // Native occupancy query does not mask an existing offer with RP activity.

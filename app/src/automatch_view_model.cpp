@@ -857,9 +857,24 @@ bool AutoMatchViewModel::startJoint()
     }
     return start_impl(1.0,1.0,1.0,1.0,1.0,0.0,true,true);
 }
+bool AutoMatchViewModel::can_balance()const
+{
+    if(!owner()||refreshing_||!can_start()||can_adopt()||!direct_ordinary_product_||
+       !can_change_canonical_history(false))return false;
+    auto rows=global_actual_match();
+    if(rows.size()!=5)rows=global_unchanged_match();
+    if(rows.size()!=5)rows=restored_global_match();
+    if(rows.size()!=5)return false;
+    for(const auto& item:rows){
+        const auto row=item.toMap();
+        if(!row.value(QStringLiteral("available")).toBool()||
+           !std::isfinite(row.value(QStringLiteral("achieved")).toDouble()))return false;
+    }
+    return true;
+}
 bool AutoMatchViewModel::startBalance()
 {
-    if(!owner()||refreshing_||!can_start()||can_adopt()||!direct_ordinary_product_)return false;
+    if(!can_balance())return false;
     return start_impl(1.0,1.0,1.0,1.0,1.0,0.0,true,true,true);
 }
 bool AutoMatchViewModel::startDomain(int domain)
@@ -924,8 +939,11 @@ bool AutoMatchViewModel::start_impl(double total,double tonal,double dynamics,do
     const auto block=core::FrameCount::create(4096);
     if(!block)return false;
     // Capture only an available measured current result, never a search preview or historical archive.
-    auto priorGlobal=canonical&&direct_endpoint ? global_actual_match() : QVariantList{};
-    if(canonical&&direct_endpoint&&priorGlobal.size()!=5)
+    const bool priorApplied=canonical&&direct_endpoint&&can_change_canonical_history(false);
+    auto priorGlobal=priorApplied ? global_actual_match() : QVariantList{};
+    if(priorApplied&&priorGlobal.size()!=5)
+        priorGlobal=global_unchanged_match();
+    if(priorApplied&&priorGlobal.size()!=5)
         priorGlobal=restored_global_match();
     const auto priorPrepared=selector_.prepared_realization_snapshot();
     const auto priorReference=gold_.selection_revision();

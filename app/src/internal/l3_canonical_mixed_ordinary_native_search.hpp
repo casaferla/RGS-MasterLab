@@ -58,7 +58,14 @@ struct MixedOrdinaryNativeSearch final {
     const auto gate=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
     if(!gate.valid_current||gate.all_requested_targets_met)return {};
     const auto rate=owners.current_prepared->view().format().sample_rate().value();
-    const auto allowed=direct_endpoint_permissions(permissions,gate.corrective);
+    auto focus=gate.corrective;
+    if(balance_selection){
+        const auto rank=balance_rank(m08_frozen::measure_native_gold_proximity(fixed.measured_fixed,requested,true));
+        if(!rank)return {};
+        focus=balance_focus(*rank,focus);
+        if(std::none_of(focus.begin(),focus.end(),[](bool v){return v;}))return {};
+    }
+    const auto allowed=direct_endpoint_permissions(permissions,focus);
     const auto derive_bank=[&](auto checked_allocate,const auto& protected_ids) {
         auto bank=derive_canonical_native_bank(baseline,owners,originals,fixed,spec,generation,
             amount,requested,independent_ceiling,checked_allocate,protected_ids);
@@ -67,9 +74,9 @@ struct MixedOrdinaryNativeSearch final {
         return bank;
     };
     auto effective_budget=engine.id==EngineId::v2&&
-        std::count(gate.corrective.begin(),gate.corrective.end(),true)>=2?
-        v2_joint_complement_budget(budget,gate.corrective[0]&&gate.corrective[2]):budget;
-    const EngineSeedRequest seed_request{baseline,rate,gate.corrective,independent_ceiling,
+        !balance_selection&&std::count(focus.begin(),focus.end(),true)>=2?
+        v2_joint_complement_budget(budget,focus[0]&&focus[2]):budget;
+    const EngineSeedRequest seed_request{baseline,rate,focus,independent_ceiling,
         effective_budget,allowed,project_ids,p2_policy};
     std::vector<V2FrequencyAuthority> authority;
     stage("seed_dispatch");

@@ -1398,7 +1398,7 @@ ApplicationWindow {
                 height: 12
                 horizontalAlignment: Text.AlignHCenter
                 text: amountControl.amountLabel + (amountControl.buttonMode ? "" : " %")
-                color: amountControl.matching ? amountControl.primaryText : amountControl.secondaryText
+                color: amountControl.directMode ? amountControl.hue : (amountControl.matching ? amountControl.primaryText : amountControl.secondaryText)
                 font.family: "Segoe UI"
                 font.pixelSize: 10
                 fontSizeMode: Text.HorizontalFit
@@ -1487,7 +1487,7 @@ ApplicationWindow {
                 height: 12
                 horizontalAlignment: Text.AlignHCenter
                 text: amountControl.amountLabel
-                color: amountControl.matching ? amountControl.primaryText : amountControl.secondaryText
+                color: amountControl.directMode ? amountControl.hue : (amountControl.matching ? amountControl.primaryText : amountControl.secondaryText)
                 font.family: "Segoe UI"
                 font.pixelSize: 10
                 fontSizeMode: Text.HorizontalFit
@@ -1606,7 +1606,7 @@ ApplicationWindow {
         }
         function startBalance() {
             const match = root.appAutoMatchModel
-            if (!root.endpointDirectMode || !amountsEditable || !match || !match.canStart
+            if (!root.endpointDirectMode || !amountsEditable || !match || !match.canBalance
                 || typeof match.startBalance !== "function") return false
             if (match.startBalance() !== true) return false
             lastEndpointIndex = 0
@@ -3509,7 +3509,7 @@ ApplicationWindow {
                                     return rpWorkspaceContent.visible && !amWorkspaceContent.visible
                                         && rpWorkspaceHeading.text === "AutoHeal"
                                         && rpWorkspaceContent.verifyIndicators()
-                                        && (auditionSelector.rawAvailable || !rpAnalyzeDc.enabled)
+                                        && (auditionSelector.rawAvailable || !rpWorkspaceHeading.actionAvailable)
                                         && verifyH1ReadoutLayout()
                                         && rpEditorSurface.verifyLayout()
                                         && rpChainSurface.verifyRows()
@@ -3906,11 +3906,13 @@ ApplicationWindow {
                                                 : admission.length && vm.statusText === "READY" ? "Not ready" : sentence(vm.statusText))
                                                 : !auditionSelector.rawAvailable ? "Not ready"
                                                 : working ? "Analyzing"
+                                                : !!root.appRpOfflineScan && !root.autoHealScanStartAvailable && !root.appRpOfflineScan.available ? "Preparing / waiting"
                                                 : (!!dc && dc.insightState === 2) || (!!hum && hum.insightState === 2) ? "Observation ready" : "Diagnostics"
                                             readonly property string detail: isAm ? (!vm ? "" : vm.historyEvidenceAvailable === true ? vm.historyStatusText
                                                 : admission.length ? admission : (vm.elapsedTimeText || "") + (activeDsp.length ? " · " + activeDsp : ""))
                                                 : !auditionSelector.rawAvailable ? "Original SOURCE unavailable."
                                                 : !!root.appRpOfflineScan && (root.appRpOfflineScan.busy || root.appRpOfflineScan.available) ? root.appRpOfflineScan.statusText
+                                                : !!root.appRpOfflineScan && !root.autoHealScanStartAvailable ? root.appRpOfflineScan.statusText
                                                 : !!hum && hum.insightState > 0 ? hum.statusText
                                                 : dc ? dc.statusText : "Diagnostic unavailable."
                                             readonly property string modeDetail: isAm && autoMatchAmounts.lastEndpointIndex >= 0
@@ -4021,7 +4023,7 @@ ApplicationWindow {
                                     parent: adaptiveContextWorkspace
                                     visible: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel
                                              && typeof root.appAutoMatchModel.startBalance === "function"
-                                    actionAvailable: visible && autoMatchAmounts.amountsEditable && root.appAutoMatchModel.canStart
+                                    actionAvailable: visible && autoMatchAmounts.amountsEditable && root.appAutoMatchModel.canBalance
                                     enabled: actionAvailable || activity === "processing"
                                     x: (parent.width-width)/2
                                     y: adaptiveContextWorkspace.statusPosForGrid()+adaptiveContextWorkspace.commonRowHeight-height/2
@@ -4058,8 +4060,13 @@ ApplicationWindow {
                                         minimumControlWidth: 0
                                         Layout.fillWidth: true
                                         Layout.fillHeight: true
-                                        enabled: adaptiveContextWorkspace.directMatching && !!root.appAutoMatchModel && root.appAutoMatchModel.canCancel
-                                        onClicked: if (adaptiveContextWorkspace.directMatching && enabled) root.appAutoMatchModel.cancel()
+                                        enabled: adaptiveContextWorkspace.directMatching ? !!root.appAutoMatchModel && root.appAutoMatchModel.canCancel
+                                            : !!root.appRpOfflineScan && root.appRpOfflineScan.canCancel
+                                        onClicked: {
+                                            if (!enabled) return
+                                            if (adaptiveContextWorkspace.directMatching) root.appAutoMatchModel.cancel()
+                                            else root.appRpOfflineScan.cancel()
+                                        }
                                     }
                                     StudioSegmentButton {
                                         id: matchReviewAction
@@ -4121,6 +4128,7 @@ ApplicationWindow {
                                     }
                                     if (label === "DC" && root.appRpDcModel
                                             && root.appRpDcModel.insightState === 1) return "processing"
+                                    if (["CLIP","CLICK","CRACKLE","NOISE","HISS"].indexOf(label)>=0 && root.appRpOfflineScan && root.appRpOfflineScan.busy && root.appRpDcModel && root.appRpDcModel.insightState === 1) return "processing"
                                     if (label === "HUM" && root.appRpH1Readout
                                             && root.appRpH1Readout.insightState === 1) return "processing"
                                     return "inactive"
@@ -4262,7 +4270,7 @@ ApplicationWindow {
                                 return rpDiagnostics.visible && guide.x >= 0 && guide.y >= 0
                                     && guide.x+rpGuidanceButton.width <= width+0.5
                                     && guide.y+rpGuidanceButton.height <= height+0.5
-                                    && rpAnalyzeDc.enabled === (!!root.appRpDcModel && root.appRpDcModel.canAnalyze)
+                                    && rpWorkspaceHeading.actionAvailable === root.autoHealScanStartAvailable
                                     && ahCategoryChain.verifyGroups()
                             }
                             anchors.fill: parent
@@ -4312,51 +4320,6 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                 }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 4
-                                    StudioButton {
-                                        id: rpAnalyzeDc
-                                        objectName: "rpAnalyzeDcButton"
-                                        text: "Analyze DC"
-                                        Layout.fillWidth: true
-                                        accentColor: workspaceAccentTheme.rpPrimary
-                                        enabled: !!root.appRpDcModel && root.appRpDcModel.canAnalyze
-                                        onClicked: root.appRpDcModel.analyze()
-                                        Accessible.name: "Analyze full RAW DC mean"
-                                    }
-                                    StudioButton {
-                                        text: "Clear"
-                                        Layout.fillWidth: true
-                                        accentColor: workspaceAccentTheme.rpPrimary
-                                        enabled: !!root.appRpDcModel && (typeof root.appRpDcModel.canDiscard === "undefined" || root.appRpDcModel.canDiscard)
-                                        onClicked: root.appRpDcModel.discard()
-                                        Accessible.name: "Discard DC measurement"
-                                    }
-                                }
-                                StudioButton {
-                                    id: rpOfflineScanButton
-                                    objectName: "rpOfflineScanButton"
-                                    visible: !!root.appRpOfflineScan
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    Layout.preferredWidth: 0
-                                    // Stable row allocation across all command states.
-                                    Layout.minimumHeight: 32
-                                    Layout.preferredHeight: 32
-                                    Layout.maximumHeight: 32
-                                    text: root.appRpOfflineScan && root.appRpOfflineScan.canCancel
-                                        ? (root.appRpOfflineScan.busy ? "Cancel scan" : "Clear scan") : "Scan AH"
-                                    accentColor: workspaceAccentTheme.rpPrimary
-                                    enabled: !!root.appRpOfflineScan && (root.autoHealScanStartAvailable || root.appRpOfflineScan.canCancel)
-                                    onClicked: {
-                                        if (!root.appRpOfflineScan) return
-                                        if (root.appRpOfflineScan.canCancel) root.appRpOfflineScan.cancel()
-                                        else root.startAutoHealScan()
-                                    }
-                                    Accessible.name: "Offline descriptive AutoHeal scan, no correction"
-                                    Accessible.description: root.appRpOfflineScan ? root.appRpOfflineScan.statusText : ""
-                                }
                                 Label {
                                     id: rpDehumH1Status
                                     objectName: "rpDehumH1Status"
@@ -4398,7 +4361,7 @@ ApplicationWindow {
                                         for (let i=0; i<groups.length; ++i) {
                                             const g=groups[i], row=categoryRows.itemAt(i)
                                             if (!row || row.height !== 52 || row.width <= 0
-                                                || g.unmeasured === true || Number(g.visibleCount)<=0
+                                                || g.unmeasured === true || Number(g.visibleCount)+Number(g.rejectedCount)<=0
                                                 || keys.indexOf(g.key)>=0 || row.modelData.key!==g.key) return false
                                             keys.push(g.key)
                                         }
@@ -4408,7 +4371,7 @@ ApplicationWindow {
                                         const source = rpUnifiedEditor.offlineRosterFamilies
                                         const result = []
                                         for (let i=0; i<source.length; ++i)
-                                            if (source[i].unmeasured !== true && Number(source[i].visibleCount) > 0)
+                                            if (source[i].unmeasured !== true && Number(source[i].visibleCount)+Number(source[i].rejectedCount) > 0)
                                                 result.push(source[i])
                                         return result
                                     }

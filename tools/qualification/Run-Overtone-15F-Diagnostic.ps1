@@ -44,8 +44,8 @@ if($WorkerDirectory){
     if(!$worker){throw 'No complete pinned Research15F runtime found; no inference performed'}
 }
 Write-Host "Verified runtime: $worker"
-# Do not convert, normalize, truncate or resample. Native worker enforces
-# exact float32 stereo RIFF, 48 kHz, finite samples, and 4096..14400000 frames.
+# Worker contract remains exact 48 kHz stereo float32. Optional local
+# conversion is diagnostic-only; the original is never modified.
 if(Test-Cancelled){throw 'Overtone cancelled before launch'}
 $job=Join-Path $parent ('Overtone15F_'+$JobToken)
 if(Test-Path -LiteralPath $job){throw 'Overtone job token already exists'}
@@ -57,6 +57,32 @@ try {
     $copied=Join-Path $job 'input.wav'
     Copy-Item -LiteralPath $inputPath -Destination $copied
     if((Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash -ne $sourceHash){throw 'Input changed during copy'}
+    $adaptation='native'
+    $probe=Get-Command ffprobe.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $converter=Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if($probe){
+        $metadata=(& $probe.Source -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels,duration -of json $copied | Out-String)
+        if($LASTEXITCODE -ne 0){throw 'Input format probe failed'}
+        $streams=($metadata | ConvertFrom-Json).streams
+        if(@($streams).Count -ne 1){throw 'Exactly one audio stream required'}
+        $info=$streams[0]
+        if([int]$info.channels -ne 2){throw 'Overtone diagnostic supports stereo only'}
+        $rate=[int]$info.sample_rate
+        if($rate -notin @(44100,48000,88200,96000,176400,192000)){throw 'Unsupported source sample rate'}
+        if($info.codec_name -notin @('pcm_s16le','pcm_s24le','pcm_s32le','pcm_f32le','pcm_f64le')){throw 'Unsupported WAV PCM format'}
+        if($rate -ne 48000 -or $info.codec_name -ne 'pcm_f32le'){
+            if(!$converter){throw 'Local ffmpeg required for diagnostic conversion'}
+            $duration=[double]::Parse([string]$info.duration,[Globalization.CultureInfo]::InvariantCulture)
+            if($duration -gt 300 -or $duration -lt (4096.0/48000)){throw 'Overtone diagnostic duration outside worker bound'}
+            $normalized=Join-Path $job 'adapted.wav'
+            & $converter.Source -nostdin -v error -n -i $copied -map 0:a:0 -map_metadata -1 -ar 48000 -c:a pcm_f32le $normalized
+            if($LASTEXITCODE -ne 0 -or (Test-Cancelled)){throw 'Diagnostic conversion failed or cancelled'}
+            Remove-Item -LiteralPath $copied -Force
+            Move-Item -LiteralPath $normalized -Destination $copied
+            $adaptation="local_ffmpeg_$($rate)_$($info.codec_name)_to_48000_pcm_f32le"
+        }
+    }
+    $workerInputHash=(Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash
     # No PATH additions and no current-directory mutation of the host.
     $stdout=Join-Path $job 'worker.stdout.txt'
     $stderr=Join-Path $job 'worker.stderr.txt'
@@ -93,7 +119,7 @@ try {
     Remove-Item -LiteralPath (Join-Path $result 'diagnostic_neural.wav'),(Join-Path $result 'effective.wav') -Force
     if($decision -ne 'REVIEW_ONLY'){Remove-Item -LiteralPath (Join-Path $result 'diagnostic_F.wav') -Force}
     elseif(!(Test-Path -LiteralPath (Join-Path $result 'diagnostic_F.wav') -PathType Leaf)){throw 'Missing F candidate'}
-    $provenance=@("decision=$decision","input_sha256=$sourceHash","worker_sha256=$($pins['sr15f.exe'])",'scope=offline diagnostic only','apply=NOT_AVAILABLE','physical_playback=NOT_RUN')
+    $provenance=@("decision=$decision","input_sha256=$sourceHash","worker_input_sha256=$workerInputHash","adaptation=$adaptation","worker_sha256=$($pins['sr15f.exe'])",'scope=offline diagnostic only','apply=NOT_AVAILABLE','physical_playback=NOT_RUN')
     if($decision -eq 'REVIEW_ONLY'){
         $candidateHash=(Get-FileHash -LiteralPath (Join-Path $result 'diagnostic_F.wav') -Algorithm SHA256).Hash
         $provenance+= "candidate_sha256=$candidateHash"
@@ -108,7 +134,7 @@ try {
         New-Item -ItemType File -Force -Path (Join-Path $job 'cancel.request') | Out-Null
         if(!$p.WaitForExit(30000)){$p.Kill();$p.WaitForExit()}
     }
-    Remove-Item -LiteralPath (Join-Path $job 'input.wav') -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $job 'input.wav'),(Join-Path $job 'adapted.wav') -Force -ErrorAction SilentlyContinue
     if(!$published){
         Remove-Item -LiteralPath (Join-Path $job 'result'),(Join-Path $job 'result.staging') -Recurse -Force -ErrorAction SilentlyContinue
     }

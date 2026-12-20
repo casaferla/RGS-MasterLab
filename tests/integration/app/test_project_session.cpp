@@ -15353,15 +15353,15 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(scanMain.matchesOfflineShape(scanVm.shape_text()));
         const auto* unified=diagnostic.current_review();
         QVERIFY(unified&&unified->frames()==frames&&unified->channels()==2U&&
-            unified->rows().size()==23U&&scanVm.raw_digest()==rawDigest&&
-            scanVm.families().size()==6);
-        QVERIFY(scanMain.matchesObservationReview(&scanVm,23));
+            unified->rows().size()==41U&&scanVm.raw_digest()==rawDigest&&
+            scanVm.families().size()==7);
+        QVERIFY(scanMain.matchesObservationReview(&scanVm,41));
         // Exercise the nonzero-position H1 projection independently of
         // worker scheduling: it contains real measured rows, no decisions.
         const auto partialDc=scanDc.current_record();
         QVERIFY(partialDc&&unified->hum_windows().size()==3U);
         const auto partial=RpOfflineObservationReview::build_raw(*partialDc,*nativeShape,&unified->hum_windows()[1]);
-        QVERIFY(partial&&!partial->complete()&&unified->complete()&&partial->rows().size()==23U&&partial->hum_windows().size()==1U);
+        QVERIFY(partial&&!partial->complete()&&unified->complete()&&partial->rows().size()==41U&&partial->hum_windows().size()==1U);
         QVERIFY(rp_offline_observation_report(*partial,rawDigest,QStringLiteral("1")).isEmpty());
         QCOMPARE(partial->count_group(RpOfflineObservationReview::Group::hum),std::size_t{4});
         for(const auto& row:partial->rows())
@@ -15383,7 +15383,7 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(initialJson.value(QStringLiteral("frames_per_channel")).toString(),QStringLiteral("8640000"));
         QCOMPARE(initialJson.value(QStringLiteral("channels")).toString(),QStringLiteral("2"));
         const auto initialRows=initialJson.value(QStringLiteral("rows")).toArray();
-        QCOMPARE(initialRows.size(),qsizetype{23});
+        QCOMPARE(initialRows.size(),qsizetype{41});
         const auto firstDc=initialRows.at(0).toObject();
         QCOMPARE(firstDc.value(QStringLiteral("tap")).toString(),QStringLiteral("raw"));
         QCOMPARE(firstDc.value(QStringLiteral("end_frame_exclusive")).toString(),QStringLiteral("8640000"));
@@ -15420,9 +15420,9 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(plateauRow.value(QStringLiteral("end_frame_exclusive")).toString(),QStringLiteral("43"));
         QCOMPARE(plateauRow.value(QStringLiteral("value")).toDouble(),.125);
         const auto coverage=initialJson.value(QStringLiteral("coverage")).toObject();
-        for(const auto name:{QStringLiteral("noise"),QStringLiteral("hiss")})
-            QCOMPARE(coverage.value(name).toObject().value(QStringLiteral("status")).toString(),QStringLiteral("not_measured"));
-        QCOMPARE(initialJson.value(QStringLiteral("decision_counts")).toObject().value(QStringLiteral("pending")).toString(),QStringLiteral("23"));
+        for(const auto name:{QStringLiteral("noise"),QStringLiteral("hiss"),QStringLiteral("crackle")})
+            QCOMPARE(coverage.value(name).toObject().value(QStringLiteral("status")).toString(),QStringLiteral("measured"));
+        QCOMPARE(initialJson.value(QStringLiteral("decision_counts")).toObject().value(QStringLiteral("pending")).toString(),QStringLiteral("41"));
         QVERIFY(!scanVm.submitKey(QStringLiteral("accept"),initialRevision,QStringLiteral("1"),false));
         QVERIFY(scanMain.observationGesture(QStringLiteral("accept"),QStringLiteral("1")));
         QVERIFY(unified->rows()[0].choice==RpObservationChoice::reviewed&&scanVm.can_undo());
@@ -15430,20 +15430,20 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(scanMain.observationGesture(QStringLiteral("defer"),QStringLiteral("1")));
         QVERIFY(unified->rows()[0].choice==RpObservationChoice::deferred);
         QVERIFY(scanMain.observationGesture(QStringLiteral("family"),QStringLiteral("Impulse")));
-        QVERIFY(scanMain.matchesObservationReview(&scanVm,7));
+        QVERIFY(scanMain.matchesObservationReview(&scanVm,25));
         QVERIFY(scanMain.observationGesture(QStringLiteral("undo"),QString{}));
-        QVERIFY(scanMain.matchesObservationReview(&scanVm,23)&&scanVm.can_redo());
+        QVERIFY(scanMain.matchesObservationReview(&scanVm,41)&&scanVm.can_redo());
         QVERIFY(scanMain.observationGesture(QStringLiteral("redo"),QString{}));
-        QVERIFY(scanMain.matchesObservationReview(&scanVm,7));
+        QVERIFY(scanMain.matchesObservationReview(&scanVm,25));
         QVERIFY(scanMain.observationGesture(QStringLiteral("trash"),QStringLiteral("1")));
-        QVERIFY(scanMain.matchesObservationReview(&scanVm,6)&&!scanVm.can_redo());
+        QVERIFY(scanMain.matchesObservationReview(&scanVm,24)&&!scanVm.can_redo());
         const auto retiredRevision=scanVm.revision_key();
         QVERIFY(scanVm.diagnostic_report(initialRevision).isEmpty());
         const auto finalReport=scanVm.diagnostic_report(retiredRevision);
         QVERIFY(!finalReport.isEmpty());
         const auto finalJson=QJsonDocument::fromJson(finalReport.toUtf8()).object();
         const auto finalRows=finalJson.value(QStringLiteral("rows")).toArray();
-        QCOMPARE(finalRows.size(),qsizetype{23});
+        QCOMPARE(finalRows.size(),qsizetype{41});
         QCOMPARE(finalJson.value(QStringLiteral("hum_windows")).toArray(),humWindows);
         QCOMPARE(finalJson.value(QStringLiteral("decision_counts")).toObject().value(QStringLiteral("dismissed")).toString(),QStringLiteral("17"));
         QCOMPARE(finalRows.at(0).toObject().value(QStringLiteral("decision")).toString(),QStringLiteral("dismissed"));

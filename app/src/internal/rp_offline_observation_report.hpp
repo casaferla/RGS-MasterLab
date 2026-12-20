@@ -21,6 +21,7 @@ inline QString rp_offline_observation_report(const RpOfflineObservationReview& r
         case Group::impulse:return QStringLiteral("curvature");
         case Group::noise:return QStringLiteral("noise");
         case Group::hiss:return QStringLiteral("hiss");
+        case Group::crackle:return QStringLiteral("crackle");
         }
         return QString{};
     };
@@ -38,8 +39,8 @@ inline QString rp_offline_observation_report(const RpOfflineObservationReview& r
     for(const auto c:{Choice::pending,Choice::reviewed,Choice::deferred,Choice::dismissed})
         counts.insert(choiceName(c),decimal(review.count_choice(c)));
     QJsonObject coverage;
-    for(const auto g:{Group::dc,Group::hum,Group::plateau,Group::impulse,Group::noise,Group::hiss}){
-        const bool measured=g!=Group::noise&&g!=Group::hiss;
+    for(const auto g:{Group::dc,Group::hum,Group::plateau,Group::impulse,Group::noise,Group::hiss,Group::crackle}){
+        const bool measured=(g!=Group::noise&&g!=Group::hiss&&g!=Group::crackle)||review.count_group(g)>0;
         coverage.insert(groupName(g),QJsonObject{
             {QStringLiteral("status"),measured?QStringLiteral("measured"):QStringLiteral("not_measured")},
             {QStringLiteral("retained"),decimal(review.count_group(g))}});
@@ -48,7 +49,10 @@ inline QString rp_offline_observation_report(const RpOfflineObservationReview& r
     for(const auto& row:review.rows()){
         const bool hum=row.group==Group::hum;
         const auto units=hum?QStringLiteral("FS^2/Hz"):
-            row.group==Group::impulse?QStringLiteral("normalized"):QStringLiteral("FS");
+            row.group==Group::impulse?QStringLiteral("normalized"):
+            row.group==Group::noise?QStringLiteral("spectral_flatness_ratio"):
+            row.group==Group::hiss?QStringLiteral("energy_fraction_above_8kHz"):
+            row.group==Group::crackle?QStringLiteral("curvature_outlier_fraction_8x_rms"):QStringLiteral("FS");
         QJsonObject record{
             {QStringLiteral("id"),decimal(static_cast<std::uint64_t>(rows.size())+1U)},
             {QStringLiteral("group"),groupName(row.group)},

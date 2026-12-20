@@ -27,8 +27,9 @@ Rectangle {
     readonly property bool offlineRosterVisible: privateOfflineRoster.visible
     readonly property bool offlineRosterObservationOnly: privateOfflineRoster.observationOnly
     readonly property var offlineRosterFamilies: offlineRosterVisible ? privateOfflineRoster.families : []
-    readonly property string offlineSelectedFamily: offlineRosterVisible && privateOfflineRoster.selectedRow ? privateOfflineRoster.selectedRow.family : ""
-    function selectOfflineFamily(key) { return privateOfflineRoster.selectFamily(key) }
+    readonly property string offlineSelectedFamily: offlineRosterVisible ? privateOfflineRoster.filterFamily : ""
+    readonly property bool offlineTrashMode: offlineRosterVisible && privateOfflineRoster.trashMode
+    function selectOfflineFamily(key) { return privateOfflineRoster.toggleFamilyFilter(key) }
     property string privateRecoveryKey: ""
     readonly property bool privateRecoveryPending: privateRecoveryKey.length > 0
     signal privateRecoveryCloseRequested(string key)
@@ -205,6 +206,26 @@ Rectangle {
                 enabled: false
                 activeFocusOnTab: false
             }
+            Item {
+                anchors.fill: parent
+                anchors.margins: 5
+                visible: editor.offlineRosterVisible && !!editor.waveformModel && editor.waveformModel.ready
+                Repeater {
+                    model: editor.offlineRosterVisible ? privateOfflineRoster.rows : []
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property bool current: privateOfflineRoster.selectedRow !== null && privateOfflineRoster.selectedRow.key === modelData.key
+                        visible: Number.isFinite(modelData.beginFraction) && Number.isFinite(modelData.endFraction)
+                        x: Math.min(parent.width-2, Math.max(0,modelData.beginFraction*parent.width))
+                        width: Math.min(parent.width-x,Math.max(2,(modelData.endFraction-modelData.beginFraction)*parent.width))
+                        y: modelData.channel*parent.height/Math.max(1,modelData.channels)
+                        height: parent.height/Math.max(1,modelData.channels)
+                        color: Qt.alpha(editor.accent,current ? 0.19 : 0.05)
+                        border.color: Qt.alpha(editor.offlineTrashMode ? editor.secondary : editor.accent,current ? 0.95 : 0.30)
+                        border.width: current ? 2 : 1
+                    }
+                }
+            }
             AutoHealOverviewHighlight {
                 objectName: "autoHealOverviewHighlight"
                 anchors.fill: parent
@@ -246,7 +267,7 @@ Rectangle {
                     spacing: 2
                     Label {
                         Layout.fillWidth: true
-                        text: nativeRibbon.visible ? "APPLIED INTERVENTION" : "MATH INSIGHT"
+                        text: nativeRibbon.visible ? "APPLIED INTERVENTION" : editor.offlineTrashMode ? "MATH INSIGHT · BIN" : "MATH INSIGHT"
                         color: editor.secondary
                         font.pixelSize: 10
                         elide: Text.ElideRight
@@ -254,7 +275,7 @@ Rectangle {
                     Label {
                         objectName: "autoHealMathInsightStatus"
                         Layout.fillWidth: true
-                        visible: !nativeRibbon.visible
+                        visible: !nativeRibbon.visible && !editor.offlineRosterVisible
                         text: editor.insightKey === "DH-01"
                             ? (editor.insightState === 1 ? "HUM · ANALYSIS" : "HUM · OBSERVATION")
                             : editor.insightKey === "DC-01"
@@ -271,12 +292,41 @@ Rectangle {
                         MathInsightTape {
                             id: insightTape
                             anchors.fill: parent
-                            visible: !nativeRibbon.visible
+                            visible: !nativeRibbon.visible && !editor.offlineRosterVisible
                             breath: editor.breath
                             primaryKey: editor.insightKey
                             contextAvailable: editor.showDcContext
                             accent: editor.accent
                             secondary: editor.secondary
+                        }
+                        ListView {
+                            id: observationRibbon
+                            anchors.fill: parent
+                            visible: editor.offlineRosterVisible && !nativeRibbon.visible
+                            orientation: ListView.Horizontal
+                            spacing: 5
+                            clip: true
+                            model: privateOfflineRoster.rows
+                            currentIndex: privateOfflineRoster.selectedIndex
+                            onCurrentIndexChanged: if (visible && currentIndex >= 0) positionViewAtIndex(currentIndex,ListView.Contain)
+                            delegate: Rectangle {
+                                required property var modelData
+                                required property int index
+                                width: Math.max(116,observationRibbon.width*0.68)
+                                height: observationRibbon.height
+                                radius: 4
+                                color: ListView.isCurrentItem ? "#1A324A" : "#101D27"
+                                border.color: ListView.isCurrentItem ? editor.accent : editor.borderColor
+                                Column {
+                                    anchors.fill: parent
+                                    anchors.margins: 5
+                                    spacing: 3
+                                    Text { width: parent.width; text: modelData.family + " · " + modelData.draft; color: editor.accent; elide: Text.ElideRight; font.pixelSize: 11 }
+                                    Text { width: parent.width; text: modelData.detail; color: editor.foreground; wrapMode: Text.Wrap; font.pixelSize: 10 }
+                                }
+                                TapHandler { onTapped: privateOfflineRoster.selectedIndex = index }
+                            }
+                            ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
                         }
                         AutoHealEventRibbon {
                             id: nativeRibbon

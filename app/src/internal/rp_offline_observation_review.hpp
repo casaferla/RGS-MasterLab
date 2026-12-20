@@ -11,7 +11,7 @@
 namespace rgsml::app::internal {
 // Read-only diagnostic evidence, deliberately distinct from typed repair
 // candidates in RpPrivateOfflineRoster. Never usable as a native grant.
-enum class RpObservationGroup {dc,hum,plateau,impulse,noise,hiss};
+enum class RpObservationGroup {dc,hum,plateau,impulse,noise,hiss,crackle};
 enum class RpObservationChoice {pending,reviewed,deferred,dismissed};
 struct RpObservationRow final {
     RpObservationGroup group;
@@ -26,7 +26,7 @@ public:
     using Row=RpObservationRow;
     using HumWindow=std::vector<analysis::DehumH1Observation>;
     [[nodiscard]] const std::vector<HumWindow>& hum_windows()const noexcept{return humWindows_;}
-    static constexpr std::size_t capacity=2U*(1U+2U+2U*rp_shape_shortlist_capacity);
+    static constexpr std::size_t capacity=2U*(1U+2U+2U*rp_shape_shortlist_capacity+9U);
     [[nodiscard]] bool complete()const noexcept{return complete_;}
     [[nodiscard]] const std::vector<Row>& rows()const noexcept{return rows_;}
     [[nodiscard]] std::size_t channels()const noexcept{return channels_;}
@@ -155,6 +155,19 @@ private:
                 if(item.frame==0U||item.frame>=frames_-1U||!std::isfinite(item.score)||
                    item.score<=0.||item.score>4.)return false;
                 rows_.push_back({Group::impulse,ch,item.frame,1U,item.score});
+            }
+        }
+        for(std::size_t ch=0;ch<channels_;++ch){
+            for(const auto& w:shape.channel[ch].spectral){
+                if(!w.length)continue;
+                if(w.begin>=frames_||w.length>frames_-w.begin)return false;
+                const auto add=[&](Group group,const std::optional<double>& v){
+                    if(!v)return true;
+                    if(!std::isfinite(*v)||*v<0.||*v>1.)return false;
+                    rows_.push_back({group,ch,w.begin,w.length,*v});
+                    return true;
+                };
+                if(!add(Group::noise,w.flatness)||!add(Group::hiss,w.high_fraction)||!add(Group::crackle,w.curvature_outlier_density))return false;
             }
         }
         return rows_.size()<=capacity;

@@ -13,6 +13,7 @@ struct BalanceRank final {
     std::array<double,4> ascending{};
     std::array<double,4> coverage{};
     double sum{};
+    std::array<double,4> domain{};
 };
 [[nodiscard]] inline std::optional<BalanceRank> balance_rank(
     const m08_frozen::NativeProximityPopulationResult& measured) {
@@ -24,6 +25,7 @@ struct BalanceRank final {
            !std::isfinite(*row.proximity.raw)||!std::isfinite(*row.effective_coverage)||
            *row.effective_coverage<0.60||*row.effective_coverage>1.0)return {};
         out.ascending[d]=*row.proximity.raw;
+        out.domain[d]=*row.proximity.raw;
         out.coverage[d]=*row.effective_coverage;
         out.sum+=*row.proximity.raw;
     }
@@ -33,6 +35,23 @@ struct BalanceRank final {
 }
 [[nodiscard]] inline bool balance_beats(const BalanceRank& incumbent,const BalanceRank& next) {
     return incumbent.coverage==next.coverage&&next.ascending>incumbent.ascending;
+}
+// Focus only deficient domains. Retain the four-domain measurement and
+// independent host safeguards even when the search changes fewer DSP roles.
+[[nodiscard]] inline std::array<bool,4> balance_focus(
+    const BalanceRank& fixed,const std::array<bool,4>& corrective) {
+    std::array<bool,4> focus{};
+    const double median=(fixed.ascending[1]+fixed.ascending[2])*0.5;
+    for(std::size_t d=0;d<4;++d)
+        focus[d]=corrective[d]&&fixed.domain[d]<median;
+    return focus;
+}
+[[nodiscard]] inline bool balance_preserves_strong_domains(
+    const BalanceRank& fixed,const BalanceRank& next) {
+    const double median=(fixed.ascending[1]+fixed.ascending[2])*0.5;
+    for(std::size_t d=0;d<4;++d)
+        if(fixed.domain[d]>=median&&next.domain[d]+1e-9<fixed.domain[d])return false;
+    return true;
 }
 // A compromise may trade one domain against another, but must not reduce
 // the measured four-domain mean versus the current chain.

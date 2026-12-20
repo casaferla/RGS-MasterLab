@@ -87,6 +87,13 @@ template<class Coordinates>
     if(!context)return {};
     const auto assessment=m11_frozen::assess_native_fixed_targets(fixed,amount,requested);
     if(!assessment.valid_current||assessment.all_requested_targets_met)return {};
+    auto focus=assessment.corrective;
+    if(balance_selection){
+        const auto rank=balance_rank(m08_frozen::measure_native_gold_proximity(fixed.measured_fixed,requested,true));
+        if(!rank)return {};
+        focus=balance_focus(*rank,focus);
+        if(std::none_of(focus.begin(),focus.end(),[](bool v){return v;}))return {};
+    }
     const auto fixed_target=m10_frozen::diagnostic_native_target_loss(
         fixed,fixed.measured_fixed,amount,assessment.corrective);
     const auto stopped=[&](){return cancellation&&cancellation->load(std::memory_order_acquire);};
@@ -227,10 +234,10 @@ template<class Coordinates>
             "composite admissibility failed; see independent gate observations");
         return observed;
     };
-    const auto target_l01=budget.tonal_gain_attempts?
+    const auto target_l01=budget.tonal_gain_attempts&&(!balance_selection||focus[0])?
         corrective_l01_target(fixed,amount,requested):std::nullopt;
     const EngineSearchRequest request{baseline,stream,fixed_target,budget,permissions,
-        assessment.corrective,independent_ceiling,target_l01};
+        focus,independent_ceiling,target_l01};
     const auto run_experimental=[&]() -> std::optional<SearchExperiment>{
         if(!fixed_target.valid_measured())return std::optional<SearchExperiment>{std::in_place};
         const auto kind=engine.id==EngineId::v21?ExperimentalSearchKind::v21:
@@ -329,6 +336,7 @@ template<class Coordinates>
             if(!receipt||!receipt->context||!receipt->context->matches(*context))continue;
             const auto measured=balance_rank(receipt->proximity);
             if(!measured||!balance_eligible(*fixed_rank,*measured)||
+               !balance_preserves_strong_domains(*fixed_rank,*measured)||
                (best&&!balance_beats(*best,*measured)))continue;
             // Each offered graph still needs authentic host coordinates and
             // an unambiguous owner-bound receipt. A refined graph uses the

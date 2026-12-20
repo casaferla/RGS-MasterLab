@@ -149,7 +149,7 @@ private:
             }
         }
         status_=cancelled?QStringLiteral("Overtone cancelled; no candidate admitted"):
-            QStringLiteral("Overtone refused or failed. Check pinned local worker and 48 kHz stereo float32 WAV.");
+            QStringLiteral("Overtone refused or failed. Check pinned worker, stereo WAV and local FFmpeg for format conversion.");
         emit changed();
     }
 signals:
@@ -159,7 +159,7 @@ private:
     QProcess process_;
     QTimer guard_;
     QString script_,powershell_,job_,cancel_,result_;
-    QString status_{QStringLiteral("Select a 48 kHz stereo float32 WAV for offline analysis.")};
+    QString status_{QStringLiteral("Select stereo WAV for diagnostic analysis (non-native formats require local FFmpeg).")};
     QByteArray pending_;
     bool available_{},busy_{},cancelling_{},review_{};
 };

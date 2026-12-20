@@ -33,7 +33,15 @@ Item {
     readonly property bool supportsTrash: observationOnly && !partialObservation && rosterModel.rejectedRows !== undefined
     property bool trashMode: false
     readonly property var rejectedRows: supportsTrash ? rosterModel.rejectedRows : []
-    readonly property var rows: available ? (trashMode && supportsTrash ? rejectedRows : rosterModel.rows) : []
+    property string filterFamily: ""
+    readonly property var allRows: available ? (trashMode && supportsTrash ? rejectedRows : rosterModel.rows) : []
+    readonly property var rows: filterFamily.length ? allRows.filter(row => row.family === filterFamily) : allRows
+    onFilterFamilyChanged: { retireGestures(); selectedIndex = 0 }
+    function toggleFamilyFilter(key) {
+        if (!available || !key.length) return false
+        filterFamily = filterFamily === key ? "" : key
+        return true
+    }
     onSupportsTrashChanged: if (!supportsTrash) trashMode = false
     onTrashModeChanged: { retireGestures(); selectedIndex = 0 }
     readonly property var families: available ? rosterModel.families : []
@@ -80,7 +88,8 @@ Item {
             || !allowed(gesture.intent,gesture.target)) return false
         return rosterModel.submitKey(gesture.intent,gesture.revision,gesture.target,true) === true
     }
-    onRosterModelChanged: { retireGestures(); selectedIndex = 0; trashMode = false }
+    onRosterModelChanged: { retireGestures(); selectedIndex = 0; trashMode = false; filterFamily = "" }
+    onAvailableChanged: if (!available) filterFamily = ""
     onVisibleCountChanged: selectedIndex = Math.max(0,Math.min(selectedIndex,visibleCount-1))
     function completeSwipe(gesture,dx,dy) {
         if (!gesture || gesture.intent !== "swipe" || !Number.isFinite(dx) || !Number.isFinite(dy)

@@ -66,7 +66,7 @@ public:
         if(!available())return r->hum_windows().empty()?
             QStringLiteral("RAW observations; H1 scan in progress; review not yet available"):
             QStringLiteral("RAW + first measured PREPARED H1 window; scan in progress; review not yet available");
-        return QStringLiteral("RAW + %8 PREPARED H1 windows; %1 retained, %2 reviewed, %3 deferred, %4 dismissed; omitted plateau %5, curvature %6; Noise/Hiss not measured")
+        return QStringLiteral("RAW + %8 PREPARED H1 windows; %1 retained, %2 reviewed, %3 deferred, %4 dismissed; omitted plateau %5, curvature %6; Noise/Hiss: bounded spectral observations")
             .arg(decimal(r->rows().size())).arg(decimal(r->count_choice(Choice::reviewed)))
             .arg(decimal(r->count_choice(Choice::deferred))).arg(decimal(r->count_choice(Choice::dismissed)))
             .arg(decimal(r->omitted_plateaus())).arg(decimal(r->omitted_impulses())).arg(decimal(r->hum_windows().size()));
@@ -92,10 +92,17 @@ public:
                     .arg(row.requested_hz,0,'g',6).arg(row.measured_hz,0,'g',6).arg(row.value,0,'g',7);break;
                 case Group::plateau:detail=QStringLiteral("RAW equal run %1 FS; %2 frames").arg(row.value,0,'g',7).arg(decimal(row.length));break;
                 case Group::impulse:detail=QStringLiteral("RAW curvature %1 normalized; not a repair mask").arg(row.value,0,'g',7);break;
+                case Group::noise:detail=QStringLiteral("RAW spectral flatness %1; not noise classification").arg(row.value,0,'g',7);break;
+                case Group::hiss:detail=QStringLiteral("RAW energy fraction above 8 kHz %1; not hiss classification").arg(row.value,0,'g',7);break;
+                case Group::crackle:detail=QStringLiteral("RAW curvature outlier density %1; not crackle classification").arg(row.value,0,'g',7);break;
                 default:break;
             }
             result.push_back(QVariantMap{
                 {QStringLiteral("key"),decimal(i+1U)},{QStringLiteral("family"),group_text(row.group)},
+                {QStringLiteral("beginFraction"),static_cast<double>(row.begin)/static_cast<double>(r->frames())},
+                {QStringLiteral("endFraction"),static_cast<double>(row.begin+row.length)/static_cast<double>(r->frames())},
+                {QStringLiteral("channel"),static_cast<int>(row.channel)},
+                {QStringLiteral("channels"),static_cast<int>(r->channels())},
                 {QStringLiteral("draft"),choice_text(row.choice)},{QStringLiteral("detail"),scope+QStringLiteral(" · ")+detail},
                 {QStringLiteral("canAccept"),available()&&row.choice!=Choice::reviewed},
                 {QStringLiteral("canDefer"),available()&&row.choice!=Choice::deferred}});
@@ -111,7 +118,7 @@ public:
             for(const auto& row:r->rows())if(row.group==group){
                 if(row.choice==Choice::dismissed)++dismissed;else ++visible;
             }
-            const bool unmeasured=group==Group::noise||group==Group::hiss||(group==Group::hum&&r->hum_windows().empty());
+            const bool unmeasured=((group==Group::noise||group==Group::hiss||group==Group::crackle)&&visible+dismissed==0U)||(group==Group::hum&&r->hum_windows().empty());
             result.push_back(QVariantMap{{QStringLiteral("key"),group_text(group)},
                 {QStringLiteral("visibleCount"),decimal(visible)},{QStringLiteral("rejectedCount"),decimal(dismissed)},
                 {QStringLiteral("canReject"),available()&&visible>0U},{QStringLiteral("unmeasured"),unmeasured}});
@@ -132,7 +139,7 @@ public:
         if(QThread::currentThread()!=thread())return {};
         using S=Scan::State;
         switch(scan_.state()){
-        case S::idle:return QStringLiteral("Offline scan: RAW shape + DC + bounded hum windows");
+        case S::idle:return QStringLiteral("Offline scan: RAW shape, DC, spectral observations + bounded hum windows");
         case S::dc_running:return QStringLiteral("Offline scan: measuring full RAW DC and shape");
         case S::hum_running:return QStringLiteral("Offline scan: measuring PREPARED windows");
         case S::observed:return QStringLiteral("Observations only - no correction");
@@ -247,7 +254,7 @@ public:
 signals:
     void changed();
 private:
-    static constexpr std::array<Group,6> groups_{Group::dc,Group::hum,Group::plateau,Group::impulse,Group::noise,Group::hiss};
+    static constexpr std::array<Group,7> groups_{Group::dc,Group::hum,Group::plateau,Group::impulse,Group::noise,Group::hiss,Group::crackle};
     static QString group_text(Group group){
         switch(group){
             case Group::dc:return QStringLiteral("DC");
@@ -256,6 +263,7 @@ private:
             case Group::impulse:return QStringLiteral("Impulse");
             case Group::noise:return QStringLiteral("Noise");
             case Group::hiss:return QStringLiteral("Hiss");
+            case Group::crackle:return QStringLiteral("Crackle");
         }
         return {};
     }

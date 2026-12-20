@@ -5,12 +5,18 @@
 #include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <complex>
+#include <numbers>
 #include <optional>
 #include <span>
 
 namespace rgsml::app::internal {
 // Descriptive measurements, not inferred clipping or impulse events.
 // Constant storage, native sample coordinates, first occurrence on ties.
+struct RpRawSpectralWindow final {
+    std::size_t begin{},length{};
+    std::optional<double> flatness{},high_fraction{},curvature_outlier_density{};
+};
 struct RpRawShapeChannel final {
     std::size_t frames{},peak_frame{},peak_run_begin{},peak_run_length{};
     double peak_fs{};
@@ -19,6 +25,7 @@ struct RpRawShapeChannel final {
     std::size_t curvature_frame{};
     RpEqualRunShortlist equal_runs{};
     RpCurvatureShortlist curvature_peaks{};
+    std::array<RpRawSpectralWindow,3> spectral{};
 };
 [[nodiscard]] inline std::optional<RpRawShapeChannel> observe_raw_shape_channel(
     std::span<const double> pcm,const std::atomic<bool>* cancellation=nullptr) noexcept {
@@ -79,6 +86,60 @@ struct RpRawShapeChannel final {
     if(stopped())return {};
     return out;
 }
+// Hann-windowed native PCM spectrum. Flatness and high-band energy
+// are numerical noise/hiss observations, not proof of unwanted sound.
+[[nodiscard]] inline RpRawSpectralWindow observe_raw_spectral_window(
+    std::span<const double> pcm,std::size_t begin,double rate) noexcept {
+    constexpr std::size_t n=4096;
+    RpRawSpectralWindow out{begin,n};
+    if(begin>pcm.size()||pcm.size()-begin<n||rate<=16000.)return {};
+    std::array<std::complex<double>,n> a{};
+    double peak=0.;
+    for(std::size_t i=0;i<n;++i)peak=std::max(peak,std::abs(pcm[begin+i]));
+    if(peak==0.)return out;
+    // Distinct temporal statistic for crackle review: fraction of second
+    // differences exceeding eight times their local RMS. Not a classifier.
+    double curvatureEnergy=0.;
+    const auto curvature=[&](std::size_t i){return (pcm[begin+i-1]/peak-2.*(pcm[begin+i]/peak)+pcm[begin+i+1]/peak);};
+    for(std::size_t i=1;i+1<n;++i){const auto c=curvature(i);curvatureEnergy+=c*c;}
+    if(curvatureEnergy>0.){
+        const double threshold=8.*std::sqrt(curvatureEnergy/(n-2));
+        std::size_t count=0;
+        for(std::size_t i=1;i+1<n;++i)if(std::abs(curvature(i))>threshold)++count;
+        out.curvature_outlier_density=static_cast<double>(count)/(n-2);
+    }
+    for(std::size_t i=0;i<n;++i)
+        a[i]=(pcm[begin+i]/peak)*(.5-.5*std::cos(2.*std::numbers::pi_v<double>*i/(n-1)));
+    for(std::size_t i=1,j=0;i<n;++i){
+        std::size_t bit=n>>1;
+        for(;j&bit;bit>>=1)j^=bit;
+        j^=bit;
+        if(i<j)std::swap(a[i],a[j]);
+    }
+    for(std::size_t len=2;len<=n;len*=2){
+        const auto w=std::polar(1.,-2.*std::numbers::pi_v<double>/len);
+        for(std::size_t off=0;off<n;off+=len){
+            std::complex<double> z{1.,0.};
+            for(std::size_t k=0;k<len/2;++k){
+                const auto x=a[off+k],y=z*a[off+k+len/2];
+                a[off+k]=x+y;a[off+k+len/2]=x-y;z*=w;
+            }
+        }
+    }
+    double sum=0.,high=0.,logs=0.;
+    constexpr std::size_t bins=n/2-1;
+    for(std::size_t k=1;k<=bins;++k){
+        const double power=std::norm(a[k]);sum+=power;
+        if(k*rate/n>=8000.)high+=power;
+    }
+    if(sum<=0.)return out;
+    const double mean=sum/bins;
+    for(std::size_t k=1;k<=bins;++k)
+        logs+=std::log(std::max(std::norm(a[k])/mean,1e-24));
+    out.flatness=std::clamp(std::exp(logs/bins),0.,1.);
+    out.high_fraction=std::clamp(high/sum,0.,1.);
+    return out;
+}
 struct RpRawShapeObservation final {
     std::size_t channels{},frames{};
     std::array<RpRawShapeChannel,2> channel{};
@@ -97,6 +158,16 @@ template<class View>
         const auto measured=observe_raw_shape_channel(*plane.value(),cancellation);
         if(!measured)return {};
         out.channel[ch]=*measured;
+        constexpr std::size_t nfft=4096;
+        if(out.frames>=nfft){
+            const auto count=std::min<std::size_t>(3,out.frames/nfft);
+            const auto rate=static_cast<double>(view.format().sample_rate().value());
+            for(std::size_t k=0;k<count;++k){
+                if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
+                const auto begin=count==1?0U:k==count-1?out.frames-nfft:(out.frames-nfft)/2;
+                out.channel[ch].spectral[k]=observe_raw_spectral_window(*plane.value(),begin,rate);
+            }
+        }
     }
     if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
     return out;

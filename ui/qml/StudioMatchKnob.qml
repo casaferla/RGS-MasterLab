@@ -238,7 +238,7 @@ Item {
             border.color: root.directVisualState === "disabled" ? "#26343E"
                 : root.directVisualState === "pressed" ? "#324A5B"
                 : root.directVisualState === "active" ? "#425A69"
-                : root.directHovered ? (root.prominent ? "#66DCFF" : "#527084")
+                : root.directHovered ? (root.prominent || root.indicatorMode ? Qt.lighter(root.accentColor,1.15) : "#527084")
                 : "#324A5B"
             gradient: Gradient {
                 GradientStop { position: 0; color: root.directVisualState === "pressed" ? "#07131B"

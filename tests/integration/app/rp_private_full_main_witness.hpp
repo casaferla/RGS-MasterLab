@@ -89,8 +89,9 @@ public:
     }
     bool dispatchOfflineScan(const QString& expectedText){
         if(!root_||!window_){qWarning("AH_SCAN_MAIN_ROOT_MISSING");return false;}
-        auto* button=root_->findChild<QQuickItem*>(QStringLiteral("rpOfflineScanButton"));
-        auto* surface=root_->findChild<QQuickItem*>(QStringLiteral("rpChainSurface"));
+        const bool scan=expectedText==QStringLiteral("Scan AH");
+        auto* button=root_->findChild<QQuickItem*>(scan?QStringLiteral("autoHealStart"):QStringLiteral("autoMatchDirectCancel"));
+        auto* surface=root_->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
         if(!button||!surface){qWarning("AH_SCAN_MAIN_CONTROL_MISSING");return false;}
         // Text bindings can update before Qt Quick's next layout polish.
         // Await the complete predicate; retain the exact bounds check.
@@ -102,7 +103,7 @@ public:
         };
         if(!await([&]{
             return button->isVisible()&&button->isEnabled()&&
-                button->property("text").toString()==expectedText&&contained();
+                (scan?button->property("actionAvailable").toBool():button->property("text").toString()==QStringLiteral("Cancel"))&&contained();
         })){
             const auto pos=button->mapToItem(surface,QPointF{0,0});
             qWarning().noquote()<<"AH_SCAN_MAIN_NOT_READY expected="<<expectedText
@@ -112,7 +113,8 @@ public:
                 <<"surface="<<surface->width()<<surface->height();
             return false;
         }
-        const bool dispatched=QMetaObject::invokeMethod(button,"clicked",Qt::DirectConnection);
+        QVariant started;
+        const bool dispatched=scan?QMetaObject::invokeMethod(button,"requestAction",Qt::DirectConnection,Q_RETURN_ARG(QVariant,started))&&started.toBool():QMetaObject::invokeMethod(button,"clicked",Qt::DirectConnection);
         if(!dispatched)qWarning("AH_SCAN_MAIN_DISPATCH_FAILED");
         return dispatched;
     }
