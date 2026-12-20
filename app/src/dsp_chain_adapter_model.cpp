@@ -227,6 +227,8 @@ void DspChainAdapterModel::rebuild_adapters_from_authority()
         moduleAdapters_.push_back(std::move(monitor));
     }
 
+    for(const auto& adapter:moduleAdapters_)adapter->bind_origin_provider(originProvider_);
+
     // Authoritative selection reconciliation following rehydration
     bool selectionFound = false;
     for (const auto& adapter : moduleAdapters_) {
@@ -256,6 +258,12 @@ void DspChainAdapterModel::rebuild_adapters_from_authority()
         selectedInstanceId_ = moduleAdapters_.front()->instance_id();
         selectedTypeId_ = moduleAdapters_.front()->type_id();
     }
+}
+
+void DspChainAdapterModel::bindOriginProvider(DspModuleAdapter::OriginProvider provider)
+{
+    originProvider_=std::move(provider);
+    for(const auto& adapter:moduleAdapters_)adapter->bind_origin_provider(originProvider_);
 }
 
 QVariantList DspChainAdapterModel::modules() const

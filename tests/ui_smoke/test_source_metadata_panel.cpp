@@ -422,8 +422,7 @@ struct LayoutEvalResult {
         metrics.eqHeaderControlsContained =
             check_item_contained_in_ancestor(qobject_cast<QQuickItem*>(abActive), hostItem) &&
             check_item_contained_in_ancestor(qobject_cast<QQuickItem*>(abBypass), hostItem) &&
-            check_item_contained_in_ancestor(qobject_cast<QQuickItem*>(undoBtn), hostItem) &&
-            check_item_contained_in_ancestor(qobject_cast<QQuickItem*>(redoBtn), hostItem);
+            !undoBtn && !redoBtn;
 
         // Filter Buttons
         bool filterButtonsOk = true;
@@ -2852,7 +2851,7 @@ Window {
     QVERIFY2(host && chain && meter && recent && hold && full && provenance
              && staticBay && leftLane && rightLane && sharedRail
              && railContents && leftScale && row
-             && previewBadge && active && bypass && undo && redo,
+             && previewBadge && active && bypass && !undo && !redo,
              "M16 needs a real row/editor/cards in the standard DSP host");
     QCOMPARE(host->property("moduleTitle").toString(),
              QStringLiteral("TP Meter"));
@@ -5334,8 +5333,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(gainParameterLabel->property("text").toString(), QStringLiteral("GAIN"));
 
     auto* dspHostWorkflowContext = dspEditorHostObj->findChild<QObject*>(QStringLiteral("dspHostWorkflowContext"));
-    auto* gainHostUndoBtn = dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqUndoButton"));
-    auto* gainHostRedoBtn = dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqRedoButton"));
+    auto* gainHostUndoBtn = root->findChild<QObject*>(QStringLiteral("globalUndoButton"));
+    auto* gainHostRedoBtn = root->findChild<QObject*>(QStringLiteral("globalRedoButton"));
     auto* dspEditorHostItem = qobject_cast<QQuickItem*>(dspEditorHostObj);
     auto* dspHostModuleTitleItem = qobject_cast<QQuickItem*>(dspHostModuleTitle);
     auto* dspHostWorkflowContextItem = qobject_cast<QQuickItem*>(dspHostWorkflowContext);
@@ -5352,8 +5351,20 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
 
     const QPointF moduleTitlePosGain = dspHostModuleTitleItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0});
     const QPointF workflowContextPosGain = dspHostWorkflowContextItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0});
-    const QPointF undoPosGain = gainHostUndoItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0});
-    const QPointF redoPosGain = gainHostRedoItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0});
+    auto* historyGroup=qobject_cast<QQuickItem*>(find_child_by_name(root,QStringLiteral("globalHistoryControls")));
+    QVERIFY(historyGroup);
+    QVERIFY(check_item_contained_in_ancestor(gainHostUndoItem,historyGroup));
+    QVERIFY(check_item_contained_in_ancestor(gainHostRedoItem,historyGroup));
+    QVERIFY(!dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqUndoButton")));
+    QVERIFY(!dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqRedoButton")));
+    auto* previewBadgeItem=qobject_cast<QQuickItem*>(dspEditorHostObj->findChild<QObject*>(QStringLiteral("dspHostPreviewBadge")));
+    auto* bypassHeaderItem=qobject_cast<QQuickItem*>(dspEditorHostObj->findChild<QObject*>(QStringLiteral("abButtonBypass")));
+    QVERIFY(previewBadgeItem&&bypassHeaderItem&&previewBadgeItem->isVisible());
+    QVERIFY(check_item_contained_in_ancestor(previewBadgeItem,dspEditorHostItem));
+    QVERIFY(previewBadgeItem->mapToItem(dspEditorHostItem,QPointF{0.,0.}).x()>=
+        bypassHeaderItem->mapToItem(dspEditorHostItem,QPointF{bypassHeaderItem->width(),0.}).x()-0.5);
+    const QPointF undoPosGain = gainHostUndoItem->mapToItem(historyGroup, QPointF{0.0, 0.0});
+    const QPointF redoPosGain = gainHostRedoItem->mapToItem(historyGroup, QPointF{0.0, 0.0});
 
     const auto subtreeHasExactText = [](QObject* parent, const QString& expected) {
         if (parent->property("text").toString() == expected) {
@@ -5611,9 +5622,9 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(dspHostModuleTitleItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0}), moduleTitlePosGain);
     QCOMPARE(dspHostWorkflowContextItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0}), workflowContextPosGain);
     const QPointF undoPosEq=gainHostUndoItem->mapToItem(
-        dspEditorHostItem,QPointF{0.0,0.0});
+        historyGroup,QPointF{0.0,0.0});
     const QPointF redoPosEq=gainHostRedoItem->mapToItem(
-        dspEditorHostItem,QPointF{0.0,0.0});
+        historyGroup,QPointF{0.0,0.0});
     const QString headerParity=QStringLiteral(
         "M12C host header: Undo %1->%2, Redo %3->%4, host width=%5, title width=%6")
         .arg(QStringLiteral("(%1,%2)").arg(undoPosGain.x()).arg(undoPosGain.y()))
@@ -5827,8 +5838,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         "Native Qt evidence of centralized EQ correction must be captured");
 
     qInfo().noquote() << "M12C_SMOKE_PHASE=ab-and-byp-semantics";
-    auto* undoBtn = dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqUndoButton"));
-    auto* redoBtn = dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqRedoButton"));
+    auto* undoBtn = root->findChild<QObject*>(QStringLiteral("globalUndoButton"));
+    auto* redoBtn = root->findChild<QObject*>(QStringLiteral("globalRedoButton"));
     auto* resetFlatBtn = eqEditor->findChild<QObject*>(QStringLiteral("eqResetFlatButton"));
     auto* overallToggleBtn = eqEditor->findChild<QObject*>(QStringLiteral("eqOverallToggleButton"));
     auto* spectrumToggleBtn = eqEditor->findChild<QObject*>(QStringLiteral("eqSpectrumToggleButton"));
@@ -5923,7 +5934,7 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(chainEqIcon->opacity(), 0.58);
 
     // Undo -> restores 2-band non-default state -> family symbol brightens
-    QVERIFY2(QMetaObject::invokeMethod(undoBtn, "clicked"), "Clicking eqUndoButton must succeed");
+    QVERIFY2(QMetaObject::invokeMethod(undoBtn, "clicked"), "Clicking globalUndoButton must succeed");
     QCoreApplication::processEvents();
     QVERIFY2(!eqViewModel.is_default(), "EQ state must be non-default after Undo");
     QCOMPARE(chainEqIcon->opacity(), 1.0);
@@ -6259,8 +6270,9 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QVERIFY2(check_item_contained_in_ancestor(dspChainSelectorNative, compactBottomSplitNative),
         "DSP Chain selector must stay inside compactBottomSplit at minimum size");
 
-    for (const auto& name : {QStringLiteral("abButtonActive"), QStringLiteral("abButtonBypass"),
-                             QStringLiteral("eqUndoButton"), QStringLiteral("eqRedoButton")}) {
+    QVERIFY(!dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqUndoButton")));
+    QVERIFY(!dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqRedoButton")));
+    for (const auto& name : {QStringLiteral("abButtonActive"), QStringLiteral("abButtonBypass")}) {
         auto* item = qobject_cast<QQuickItem*>(find_child_by_name(dspEditorHostObj, name));
         QVERIFY2(item != nullptr, qPrintable(name + QStringLiteral(" must exist")));
         QVERIFY2(check_item_contained_in_ancestor(item, dspEditorHostNative),

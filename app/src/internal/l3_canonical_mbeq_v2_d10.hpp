@@ -174,25 +174,31 @@ struct AdaptiveProposal final {
         if(cap==prior)continue;
         prior=cap;
         if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
-        const auto candidate=fit(fixed,amount,owner_band_ids.first(cap),cancellation);
-        if(!candidate||!candidate->payload)continue;
-        const auto projection=select_d10(fixed,amount,*candidate,cancellation);
-        if(!projection)continue;
-        const auto scaled=scaled_payload(*candidate->payload,projection->strength);
-        if(!scaled)continue;
-        // The fit already carries a small gain regularizer. Recompute it
-        // on the scaled payload, not the unscaled trial; equal proxy cost
-        // retains the fewer active bands, without a new hard score gate.
-        double cost=projection->tonal_loss;
-        for(const auto& band:scaled->bands()){
-            const auto* bell=std::get_if<dsp::BellPayload>(&band.payload());
-            if(!bell)return {};
-            cost+=0.0001*std::abs(bell->gain_db);
+        // Keep every legacy fit; add a wider full-band hypothesis at the
+        // largest permitted capacity. Only measured native screening can
+        // admit the resulting graph; no protected/stereo/peak gate changes.
+        for(const auto geometry:{FitGeometry::legacy_bass_flat,FitGeometry::multiscale}){
+            if(geometry==FitGeometry::multiscale&&cap!=capacity)continue;
+            const auto candidate=fit(fixed,amount,owner_band_ids.first(cap),cancellation,geometry);
+            if(!candidate||!candidate->payload)continue;
+            const auto projection=select_d10(fixed,amount,*candidate,cancellation);
+            if(!projection)continue;
+            const auto scaled=scaled_payload(*candidate->payload,projection->strength);
+            if(!scaled)continue;
+            // The fit already carries a small gain regularizer. Recompute it
+            // on the scaled payload, not the unscaled trial; equal proxy cost
+            // retains the fewer active bands, without a new hard score gate.
+            double cost=projection->tonal_loss;
+            for(const auto& band:scaled->bands()){
+                const auto* bell=std::get_if<dsp::BellPayload>(&band.payload());
+                if(!bell)return {};
+                cost+=0.0001*std::abs(bell->gain_db);
+            }
+            if(!std::isfinite(cost)||cost>=candidate->zero_loss)continue;
+            if(!best||cost<best->proxy_cost||
+               (cost==best->proxy_cost&&scaled->bands().size()<best->parameters.bands().size()))
+                best=AdaptiveProposal{*candidate,*projection,*scaled,cost};
         }
-        if(!std::isfinite(cost)||cost>=candidate->zero_loss)continue;
-        if(!best||cost<best->proxy_cost||
-           (cost==best->proxy_cost&&scaled->bands().size()<best->parameters.bands().size()))
-            best=AdaptiveProposal{*candidate,*projection,*scaled,cost};
     }
     if(cancellation&&cancellation->load(std::memory_order_acquire))return {};
     return best;

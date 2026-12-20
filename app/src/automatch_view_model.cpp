@@ -859,8 +859,9 @@ bool AutoMatchViewModel::startJoint()
 }
 bool AutoMatchViewModel::can_balance()const
 {
-    if(!owner()||refreshing_||!can_start()||can_adopt()||!direct_ordinary_product_||
-       !can_change_canonical_history(false))return false;
+    // An authenticated current measurement, not an available Undo action,
+    // is the prerequisite for Balance. Undo is a separate transaction.
+    if(!owner()||refreshing_||!can_start()||can_adopt()||!direct_ordinary_product_)return false;
     auto rows=global_actual_match();
     if(rows.size()!=5)rows=global_unchanged_match();
     if(rows.size()!=5)rows=restored_global_match();

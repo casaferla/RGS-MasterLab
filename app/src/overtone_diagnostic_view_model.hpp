@@ -153,7 +153,11 @@ private:
             static const QRegularExpression reject(QStringLiteral("^REJECT_[A-Z_]+$"));
             static const QRegularExpression digest(QStringLiteral("^candidate_sha256=[0-9a-fA-F]{64}$"));
             int candidateDigests=0;for(const auto& line:lines)if(digest.match(line).hasMatch())++candidateDigests;
-            const bool validDecision=(decision==QStringLiteral("REVIEW_ONLY")&&candidate.isFile()&&candidateDigests==1)||
+            const bool validDecision=(decision==QStringLiteral("REVIEW_ONLY")&&candidate.isFile()&&candidateDigests==1&&
+                lines.contains(QStringLiteral("worker_f_scope=full reconstructed waveform"))&&
+                lines.contains(QStringLiteral("native_f_status=RATE_ADAPTED"))&&
+                lines.contains(QStringLiteral("native_sum_status=FINITE_SAMPLE_PEAK_WITHIN_FS"))&&
+                QFileInfo(QDir(result).absoluteFilePath(QStringLiteral("diagnostic_F_native.wav"))).isFile())||
                 ((decision==QStringLiteral("BYPASS")||reject.match(decision).hasMatch())&&!candidate.exists());
             if(decisions==1&&approvedScope&&validDecision) {
                 result_=result;review_=decision==QStringLiteral("REVIEW_ONLY");

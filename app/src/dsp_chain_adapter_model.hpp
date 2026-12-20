@@ -91,6 +91,8 @@ public:
     Q_INVOKABLE void cancelOrdinaryChainReset(const QString& token);
     Q_INVOKABLE bool requestResetOrdinaryChain(const QString& token);
     Q_INVOKABLE bool ordinaryHistoryIsReset() const;
+    void bindOriginProvider(DspModuleAdapter::OriginProvider provider);
+
 
     // Call after canonical Product owner is constructed, before Main QML.
     // Three independent non-processing GUI rows, never project DSP instances.
@@ -157,6 +159,7 @@ private:
     OrdinaryResetPrepare ordinaryResetPrepare_;
     OrdinaryResetCancel ordinaryResetCancel_;
     OrdinaryResetHandler ordinaryResetHandler_;
+    DspModuleAdapter::OriginProvider originProvider_;
     QString workflowContext_;
 
     std::vector<std::unique_ptr<DspModuleAdapter>> moduleAdapters_;

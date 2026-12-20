@@ -60,7 +60,7 @@ Item {
         // the truthful status and context here, not a second action row.
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 18
+            Layout.preferredHeight: 24
             spacing: 8
             Text {
                 objectName: "analysisSourceHeading"
@@ -73,12 +73,13 @@ Item {
                 color: "#A4BBCB"
             }
             Item { Layout.fillWidth: true }
-            Button {
+            StudioButton {
                 objectName: "amQaSupplementalMetrics"
                 visible: root.panelIndex===2
                 text: approvedContent.supplementalMetrics ? "Core metrics" : "More metrics"
-                font.pixelSize: 10
-                Layout.preferredHeight: 18
+                Layout.preferredHeight: 24
+                minimumControlWidth: 100
+                contentPadding: 8
                 onClicked: approvedContent.supplementalMetrics=!approvedContent.supplementalMetrics
             }
             // This explicit data-availability status always occupies the

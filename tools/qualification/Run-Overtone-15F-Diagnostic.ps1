@@ -126,6 +126,7 @@ try {
         }
     }
     $workerInputHash=(Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash
+    $workerGeometry=if($probe){Read-WavGeometry $copied 'worker-input-probe'}else{$null}
     # No PATH additions and no current-directory mutation of the host.
     $stdout=Join-Path $job 'worker.stdout.txt'
     $stderr=Join-Path $job 'worker.stderr.txt'
@@ -170,8 +171,11 @@ try {
     if($decision -eq 'REVIEW_ONLY'){
         $candidateHash=(Get-FileHash -LiteralPath (Join-Path $result 'diagnostic_F.wav') -Algorithm SHA256).Hash
         $provenance+= "candidate_sha256=$candidateHash"
-        # Adapt only the diagnostic additive F, never the source signal. Do not
-        # mix, audition or install this result until a real owner is qualified.
+        # Frozen worker F is the full reconstructed waveform, NOT an additive stem.
+        # Recover the additive delta against exactly the bytes supplied to the worker.
+        $provenance+= 'worker_f_scope=full reconstructed waveform'
+        if(!$probe -or !$converter -or !$workerGeometry){throw 'Review requires FFmpeg and exact worker input geometry'}
+        if((Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash -ne $workerInputHash){throw 'Worker input changed during inference'}
         $nativeF=Join-Path $result 'diagnostic_F_native.wav'
         $nativeStatus='UNAVAILABLE'
         if($probe -and $converter -and $info -and $info.time_base -eq "1/$rate" -and [long]$info.duration_ts -gt 0){
@@ -181,7 +185,9 @@ try {
                 $fr=[int]$fs.sample_rate
                 $fn=[long]$fs.duration_ts
                 $n=[long]$info.duration_ts
-                if($fr -le 0 -or $fn -le 0 -or [int]$fs.channels -ne 2 -or $fs.time_base -ne "1/$fr" -or
+                if($fr -ne 48000 -or $fn -ne [long]$workerGeometry.duration_ts -or [int]$workerGeometry.sample_rate -ne 48000 -or
+                   [int]$workerGeometry.channels -ne 2 -or $workerGeometry.codec_name -ne 'pcm_f32le' -or
+                   $fn -lt 4096 -or $fn -gt 14400000 -or [int]$fs.channels -ne 2 -or $fs.time_base -ne "1/$fr" -or
                    $fs.codec_name -notin @('pcm_f32le','pcm_f64le') -or
                    [math]::Abs($fn/[double]$fr-$n/[double]$rate) -gt (1.0/48000+1.0/$rate)){
                     throw 'F/source duration or format mismatch'
@@ -189,13 +195,14 @@ try {
                 # No gain, normalization or resampling of the source. Tail
                 # trim/pad is limited by the duration check and one worker frame.
                 $filter="aresample=${rate}:resampler=swr:filter_size=64:phase_shift=10:exact_rational=1:cutoff=0.95:osf=dbl,apad=whole_len=$n,atrim=end_sample=$n"
-                $null=Invoke-BoundedMediaTool $converter.Source @('-nostdin','-v','error','-n','-i',$fPath,'-map','0:a:0','-map_metadata','-1','-af',$filter,'-c:a','pcm_f64le',$nativeF) 'candidate-adaptation' 120000
+                $deltaFilter='[0:a]aformat=sample_fmts=dbl[f];[1:a]aformat=sample_fmts=dbl,volume=-1:precision=double[x];[f][x]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,'+$filter+'[delta]'
+                $null=Invoke-BoundedMediaTool $converter.Source @('-nostdin','-v','error','-n','-i',$fPath,'-i',$copied,'-filter_complex',$deltaFilter,'-map','[delta]','-map_metadata','-1','-c:a','pcm_f64le',$nativeF) 'candidate-adaptation' 120000
                 $ni=Read-WavGeometry $nativeF 'native-candidate-probe'
                 if([int]$ni.sample_rate -ne $rate -or [int]$ni.channels -ne 2 -or
                    [long]$ni.duration_ts -ne $n -or $ni.time_base -ne "1/$rate" -or $ni.codec_name -ne 'pcm_f64le'){throw 'Native F geometry mismatch'}
                 if((Get-FileHash -LiteralPath $fPath -Algorithm SHA256).Hash -ne $candidateHash){throw 'F changed during adaptation'}
                 $nativeHash=(Get-FileHash -LiteralPath $nativeF -Algorithm SHA256).Hash
-                $provenance+= @("native_f_sha256=$nativeHash","native_f_rate=$rate","native_f_frames=$n",'native_f_scope=diagnostic additive only')
+                $provenance+= @("native_f_sha256=$nativeHash","native_f_rate=$rate","native_f_frames=$n",'native_f_scope=diagnostic additive delta (worker F minus exact worker input)')
                 $nativeStatus='RATE_ADAPTED'
                 # Independent numerical dry sum only: no output audio file.
                 # Both inputs have the same proven native frame geometry;
@@ -231,6 +238,10 @@ try {
                 Write-Warning "Native F not admitted: $($_.Exception.Message)"
             }
         }
+        if($nativeStatus -ne 'RATE_ADAPTED' -or $sumStatus -ne 'FINITE_SAMPLE_PEAK_WITHIN_FS'){
+            throw "Native additive delta not admitted: $nativeStatus / $sumStatus"
+        }
+        if((Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash -ne $workerInputHash){throw 'Worker input changed during delta adaptation'}
         $provenance+= "native_f_status=$nativeStatus"
         if((Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash -ne $sourceHash){throw 'Source changed during F adaptation'}
     }

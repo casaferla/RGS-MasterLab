@@ -24,6 +24,7 @@ struct Band final {
     return dsp::EqBandParameters::create(b.id,true,dsp::EqFilterType::BELL,
         dsp::EqRouting::STEREO,dsp::BellPayload{b.hz,b.gain,b.q});
 }
+enum class FitGeometry { legacy_bass_flat, multiscale };
 struct Fit final {
     std::size_t cap{},evaluations{};
     std::optional<dsp::MultiBandEqParameters> payload;
@@ -34,10 +35,12 @@ struct Fit final {
 [[nodiscard]] inline std::optional<Fit> fit(
     const a::m11_frozen::NativeFixedPopulation& fixed,
     const a::m08_frozen::AmountConfig& amount,std::span<const core::Uuid> owner_band_ids,
-    const std::atomic<bool>* cancellation=nullptr){
+    const std::atomic<bool>* cancellation=nullptr,
+    FitGeometry geometry=FitGeometry::legacy_bass_flat){
     const auto stopped=[&]{return cancellation&&cancellation->load(std::memory_order_acquire);};
     const auto cap=owner_band_ids.size();
-    constexpr bool conservative=true;
+    const bool conservative=geometry==FitGeometry::legacy_bass_flat;
+    constexpr double gainLimit=3.0;
     if(stopped()||cap==0U||cap>32U)return {};
     std::set<core::Uuid> unique;
     for(const auto& id:owner_band_ids)if(id.is_nil()||!unique.insert(id).second)return {};
@@ -93,7 +96,8 @@ struct Fit final {
         const double spacing=std::log2(centers.back()/centers.front())/static_cast<double>(cap-1U);
         const double q=(std::clamp)(1.0/(2.0*std::sinh(std::log(2.0)*spacing/2.0)),0.35,4.0);
         for(std::size_t i=0;i<cap;++i)
-            bands.push_back({owner_band_ids[i],centers[i*(centers.size()-1U)/(cap-1U)],0.0,q});
+            bands.push_back({owner_band_ids[i],centers[i*(centers.size()-1U)/(cap-1U)],0.0,
+                conservative?q:(i%4U==0U?(std::max)(0.35,q*0.5):q)});
     }
     std::vector<double> cascade(frequencies.size(),0.0);
     std::vector<std::vector<double>> response(cap,cascade);
@@ -147,10 +151,9 @@ struct Fit final {
         const auto pred=evaluate(next);
         ++evaluations;
         if(!pred)return;
-        if(conservative){
-            const auto excess=can::predictive_tonal_max_guard_excess(*targets,*pred);
-            if(!excess||*excess>1e-9)return;
-        }
+        // All geometries retain the same full predicted tonal guard.
+        const auto excess=can::predictive_tonal_max_guard_excess(*targets,*pred);
+        if(!excess||*excess>1e-9)return;
         const auto loss=can::predictive_tonal_loss(*targets,*pred);
         const double nextPenalty=penalty+lambda*(std::abs(trial.gain)-std::abs(bands[index].gain));
         if(!loss||!std::isfinite(nextPenalty)||*loss+nextPenalty+1e-12>=best+penalty)return;
@@ -167,11 +170,12 @@ struct Fit final {
             const auto anchor=bands[i];
             for(double sign:{-1.0,1.0}){
                 auto trial=anchor;
-                trial.gain=(std::clamp)(anchor.gain+sign*step,-3.0,3.0);
+                trial.gain=(std::clamp)(anchor.gain+sign*step,-gainLimit,gainLimit);
                 if(trial.gain!=anchor.gain)try_band(i,trial);
             }
         }
     };
+    if(!conservative)sweep(gainLimit);
     for(double step:{2.0,1.0,0.5,0.25})sweep(step);
     for(std::size_t i=0;i<bands.size();++i){
         if(stopped())return {};

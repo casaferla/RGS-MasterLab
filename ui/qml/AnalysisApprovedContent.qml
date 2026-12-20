@@ -30,18 +30,31 @@ Item {
     readonly property var supplementalRows: observedReadouts && observedReadouts.m21SupplementaryRows
         ? observedReadouts.m21SupplementaryRows : []
     function roleSpectrum(role) {
-        return psdByRole[role] || (role === selectedRole ? spectrumPoints : [])
+        // A role-indexed packet is authoritative, including a missing role.
+        // Never paint a previous selected-role PSD for a different signal.
+        if (observedReadouts && observedReadouts.m20PsdByRole !== undefined)
+            return psdByRole[role] || []
+        return role === selectedRole ? spectrumPoints : []
+    }
+    function peakPsdDb(points) {
+        let peak=-Infinity
+        for(let i=0;i<points.length;++i) {
+            const p=points[i]
+            if(p.hz>=20 && p.hz<=20000 && Number.isFinite(p.linearPower) && p.linearPower>0)
+                peak=Math.max(peak,10*Math.log10(p.linearPower))
+        }
+        return peak
     }
     function hasPositivePsd(points) {
-        for(let i=0;i<points.length;++i)
-            if(points[i].hz>=20 && points[i].hz<=20000 && points[i].linearPower>0) return true
-        return false
+        return Number.isFinite(peakPsdDb(points))
     }
+    readonly property real selectedSpectrumPeakDb: peakPsdDb(roleSpectrum(selectedRole))
+    readonly property real selectedSpectrumDisplayTopDb: spectrumMode===2 ? selectedSpectrumPeakDb : spectrumTop
     readonly property bool spectrumViewHasData: spectrumMode===3 ? bandDeltaPoints.length>0
         : spectrumMode===4 ? Number(correlationDistribution.valid)>0
         : spectrumMode===1 ? hasPositivePsd(roleSpectrum("PREPARED"))
           ||hasPositivePsd(roleSpectrum("PROCESSED"))||hasPositivePsd(roleSpectrum("REFERENCE"))
-        : hasSpectrum
+        : hasPositivePsd(roleSpectrum(selectedRole))
     // These are observed, authentic M19–M21 Product measurements under
     // the PO's development GO. Official Phase-6 Gate G remains separate.
     property var observedReadouts: ({})
@@ -182,6 +195,58 @@ Item {
     readonly property color edge: "#2C5A78"
     readonly property color panel: "#0E1A24"
     readonly property color raised: "#12243F"
+
+    component AnalysisSelector: ComboBox {
+        id: selector
+        font.family: "Segoe UI"
+        font.pixelSize: 10
+        palette.button: "#13222F"
+        palette.buttonText: "#E6EEF0"
+        palette.base: "#13222F"
+        palette.text: "#E6EEF0"
+        palette.window: "#0F1820"
+        palette.windowText: "#E6EEF0"
+        palette.highlight: "#2C5A78"
+        palette.highlightedText: "#FFFFFF"
+        background: Rectangle {
+            radius: 4
+            color: selector.down ? "#0F1820" : "#13222F"
+            border.color: selector.activeFocus || selector.hovered ? "#00C8FF" : "#2C5A78"
+        }
+        popup: Popup {
+            y: selector.height
+            width: selector.width
+            padding: 1
+            implicitHeight: Math.min(contentItem.implicitHeight+2, 220)
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: selector.popup.visible ? selector.delegateModel : null
+                currentIndex: selector.highlightedIndex
+            }
+            background: Rectangle {
+                color: "#0F1820"
+                border.color: "#2C5A78"
+                radius: 4
+            }
+        }
+        delegate: ItemDelegate {
+            width: selector.width
+            text: modelData
+            font: selector.font
+            highlighted: selector.highlightedIndex === index
+            contentItem: Text {
+                text: parent.text
+                font: selector.font
+                color: "#E6EEF0"
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+            background: Rectangle {
+                color: parent.highlighted ? "#2C5A78" : "#13222F"
+            }
+        }
+    }
 
     // Every displayed number comes from the existing authenticated inbox:
     // current owner, real source, live PCM and finite cell are mandatory.
@@ -382,7 +447,7 @@ Item {
                     anchors.top: parent.top
                     anchors.margins: 5
                     spacing: 4
-                    ComboBox {
+                    AnalysisSelector {
                         objectName: "amQaSpectrumSpan"
                         width: 70; height: 28
                         font.pixelSize: 10
@@ -391,7 +456,7 @@ Item {
                         currentIndex: [24,48,72,96,120].indexOf(root.spectrumSpan)
                         onActivated: root.spectrumSpan=[24,48,72,96,120][currentIndex]
                     }
-                    ComboBox {
+                    AnalysisSelector {
                         objectName: "amQaSpectrumTop"
                         width: 74; height: 28
                         font.pixelSize: 10
@@ -400,7 +465,7 @@ Item {
                         currentIndex: [0,-20,-40,-60].indexOf(root.spectrumTop)
                         onActivated: root.spectrumTop=[0,-20,-40,-60][currentIndex]
                     }
-                    ComboBox {
+                    AnalysisSelector {
                         objectName: "amQaDeltaSpan"
                         width: 74; height: 28
                         font.pixelSize: 10
@@ -409,7 +474,7 @@ Item {
                         currentIndex: [3,6,12].indexOf(root.bandDeltaSpan)
                         onActivated: root.bandDeltaSpan=[3,6,12][currentIndex]
                     }
-                    ComboBox {
+                    AnalysisSelector {
                         objectName: "amQaSpectrumMode"
                         width: 124; height: 28
                         font.pixelSize: 10
@@ -487,13 +552,7 @@ Item {
                         const colors={"PREPARED":signalPalette.source,"PROCESSED":signalPalette.processed,"REFERENCE":root.referenceAccent}
                         for(const role of roles) {
                             const points=root.roleSpectrum(role)
-                            let top=root.spectrumTop
-                            if(root.spectrumMode===2) {
-                                top=-Infinity
-                                for(const p of points)
-                                    if(p.hz>=loHz&&p.hz<=hiHz&&p.linearPower>0)
-                                        top=Math.max(top,10*Math.log10(p.linearPower))
-                            }
+                            const top=root.spectrumMode===2 ? root.selectedSpectrumDisplayTopDb : root.spectrumTop
                             if(!Number.isFinite(top))continue
                             ctx.save()
                             ctx.strokeStyle=colors[role] || root.cyan
@@ -535,15 +594,26 @@ Item {
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
                 }
-                ToolTip.text: root.spectrumMode===3
+                ToolTip {
+                    id: spectrumHelp
+                    width: Math.min(360, Math.max(180, root.width-32))
+                    contentItem: Text {
+                        text: spectrumHelp.text
+                        color: root.ink
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
+                    background: Rectangle { color: root.panel; border.color: root.edge; radius: 4 }
+                    text: root.spectrumMode===3
                     ? "REFERENCE minus selected role, 10 log10 of independently measured 1/12-octave energy ratio. Shared fully supported positive bands only. Not a filter response or normalized tonal score."
                     : root.spectrumMode===4
                     ? "Actual 400 ms Grid100 L/R correlation observations, 20 equal bins over −1 to +1. Fractions use valid windows only."
                     : root.spectrumMode===2
                     ? "Static PSD relative to the selected signal peak within 20 Hz–20 kHz. Shape display only; not a normalized Phase-6 profile."
                     : "Static mean-channel PSD in dB relative to 1 FS²/Hz. Fixed common absolute axis; SOURCE cyan, PROCESSED violet, REFERENCE green. Display clipping does not alter values. Not a live spectrum."
-                ToolTip.visible: spectrumDwell.ready
-                ToolTip.delay: 0
+                    visible: spectrumDwell.ready
+                    delay: 0
+                }
                 StudioTooltipDwell {
                     id: spectrumDwell
                     anchors.fill: parent

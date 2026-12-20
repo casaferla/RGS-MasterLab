@@ -1601,6 +1601,10 @@ private slots:
         const std::array<bool,4> all{true,true,true,true};
         const std::array<bool,4> wanted{false,true,true,false};
         QVERIFY(canonical::balance_focus(measured,all)==wanted);
+        const BalanceRank tied{{0.,0.,0.,0.},{1.,1.,1.,1.},0.,{0.,0.,0.,0.}};
+        QVERIFY(canonical::balance_focus(tied,all)==all);
+        const std::array<bool,4> partial{true,false,true,false};
+        QVERIFY(canonical::balance_focus(tied,partial)==partial);
         const BalanceRank safe{{22.,46.,65.,98.},{1.,1.,1.,1.},231.,{65.,46.,22.,98.}};
         const BalanceRank unsafe{{22.,46.,64.,98.},{1.,1.,1.,1.},230.,{64.,46.,22.,98.}};
         QVERIFY(canonical::balance_preserves_strong_domains(measured,safe));
@@ -1864,6 +1868,19 @@ private slots:
         QCOMPARE(canonical::v2_mbeq_budget_slot(jointRequest,pool),std::optional<std::size_t>{1U});
         pool.predictive_tonal->backoff_stream_index=1U;
         QVERIFY(!canonical::v2_mbeq_budget_slot(jointRequest,pool));
+        // Existing strict slot selection is unchanged. The ordinary mixed
+        // host may instead reallocate one remaining IDIR slot.
+        const auto expanded=canonical::v2_mbeq_extra_seed_budget(budget);
+        QVERIFY(expanded);
+        QCOMPARE(expanded->total_attempts,budget.total_attempts);
+        QCOMPARE(expanded->reserved_fresh_attempts,budget.reserved_fresh_attempts);
+        QCOMPARE(expanded->seed_attempts,budget.seed_attempts+1U);
+        const canonical::EngineSeedRequest expandedRequest{*base,48000,joint,0.0,*expanded,mixedAllow,{},{}};
+        QCOMPARE(canonical::v2_mbeq_budget_slot(expandedRequest,pool),std::optional<std::size_t>{pool.entries.size()});
+        auto exhausted=budget;
+        exhausted.total_attempts=budget.seed_attempts+budget.reserved_fresh_attempts+1U;
+        QVERIFY(canonical::valid_search_budget(exhausted));
+        QVERIFY(!canonical::v2_mbeq_extra_seed_budget(exhausted));
     }
     void multibandV2MeasuredVetoRepairPlan() {
         namespace mb=canonical::mbeq_v2;
@@ -2253,6 +2270,15 @@ private slots:
         qInfo("MBEQ native known PEQ fit: zero=%.12g fit=%.12g guard=%.12g calls=%zu",
             fit->zero_loss,fit->loss,fit->guard_excess,fit->evaluations);
         QVERIFY(fit->payload&&fit->loss<fit->zero_loss&&!fit->authorizes_apply());
+        const auto wide=mb::fit(*fixed,amount,std::span<const core::Uuid>{ids}.first(6U),
+            nullptr,mb::FitGeometry::multiscale);
+        QVERIFY(wide&&!wide->authorizes_apply());
+        QVERIFY(wide->guard_excess<=1e-9);
+        if(wide->payload)for(const auto& band:wide->payload->bands()){
+            const auto& bell=std::get<dsp::BellPayload>(band.payload());
+            QVERIFY(std::abs(bell.gain_db)<=3.0);
+            QVERIFY(bell.frequency_hz>=fixed->original_definition_authority->t02_t06.exact_common.low_hz);
+        }
         const auto projection=mb::project_d10(*fixed,amount,*fit,0.5);
         QVERIFY2(projection,"authenticated native D10 projection unavailable");
         QVERIFY(std::isfinite(projection->tonal_loss)&&std::isfinite(projection->max_d10_excess));
@@ -3690,6 +3716,59 @@ private slots:
         const auto& retained=std::get<dsp::DynamicEqParameters>(deqDraft.bindings[2].parameters);
         QVERIFY(retained.bands().front().spec().band_id==
             std::get<dsp::DynamicEqParameters>(base->bindings[2].parameters).bands().front().spec().band_id);
+        // A terminal standalone addition crossing only bypassed nodes
+        // is the same active DSP order, so preserve the original DEQ ID.
+        QVERIFY(canonical::redundant_default_deq_addition(*base,*ordinary.entries.front().candidate,deqDraft));
+        QVERIFY(!canonical::redundant_default_deq_addition(*base,*ordinary.entries[1].candidate,deqDraft));
+        const auto deduped=canonical::merge_v2_seed_sources(request,ordinary,neutral,*proposed);
+        QVERIFY(deduped);
+        QVERIFY(std::none_of(deduped->entries.begin(),deduped->entries.end(),[&](const auto& entry){
+            return entry.candidate->candidate_identity==ordinary.entries.front().candidate->candidate_identity;
+        }));
+        // Numerical witness: real native renders, not merely a graph
+        // equality claim. The only active difference is the retained ID.
+        const auto fs=core::SampleRate::create(48000);
+        const auto frames=core::FrameCount::create(8192);
+        const auto block=core::FrameCount::create(257);
+        QVERIFY(fs&&frames&&block);
+        const auto fmt=audio::AudioFormat::create(*fs.value(),audio::ChannelLayout::MONO_C);
+        QVERIFY(fmt);
+        auto signal=audio::AudioBuffer::create(*fmt.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+            core::FrameIndex{0},*frames.value());QVERIFY(signal);
+        auto samples=signal.value()->mutable_view().channel(0U);QVERIFY(samples);
+        for(std::size_t i=0;i<samples.value()->size();++i)
+            (*samples.value())[i]=0.4*std::sin(2.0*std::numbers::pi*65.0*static_cast<double>(i)/48000.0)
+                +0.2*std::sin(2.0*std::numbers::pi*3000.0*static_cast<double>(i)/48000.0);
+        const auto renderDraft=[&](const canonical::CandidateDraft& candidate){
+            const auto renderRequest=render::RenderRequest::create(signal.value()->view(),
+                signal.value()->view().absolute_range(),candidate.chain,candidate.bindings,*block.value());
+            if(!renderRequest)return std::optional<render::RenderResult>{};
+            auto result=render::render_preview(*renderRequest.value(),*base->registry);
+            if(!result)return std::optional<render::RenderResult>{};
+            return std::optional<render::RenderResult>{std::move(*result.value())};
+        };
+        const auto aPcm=renderDraft(*ordinary.entries.front().candidate);
+        const auto rPcm=renderDraft(deqDraft);
+        QVERIFY(aPcm&&rPcm);
+        const auto aSamples=aPcm->view().channel(0U),rSamples=rPcm->view().channel(0U);
+        QVERIFY(aSamples&&rSamples);
+        QCOMPARE(aSamples.value()->size(),rSamples.value()->size());
+        QVERIFY(std::equal(aSamples.value()->begin(),aSamples.value()->end(),rSamples.value()->begin()));
+        // Intervening active compressor makes the additive placement
+        // a genuinely different candidate which must not be pruned.
+        const canonical::SlotEdit enableComp{canonical::Slot::compressor,base->bindings[4].instance_id,
+            *comp.value(),false};
+        const auto changed=canonical::draft(*base,std::span<const canonical::SlotEdit>{&enableComp,1});QVERIFY(changed);
+        const auto activeBase=canonical::capture(base->registry,changed->chain,changed->bindings);QVERIFY(activeBase);
+        const auto addedAfter=canonical::stage_ordinary_additions(activeBase->registry,activeBase->chain,
+            activeBase->bindings,std::span<const canonical::OrdinaryAddition>{&additions[0],1});QVERIFY(addedAfter);
+        const canonical::CandidateDraft activeAdd{addedAfter->registry,addedAfter->chain,addedAfter->bindings,
+            addedAfter->before_identity,addedAfter->after_identity};
+        const canonical::SlotEdit reuseEdit{canonical::Slot::dynamic_eq,activeBase->bindings[2].instance_id,
+            retained,false};
+        const auto activeRetained=canonical::draft(*activeBase,std::span<const canonical::SlotEdit>{&reuseEdit,1});
+        QVERIFY(activeRetained);
+        QVERIFY(!canonical::redundant_default_deq_addition(*activeBase,activeAdd,*activeRetained));
         QVERIFY(!canonical::v2_default_activation_payload(canonical::Slot::transient,
             dsp::ModuleParameterPayload{*ts.value()},dsp::ModuleParameterPayload{*ts.value()}));
         // All four families fit the tight screen: retain independent
@@ -6028,6 +6107,17 @@ private slots:
             *emptyTyped,cleanUndo->typed.ordinary,cleanUndo->typed.graphs.linked,{},linkedId));
         auto cursor=canonical::CleanHistoryCursor::begin(*transaction);
         QVERIFY(cursor&&cursor->applied()&&!cursor->authorizes_history_mutation());
+        using Origin=canonical::CleanHistoryCursor::ModuleOrigin;
+        std::optional<dsp::ModuleInstanceId> authored;
+        for(const auto& node:cursor->ordinary().instances())
+            if(cursor->module_origin(cursor->ordinary(),node.instance_id())==Origin::automatch){
+                authored=node.instance_id();break;
+            }
+        QVERIFY(authored);
+        auto edited=cursor->ordinary();
+        const auto bypass=edited.is_bypassed(*authored);
+        QVERIFY(bypass&&edited.set_user_bypass(*authored,!*bypass.value()));
+        QVERIFY(cursor->module_origin(edited,*authored)==Origin::subsequently_edited);
         QVERIFY(!cursor->step(true,cursor->snapshot(),cursor->ordinary(),staged->legacy().proposed,{}));
         const auto initialRevision=cursor->ordinary().chain().revision();
         for(std::size_t iteration=0;iteration<6U;++iteration) {
@@ -6035,6 +6125,7 @@ private slots:
             const auto priorCursor=*cursor;
             auto next=cursor->step(redoStep,cursor->snapshot(),cursor->ordinary(),staged->legacy().proposed,{});
             QVERIFY(next&&next->applied()==redoStep&&!next->authorizes_history_mutation());
+            QVERIFY(next->module_origin(next->ordinary(),*authored)==(redoStep?Origin::automatch:Origin::none));
             QCOMPARE(next->ordinary().chain().revision(),initialRevision+iteration+1U);
             QVERIFY(next->ordinary().execution_bindings()==(redoStep?refined->incumbent.bindings:base->bindings));
             QVERIFY(next->snapshot().document().chains.size()==1U);

@@ -262,6 +262,7 @@ ApplicationWindow {
     readonly property int sourceCommandHeight: 44
     readonly property int auditionRegionStripHeight: 44
     readonly property int upperStripHorizontalPadding: 12
+    readonly property int functionalPanelRightMargin: 24 + upperStripHorizontalPadding
     readonly property int auditionRegionVerticalPadding: 2
 
     // Capture application context objects under unambiguous names before
@@ -1001,7 +1002,13 @@ ApplicationWindow {
         if (am && (am.busy || am.canAdopt)) return ""
         const match = !!am && (redo ? am.canRedo : am.canUndo)
         const chain = root.canChangeChainHistory(redo)
-        return match && chain ? "" : match ? "AutoMatch" : chain ? "DSP chain" : ""
+        const module = root.statusDspModule
+        const edit = !!module && module.historySupported && !module.linkedReadOnly
+            && (redo ? module.canRedo : module.canUndo)
+        // Do not guess among concurrent owner histories. Selected module
+        // history is available only when it is the sole current authority.
+        if (Number(match)+Number(chain)+Number(edit)!==1) return ""
+        return match ? "AutoMatch" : chain ? "DSP chain" : "DSP edit"
     }
     function historyLabel(redo) {
         const owner = historyOwner(redo)
@@ -1014,6 +1021,10 @@ ApplicationWindow {
             if (redo) root.appAutoMatchModel.redo()
             else root.appAutoMatchModel.undo()
         } else if (owner === "DSP chain") root.ordinaryTopologyModel.requestChangeOrdinaryRemovalHistory(redo)
+        else if (owner === "DSP edit" && root.statusDspModule) {
+            if (redo) root.statusDspModule.redo()
+            else root.statusDspModule.undo()
+        }
     }
     function historyShortcutAllowed(redo) {
         return root.historyOwner(redo).length > 0
@@ -1230,7 +1241,7 @@ ApplicationWindow {
         property color primaryText: "#E6EEF0"
         property color secondaryText: "#8A97A3"
         property int dialSize: 52
-        property int boxWidth: 52
+        property real boxWidth: 52
         // Same compact three-digit field for Total and every domain;
         // label and dial retain independent layout widths.
         readonly property int amountFieldWidth: 36
@@ -2611,6 +2622,27 @@ ApplicationWindow {
         }
     }
 
+    Rectangle {
+        id: functionalPanelSeparator
+        objectName: "functionalPanelSeparator"
+        parent: root.contentItem
+        z: 5
+        visible: root.useAdaptiveDspComposition
+        width: 1
+        x: root.width-root.functionalPanelRightMargin-auditionTargetSelector.implicitWidth-7
+        // Observe actual layout ancestry, including LayoutItemProxy
+        // reparenting, so polish/resizing cannot leave a stale separator.
+        function layoutY(item) {
+            let value = 0
+            for (let ancestor = item; ancestor && ancestor !== root.contentItem; ancestor = ancestor.parent)
+                value += ancestor.y
+            return value
+        }
+        y: layoutY(permanentWorkspaceSelector)
+        height: Math.max(0, layoutY(auditionTargetSelector) + auditionTargetSelector.height - y)
+        color: root.border
+    }
+
     Column {
         anchors.fill: parent
         spacing: 0
@@ -2626,7 +2658,7 @@ ApplicationWindow {
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 12
-                anchors.rightMargin: 12
+                anchors.rightMargin: root.functionalPanelRightMargin
                 spacing: 12
                 // Compact horizontal brand lockup, derived from the approved
                 // large RGS badge (without its decorative cyan background waves).
@@ -2940,7 +2972,9 @@ ApplicationWindow {
                         objectName: "adaptiveModeToggle_Restoration"
                         text: "RESTORE"
                         Accessible.name: "Restore workspace"
-                        Layout.preferredWidth: 186
+                        Layout.minimumWidth: (auditionTargetSelector.implicitWidth-6)/2
+                        Layout.preferredWidth: Layout.minimumWidth
+                        Layout.maximumWidth: Layout.minimumWidth
                         subtitle: "SOURCE → RESTORED"
                         iconKind: "workspace-restore"
                         accentBright: workspaceAccentTheme.rpBright
@@ -2963,7 +2997,9 @@ ApplicationWindow {
                         objectName: "adaptiveModeToggle_Gold"
                         text: "MASTERING"
                         Accessible.name: "Mastering workspace"
-                        Layout.preferredWidth: 186
+                        Layout.minimumWidth: (auditionTargetSelector.implicitWidth-6)/2
+                        Layout.preferredWidth: Layout.minimumWidth
+                        Layout.maximumWidth: Layout.minimumWidth
                         subtitle: "SOURCE → PROCESSED"
                         iconKind: "workspace-mastering"
                         accentBright: workspaceAccentTheme.amBright
@@ -2986,42 +3022,7 @@ ApplicationWindow {
                         }
                     }
                 }
-                RowLayout {
-                    id: globalHistoryControls
-                    objectName: "globalHistoryControls"
-                    spacing: 4
-                    Layout.minimumWidth: 80
-                    Layout.maximumWidth: 80
-                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                    Repeater {
-                        id: globalHistoryButtons
-                        model: [false, true]
-                        delegate: StudioButton {
-                            id: historyButton
-                            required property bool modelData
-                            objectName: modelData ? "globalRedoButton" : "globalUndoButton"
-                            Layout.minimumWidth: 38
-                            Layout.preferredWidth: 38
-                            Layout.maximumWidth: 38
-                            Layout.minimumHeight: 32
-                            Layout.preferredHeight: 32
-                            Layout.maximumHeight: 32
-                            minimumControlWidth: 0
-                            contentPadding: 4
-                            text: ""
-                            iconKind: modelData ? "history-redo" : "history-undo"
-                            accentColor: workspaceAccentTheme.primary
-                            illuminatedAction: true
-                            enabled: root.historyOwner(modelData).length > 0
-                            Accessible.name: root.historyLabel(modelData)
-                            ToolTip.text: root.historyLabel(modelData) + (modelData ? " (Ctrl+Y)" : " (Ctrl+Z)")
-                            ToolTip.visible: historyDwell.ready
-                            ToolTip.delay: 0
-                            StudioTooltipDwell { id: historyDwell; anchors.fill: parent }
-                            onClicked: root.changeGlobalHistory(modelData)
-                        }
-                    }
-                }
+
             }
         }
 
@@ -3255,42 +3256,84 @@ ApplicationWindow {
                                 Item { Layout.fillWidth: true }
                             }
                         }
-                        StudioButton {
-                            id: sourceOpenButton; objectName: "sourceOpenButton"
-                            enabled: !root.monitorExclusive && !root.privateAutoHealReviewBlocked
-                            text: sourceSelection.hasSource ? "Replace Source" : "Open Source"
-                            iconKind: "source-import"; tone: "primary"
-                            illuminatedImport: true
-                            accentColor: root.accent
-                            importBright: workspaceAccentTheme.bright
-                            importDark: workspaceAccentTheme.dark
-                            iconStrokeColor: enabled ? importBright : "#65717C"
-                            contentPadding: 8
-                            Layout.preferredWidth: 134; Layout.preferredHeight: root.sourceCommandHeight
-                            KeyNavigation.backtab: masteringWorkspaceButton
-                            KeyNavigation.tab: referenceOpenButton
-                            onClicked: sourceDialog.open()
-                            Accessible.name: text
+                        RowLayout {
+                            id: functionalImportRow
+                            objectName: "functionalImportRow"
+                            Layout.rightMargin: root.upperStripHorizontalPadding
+                            spacing: 6
+                            StudioButton {
+                                id: sourceOpenButton; objectName: "sourceOpenButton"
+                                enabled: !root.monitorExclusive && !root.privateAutoHealReviewBlocked
+                                text: sourceSelection.hasSource ? "Replace Source" : "Open Source"
+                                iconKind: "source-import"; tone: "primary"
+                                illuminatedImport: true
+                                accentColor: root.accent
+                                importBright: workspaceAccentTheme.bright
+                                importDark: workspaceAccentTheme.dark
+                                iconStrokeColor: enabled ? importBright : "#65717C"
+                                contentPadding: 8
+                                Layout.minimumWidth: (auditionTargetSelector.implicitWidth-92-12)/2; Layout.preferredWidth: Layout.minimumWidth; Layout.maximumWidth: Layout.minimumWidth; Layout.preferredHeight: root.sourceCommandHeight
+                                KeyNavigation.backtab: masteringWorkspaceButton
+                                KeyNavigation.tab: referenceOpenButton
+                                onClicked: sourceDialog.open()
+                                Accessible.name: text
+                            }
+                            StudioButton {
+                                id: referenceOpenButton; objectName: "referenceOpenButton"
+                                enabled: root.masteringWorkspace && !root.monitorExclusive
+                                text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"
+                                iconKind: "reference-import"
+                                illuminatedImport: true
+                                iconStrokeColor: enabled ? importBright : "#52685F"
+                                accentColor: root.referenceAccent
+                                importBright: signalPalette.referenceBright
+                                importDark: signalPalette.referenceDark
+                                useSignalLabelColor: true
+                                signalLabelColor: root.referenceAccent
+                                tone: "secondary"
+                                contentPadding: 8
+                                Layout.minimumWidth: (auditionTargetSelector.implicitWidth-92-12)/2; Layout.preferredWidth: Layout.minimumWidth; Layout.maximumWidth: Layout.minimumWidth; Layout.preferredHeight: root.sourceCommandHeight
+                                KeyNavigation.backtab: sourceOpenButton
+                                KeyNavigation.tab: playPauseButton
+                                onClicked: goldDialog.open()
+                                Accessible.name: text
+                            }
+                    RowLayout {
+                        id: globalHistoryControls
+                        objectName: "globalHistoryControls"
+                        spacing: 4
+                        Layout.minimumWidth: 92
+                        Layout.maximumWidth: 92
+                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                        Repeater {
+                            id: globalHistoryButtons
+                            model: [false, true]
+                            delegate: StudioButton {
+                                id: historyButton
+                                required property bool modelData
+                                objectName: modelData ? "globalRedoButton" : "globalUndoButton"
+                                Layout.minimumWidth: 44
+                                Layout.preferredWidth: 44
+                                Layout.maximumWidth: 44
+                                Layout.minimumHeight: 44
+                                Layout.preferredHeight: 44
+                                Layout.maximumHeight: 44
+                                minimumControlWidth: 0
+                                contentPadding: 4
+                                text: ""
+                                iconKind: modelData ? "history-redo" : "history-undo"
+                                accentColor: workspaceAccentTheme.primary
+                                illuminatedAction: true
+                                enabled: root.historyOwner(modelData).length > 0
+                                Accessible.name: root.historyLabel(modelData)
+                                ToolTip.text: root.historyLabel(modelData) + (modelData ? " (Ctrl+Y)" : " (Ctrl+Z)")
+                                ToolTip.visible: historyDwell.ready
+                                ToolTip.delay: 0
+                                StudioTooltipDwell { id: historyDwell; anchors.fill: parent }
+                                onClicked: root.changeGlobalHistory(modelData)
+                            }
                         }
-                        StudioButton {
-                            id: referenceOpenButton; objectName: "referenceOpenButton"
-                            enabled: root.masteringWorkspace && !root.monitorExclusive
-                            text: goldSelection.hasGold ? "Replace Reference" : "Open Reference"
-                            iconKind: "reference-import"
-                            illuminatedImport: true
-                            iconStrokeColor: enabled ? importBright : "#52685F"
-                            accentColor: root.referenceAccent
-                            importBright: signalPalette.referenceBright
-                            importDark: signalPalette.referenceDark
-                            useSignalLabelColor: true
-                            signalLabelColor: root.referenceAccent
-                            tone: "secondary"
-                            contentPadding: 8
-                            Layout.preferredWidth: 157; Layout.preferredHeight: root.sourceCommandHeight
-                            KeyNavigation.backtab: sourceOpenButton
-                            KeyNavigation.tab: playPauseButton
-                            onClicked: goldDialog.open()
-                            Accessible.name: text
+                    }
                         }
                     }
 
@@ -3394,7 +3437,10 @@ ApplicationWindow {
                             readonly property int commonDomainDiameter: 52
                             readonly property int commonMainDiameter: 58
                             readonly property int commonRowHeight: 72
-                            readonly property int directDomainColumnGap: 84
+                            // Exactly the outer AH cell centres: one eighth and seven eighths
+                            // of the same inset content width.
+                            readonly property real commonDomainCellWidth: (width-2*controlInset)/4
+                            readonly property real directDomainColumnGap: 2*commonDomainCellWidth
                             // AH upper row is staggered by half a four-column cell.
                             readonly property int commonMainWidth: 76
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
@@ -3456,18 +3502,32 @@ ApplicationWindow {
                                 })
                             }
                             function verifyGlobalHistoryGeometry() {
-                                const pos = globalHistoryControls.mapToItem(applicationHeader,0,0)
-                                const workspacePos = permanentWorkspaceSelector.mapToItem(applicationHeader,0,0)
-                                if (!globalHistoryControls.visible || globalHistoryButtons.count !== 2
-                                    || Math.abs(globalHistoryControls.width-80)>0.5
-                                    || Math.abs(pos.x-workspacePos.x-permanentWorkspaceSelector.width-12)>0.5
-                                    || Math.abs(pos.x+globalHistoryControls.width-(applicationHeader.width-12))>1
-                                    || pos.y < -0.5 || pos.y+globalHistoryControls.height>applicationHeader.height+0.5)
+                                const pos = globalHistoryControls.mapToItem(root.contentItem,0,0)
+                                const workspacePos = permanentWorkspaceSelector.mapToItem(root.contentItem,0,0)
+                                const imports = functionalImportRow.mapToItem(root.contentItem,0,0)
+                                const audition = auditionTargetSelector.mapToItem(root.contentItem,0,0)
+                                const separator = functionalPanelSeparator.mapToItem(root.contentItem,0,0)
+                                if (!functionalPanelSeparator.visible || functionalPanelSeparator.width!==1
+                                    || Math.abs(separator.x+7-imports.x)>1
+                                    || Math.abs(separator.y-workspacePos.y)>1
+                                    || Math.abs(separator.y+functionalPanelSeparator.height-audition.y-auditionTargetSelector.height)>1
+                                    || !sourceOpenButton.verifyImportFace() || !referenceOpenButton.verifyImportFace()
+                                    || Math.abs(restoreWorkspaceButton.height-masteringWorkspaceButton.height)>0.5
+                                    || !globalHistoryControls.visible || globalHistoryButtons.count !== 2
+                                    || Math.abs(globalHistoryControls.width-92)>0.5
+                                    || Math.abs(workspacePos.x-imports.x)>1 || Math.abs(audition.x-imports.x)>1
+                                    || Math.abs(pos.x+globalHistoryControls.width-imports.x-functionalImportRow.width)>1
+                                    || Math.abs(auditionTargetSelector.width-functionalImportRow.width)>1
+                                    || Math.abs(permanentWorkspaceSelector.width-functionalImportRow.width)>1
+                                    || Math.abs(sourceOpenButton.width-referenceOpenButton.width)>0.5
+                                    || Math.abs(restoreWorkspaceButton.width-masteringWorkspaceButton.width)>0.5
+                                    || sourceOpenButton.height!==referenceOpenButton.height
+                                    || pos.y < imports.y-0.5 || pos.y+globalHistoryControls.height>imports.y+functionalImportRow.height+0.5)
                                     return false
                                 for (let i=0;i<2;++i) {
                                     const b=globalHistoryButtons.itemAt(i)
-                                    if (!b || !b.visible || Math.abs(b.width-38)>0.5 || Math.abs(b.height-32)>0.5
-                                        || Math.abs(b.x-i*42)>0.5 || b.y < -0.5
+                                    if (!b || !b.visible || Math.abs(b.width-44)>0.5 || Math.abs(b.height-44)>0.5
+                                        || Math.abs(b.x-i*48)>0.5 || b.y < -0.5
                                         || b.y+b.height>globalHistoryControls.height+0.5
                                         || b.enabled !== (root.historyOwner(i===1).length>0)) return false
                                 }
@@ -3600,7 +3660,7 @@ ApplicationWindow {
                                     const actionsTop = directMatchActions.mapToItem(adaptiveContextWorkspace, 0, 0).y
                                     const gridPos=commonDomainGrid.mapToItem(adaptiveContextWorkspace,0,0)
                                     if (totalAmount.dialSize!==commonMainDiameter
-                                        || Math.abs(commonDomainGrid.width-2*commonRowHeight-directDomainColumnGap)>0.5
+                                        || Math.abs(commonDomainGrid.width-2*commonDomainCellWidth-directDomainColumnGap)>0.5
                                         || Math.abs(commonDomainGrid.height-2*commonRowHeight)>0.5
                                         || Math.abs(gridPos.x+commonDomainGrid.width/2-width/2)>0.5
                                         || Math.abs(gridPos.y-(statusPosForGrid()))>0.5) return false
@@ -3611,20 +3671,22 @@ ApplicationWindow {
                                         || Math.abs(balanceAction.height-commonRowHeight)>0.5
                                         || Math.abs(balanceAction.diameter-commonDomainDiameter)>0.5
                                         || balanceAction.width > directDomainColumnGap
-                                        || Math.abs(balanceAction.glyphAspect-(commonRowHeight+directDomainColumnGap)/commonRowHeight)>0.01)) return false
+                                        || Math.abs(balanceAction.glyphAspect-(commonDomainCellWidth+directDomainColumnGap)/commonRowHeight)>0.01)) return false
                                     for (let i = 0; i < amountDomains.count; ++i) {
                                         const control = amountDomains.itemAt(i)
                                         if (!control || !control.geometryValid(adaptiveContextWorkspace)
                                             || control.dialSize!==commonDomainDiameter
                                             || (balanceAction.visible && Math.abs(control.actualDialDiameter-balanceAction.diameter)>0.5)
-                                            || Math.abs(control.x-(i%2)*(commonRowHeight+directDomainColumnGap))>0.5
+                                            || Math.abs(control.x-(i%2)*(commonDomainCellWidth+directDomainColumnGap))>0.5
                                             || Math.abs(control.y-Math.floor(i/2)*commonRowHeight)>0.5
-                                            || Math.abs(control.width-commonRowHeight)>0.5
+                                            || Math.abs(control.width-commonDomainCellWidth)>0.5
                                             || Math.abs(control.height-commonRowHeight)>0.5
                                             || control.mapToItem(adaptiveContextWorkspace, 0, 0).y + control.height > actionsTop + 0.5) return false
                                         const pos=control.mapToItem(adaptiveContextWorkspace,0,0)
-                                        const expectedX=gridPos.x+(i%2)*(commonRowHeight+directDomainColumnGap)
-                                        if (Math.abs(pos.x-expectedX)>0.5 || pos.x<controlInset-0.5
+                                        const expectedX=controlInset+(i%2)*3*commonDomainCellWidth
+                                        const expectedCenter=expectedX+commonDomainCellWidth/2
+                                        if (Math.abs(pos.x+control.width/2-expectedCenter)>0.5
+                                            || Math.abs(pos.x-expectedX)>0.5 || pos.x<controlInset-0.5
                                             || pos.x+control.width>width-controlInset+0.5
                                             || Math.abs(pos.y-gridPos.y-Math.floor(i/2)*commonRowHeight)>0.5) return false
                                     }
@@ -4061,7 +4123,7 @@ ApplicationWindow {
                                     rowSpacing: 0
                                     Layout.fillWidth: !adaptiveContextWorkspace.directMatching
                                     Layout.alignment: Qt.AlignHCenter
-                                    Layout.minimumWidth: adaptiveContextWorkspace.directMatching ? 2*adaptiveContextWorkspace.commonRowHeight + adaptiveContextWorkspace.directDomainColumnGap : 0
+                                    Layout.minimumWidth: adaptiveContextWorkspace.directMatching ? 2*adaptiveContextWorkspace.commonDomainCellWidth + adaptiveContextWorkspace.directDomainColumnGap : 0
                                     Layout.preferredWidth: adaptiveContextWorkspace.directMatching ? Layout.minimumWidth : -1
                                     Layout.maximumWidth: adaptiveContextWorkspace.directMatching ? Layout.minimumWidth : 16777215
                                     Layout.fillHeight: true
@@ -4083,8 +4145,8 @@ ApplicationWindow {
                                             Layout.fillWidth: true
                                             Layout.fillHeight: true
                                             dialSize: adaptiveContextWorkspace.commonDomainDiameter
-                                            boxWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonRowHeight : 52
-                                            Layout.minimumWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonRowHeight : 52
+                                            boxWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonDomainCellWidth : 52
+                                            Layout.minimumWidth: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonDomainCellWidth : 52
                                             Layout.preferredWidth: Layout.minimumWidth
                                             Layout.minimumHeight: adaptiveContextWorkspace.directMatching ? adaptiveContextWorkspace.commonRowHeight : 0
                                         }
@@ -4110,7 +4172,7 @@ ApplicationWindow {
                                     fullName: "AutoMatch Balance"
                                     glyph: "am-balance"
                                     moduleTint: "#60D9BD"
-                                    glyphAspect: (adaptiveContextWorkspace.commonRowHeight+adaptiveContextWorkspace.directDomainColumnGap)
+                                    glyphAspect: (adaptiveContextWorkspace.commonDomainCellWidth+adaptiveContextWorkspace.directDomainColumnGap)
                                         / adaptiveContextWorkspace.commonRowHeight
                                     breath: root.autoMatchBreath
                                     activity: autoMatchAmounts.lastRequestBalance && root.autoMatchBreathing ? "processing" : "inactive"
@@ -4237,6 +4299,9 @@ ApplicationWindow {
                                             || Math.abs(cell.diameter-adaptiveContextWorkspace.commonDomainDiameter)>0.5
                                             || Math.abs(cell.y-Math.floor(i/4)*ahRadialPanel.cellHeight)>0.5
                                             || Math.abs(cell.x-(i%4)*ahRadialPanel.cellWidth)>0.5) return false
+                                        const center=cell.mapToItem(adaptiveContextWorkspace,cell.width/2,cell.height/2)
+                                        if (Math.abs(center.x-(adaptiveContextWorkspace.controlInset+(i%4+0.5)*adaptiveContextWorkspace.commonDomainCellWidth))>0.5
+                                            || Math.abs(center.y-(adaptiveContextWorkspace.statusPosForGrid()+(Math.floor(i/4)+0.5)*adaptiveContextWorkspace.commonRowHeight))>0.5) return false
                                         cells.push(cell)
                                     }
                                     for (let i=0; i<cells.length; ++i) {
@@ -4731,15 +4796,15 @@ ApplicationWindow {
                                                 StudioButton {
                                                     objectName: "autoMatchBeginTransfer"
                                                     text: "Prepare transfer"
-                                                    visible: !root.appAutoMatchModel.transferBusy && !root.appAutoMatchModel.transferReady
-                                                    enabled: root.appAutoMatchModel.canBeginTransfer && !!root.statusDspModule
+                                                    visible: !!root.appAutoMatchModel && !root.appAutoMatchModel.transferBusy && !root.appAutoMatchModel.transferReady
+                                                    enabled: !!root.appAutoMatchModel && root.appAutoMatchModel.canBeginTransfer && !!root.statusDspModule
                                                         && root.statusDspModule.linkedReadOnly && root.statusDspModule.editorContentKey !== "STREAMING_TRUE_PEAK_LIMITER" && !root.monitorExclusive
                                                     onClicked: root.appAutoMatchModel.beginTransfer(root.statusDspModule.instanceId)
                                                 }
                                                 StudioButton {
                                                     objectName: "autoMatchListenTransfer"
-                                                    text: root.appAutoMatchModel.transferListening ? "Stop listening" : "Listen to candidate"
-                                                    visible: root.appAutoMatchModel.transferReady
+                                                    text: root.appAutoMatchModel && root.appAutoMatchModel.transferListening ? "Stop listening" : "Listen to candidate"
+                                                    visible: !!root.appAutoMatchModel && root.appAutoMatchModel.transferReady
                                                     enabled: visible && !root.appAutoMatchModel.busy && !root.monitorExclusive
                                                     onClicked: root.appAutoMatchModel.transferListening
                                                         ? root.appAutoMatchModel.stopTransferListening()
@@ -4748,14 +4813,14 @@ ApplicationWindow {
                                                 StudioButton {
                                                     objectName: "autoMatchApplyTransfer"
                                                     text: "Apply transfer"
-                                                    visible: root.appAutoMatchModel.transferReady
+                                                    visible: !!root.appAutoMatchModel && root.appAutoMatchModel.transferReady
                                                     enabled: visible && !root.appAutoMatchModel.busy && !root.monitorExclusive
                                                     onClicked: root.appAutoMatchModel.applyTransfer()
                                                 }
                                                 StudioButton {
                                                     objectName: "autoMatchDiscardTransfer"
                                                     text: "Discard"
-                                                    visible: root.appAutoMatchModel.transferBusy || root.appAutoMatchModel.transferReady
+                                                    visible: !!root.appAutoMatchModel && (root.appAutoMatchModel.transferBusy || root.appAutoMatchModel.transferReady)
                                                     onClicked: root.appAutoMatchModel.discardTransfer()
                                                 }
                                             }

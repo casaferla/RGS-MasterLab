@@ -435,114 +435,10 @@ Rectangle {
                 }
             }
 
-            // Preview Status Badge
-            Rectangle {
-                objectName: "dspHostPreviewBadge"
-                visible: root.activeModule ? root.activeModule.previewSupported : false
-                Layout.preferredHeight: 28
-                Layout.preferredWidth: statusText.implicitWidth + 24
-                radius: 6
-                color: {
-                    if (!root.activeModule) return "#0F2236"
-                    const status = root.activeModule.previewStatus
-                    if (status === "RENDERING") return "#2A2814"
-                    if (status === "READY") return "#1400D47A"
-                    if (status === "ERROR") return "#14F27683"
-                    return "#0F2236"
-                }
-                border.color: {
-                    if (!root.activeModule) return "#27465F"
-                    const status = root.activeModule.previewStatus
-                    if (status === "RENDERING") return "#F2B632"
-                    if (status === "READY") return "#00D47A"
-                    if (status === "ERROR") return "#F27683"
-                    return "#27465F"
-                }
-                border.width: 1
-
-                Text {
-                    id: statusText
-                    objectName: "dspHostStatusText"
-                    anchors.centerIn: parent
-                    text: {
-                        if (!root.activeModule) return "NO PREVIEW"
-                        const status = root.activeModule.previewStatus
-                        if (status === "NO_PREPARED_REALIZATION" || status === "IDLE") return "NO PREVIEW"
-                        return status
-                    }
-                    color: {
-                        if (!root.activeModule) return "#A1B5C9"
-                        const status = root.activeModule.previewStatus
-                        if (status === "RENDERING") return "#F2B632"
-                        if (status === "READY") return "#00D47A"
-                        if (status === "ERROR") return "#F27683"
-                        return "#A1B5C9"
-                    }
-                    font.family: "Segoe UI"
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                }
-            }
-
-            // Undo / Redo + A/B Bypass Controls
+            // DSP audition controls only; history lives in the global panel.
             RowLayout {
                 spacing: 2
-                // A measuring-only module has no audible Active/Bypass, no
-                // parameter changes, and no edit history.
-                visible: root.activeModule
-                    ? (root.activeModule.bypassSupported || root.activeModule.historySupported)
-                    : false
-
-                StudioButton {
-                    id: undoButton
-                    objectName: "eqUndoButton"
-                    text: "Undo"
-                    minimumControlWidth: 64
-                    visible: true
-                    enabled: root.activeModule ? root.activeModule.canUndo : false
-                    onClicked: if (root.activeModule) root.activeModule.undo()
-                    Accessible.name: "Undo edit"
-                    ToolTip.text: "Undo last edit (Ctrl+Z)"
-                    ToolTip.visible: (hovered) && stationaryTooltipDwell1.ready
-                    ToolTip.delay: 0
-                    StudioTooltipDwell {
-                        id: stationaryTooltipDwell1
-                        anchors.fill: parent
-                    }
-                    Shortcut {
-                        sequences: [ StandardKey.Undo ]
-                        enabled: root.activeModule ? (root.activeModule.historySupported && root.activeModule.canUndo) : false
-                        onActivated: if (root.activeModule) root.activeModule.undo()
-                    }
-                }
-
-                StudioButton {
-                    id: redoButton
-                    objectName: "eqRedoButton"
-                    text: "Redo"
-                    minimumControlWidth: 64
-                    visible: true
-                    enabled: root.activeModule ? root.activeModule.canRedo : false
-                    onClicked: if (root.activeModule) root.activeModule.redo()
-                    Accessible.name: "Redo edit"
-                    ToolTip.text: "Redo last edit (Ctrl+Y)"
-                    ToolTip.visible: (hovered) && stationaryTooltipDwell2.ready
-                    ToolTip.delay: 0
-                    StudioTooltipDwell {
-                        id: stationaryTooltipDwell2
-                        anchors.fill: parent
-                    }
-                    Shortcut {
-                        sequences: [ StandardKey.Redo ]
-                        enabled: root.activeModule ? (root.activeModule.historySupported && root.activeModule.canRedo) : false
-                        onActivated: if (root.activeModule) root.activeModule.redo()
-                    }
-                }
-
-                Item {
-                    Layout.preferredWidth: 8
-                    visible: true
-                }
+                visible: !!root.activeModule && root.activeModule.bypassSupported
 
                 StudioButton {
                     id: abActiveButton
@@ -593,6 +489,54 @@ Rectangle {
                         id: stationaryTooltipDwell4
                         anchors.fill: parent
                     }
+                }
+            }
+            // Preview Status Badge
+            Rectangle {
+                objectName: "dspHostPreviewBadge"
+                visible: root.activeModule ? root.activeModule.previewSupported : false
+                Layout.preferredHeight: 28
+                Layout.preferredWidth: statusText.implicitWidth + 24
+                radius: 6
+                color: {
+                    if (!root.activeModule) return "#0F2236"
+                    const status = root.activeModule.previewStatus
+                    if (status === "RENDERING") return "#2A2814"
+                    if (status === "READY") return "#1400D47A"
+                    if (status === "ERROR") return "#14F27683"
+                    return "#0F2236"
+                }
+                border.color: {
+                    if (!root.activeModule) return "#27465F"
+                    const status = root.activeModule.previewStatus
+                    if (status === "RENDERING") return "#F2B632"
+                    if (status === "READY") return "#00D47A"
+                    if (status === "ERROR") return "#F27683"
+                    return "#27465F"
+                }
+                border.width: 1
+
+                Text {
+                    id: statusText
+                    objectName: "dspHostStatusText"
+                    anchors.centerIn: parent
+                    text: {
+                        if (!root.activeModule) return "NO PREVIEW"
+                        const status = root.activeModule.previewStatus
+                        if (status === "NO_PREPARED_REALIZATION" || status === "IDLE") return "NO PREVIEW"
+                        return status
+                    }
+                    color: {
+                        if (!root.activeModule) return "#A1B5C9"
+                        const status = root.activeModule.previewStatus
+                        if (status === "RENDERING") return "#F2B632"
+                        if (status === "READY") return "#00D47A"
+                        if (status === "ERROR") return "#F27683"
+                        return "#A1B5C9"
+                    }
+                    font.family: "Segoe UI"
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
                 }
             }
         }

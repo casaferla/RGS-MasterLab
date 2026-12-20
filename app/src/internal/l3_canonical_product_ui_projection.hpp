@@ -245,6 +245,19 @@ public:
         const auto* review=action_.review();
         if(!review||!review->result().apply_preview)return {};
         QStringList rows;
+        bool hasMbeq=false;
+        const auto appendMbeq=[&rows,&hasMbeq](const dsp::ModuleParameterPayload& payload){
+            const auto* eq=std::get_if<dsp::MultiBandEqParameters>(&payload);
+            if(!eq)return;
+            hasMbeq=true;
+            for(const auto& band:eq->bands()){
+                const auto* bell=std::get_if<dsp::BellPayload>(&band.payload());
+                if(!band.enabled()||!bell||bell->gain_db==0.0)continue;
+                rows.append(QStringLiteral("  %1 Hz | %2 dB | Q %3")
+                    .arg(bell->frequency_hz,0,'f',1)
+                    .arg(bell->gain_db,0,'f',2).arg(bell->q,0,'f',3));
+            }
+        };
         for(const auto& change:review->result().apply_preview->changes()){
             const auto index=slot_index(change.slot);
             if(!index)return {};
@@ -261,13 +274,19 @@ public:
                 return node.module_type_id()==type;
             })>1)name+=QStringLiteral(" [")+QString::fromStdString(change.instance.to_string()).right(8)+QLatin1Char(']');
             rows.append(operation+QStringLiteral(": ")+name);
+            appendMbeq(change.after);
         }
         for(const auto& add:review->result().apply_preview->additions()){
             auto name=QString::fromStdString(add.type);
             if(name.startsWith(QStringLiteral("rgsml.dsp.")))name.remove(0,10);
             name.replace(QLatin1Char('-'),QLatin1Char(' '));
             rows.append(QStringLiteral("Add: ")+name);
+            appendMbeq(add.parameters);
         }
+        if(const auto& audit=review->result().mbeq_seed_audit;
+           hasMbeq&&audit&&audit->state==MbeqSeedState::inserted)
+            rows.append(QStringLiteral("MBEQ initial proposal strength: %1 (final band gains above)")
+                .arg(audit->strength,0,'f',2));
         return rows.join(QLatin1Char('\n'));
     }
     [[nodiscard]] QString review_metrics_text()const {

@@ -65,36 +65,16 @@ Rectangle {
         resetChainConfirmation.open()
     }
 
-    Dialog {
+    StudioProductDialog {
         id: resetChainConfirmation
         objectName: "dspChainResetConfirmation"
         property var confirmationOwner: null
         property string token: ""
         title: qsTr("Reset DSP Chain")
+        accentColor: root.dialogAccentColor
         modal: true
         width: 380
-        padding: 14
         anchors.centerIn: Overlay.overlay
-        background: Rectangle {
-            color: root.dialogSurfaceColor
-            border.color: Qt.alpha(root.dialogAccentColor, 0.72)
-            border.width: 1
-            radius: 7
-        }
-        header: Rectangle {
-            implicitHeight: 36
-            color: root.dialogRaisedColor
-            Label {
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                anchors.leftMargin: 14
-                text: qsTr("RESET DSP CHAIN")
-                color: root.dialogAccentColor
-                font.family: "Segoe UI"
-                font.pixelSize: 11
-                font.weight: Font.DemiBold
-            }
-        }
         contentItem: Label {
             objectName: "dspChainResetDialogMessage"
             text: qsTr("Restore the ordinary DSP settings to their defaults? Module order and identities are retained. The protected limiter and services are unchanged. You can Undo or Redo this reset.")

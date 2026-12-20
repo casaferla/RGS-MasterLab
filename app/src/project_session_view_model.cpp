@@ -636,6 +636,20 @@ ProjectSessionViewModel::ProjectSessionViewModel(
             this, &ProjectSessionViewModel::on_region_changed);
     if(adapterModel_) {
         const QPointer<ProjectSessionViewModel> owner(this);
+        adapterModel_->bindOriginProvider([owner](const QString& id){
+            if(!owner||!owner->canonicalHistory_||!owner->masteringChainState_||
+               !owner->canonicalHistoryPrepared_||owner->degraded_||
+               owner->canonicalHistoryEpoch_!=owner->m12ProductOwnershipEpoch_)return QString{};
+            const auto uuid=core::Uuid::parse(id.toStdString());
+            if(!uuid)return QString{};
+            const auto instance=dsp::ModuleInstanceId::from_uuid(*uuid.value());
+            if(!instance)return QString{};
+            using Origin=l3_automatch::canonical::CleanHistoryCursor::ModuleOrigin;
+            const auto origin=owner->canonicalHistory_->module_origin(*owner->masteringChainState_,*instance.value());
+            if(origin==Origin::automatch)return QStringLiteral("AutoMatch");
+            if(origin==Origin::subsequently_edited)return QStringLiteral("AutoMatch · Edited");
+            return QString{};
+        });
         adapterModel_->bindOrdinaryRemovalHandler(
             [owner](const dsp::ModuleInstanceId& id){
                 if(!owner)return core::Status::failure(core::Error{

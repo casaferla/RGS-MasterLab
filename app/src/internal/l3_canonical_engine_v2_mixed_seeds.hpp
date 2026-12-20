@@ -144,6 +144,40 @@ namespace rgsml::app::l3_automatch::canonical {
     return ordinary;
 }
 
+// Prefer the existing factory-default DEQ only when the standalone
+// additive proposal is exactly the same processing order and full typed
+// payload. The identity of the first band is retained by the existing
+// owner. A different insertion across ANY active DSP remains a distinct
+// hypothesis; never suppress it merely because it has the same family.
+[[nodiscard]] inline bool redundant_default_deq_addition(
+    const Baseline& base,const CandidateDraft& added,const CandidateDraft& retained) {
+    constexpr auto slot=Slot::dynamic_eq;
+    const auto index=base.inventory.positions[*slot_index(slot)];
+    const auto nodes=base.chain.instances();
+    if(!index||*index>=nodes.size()||*index>=base.bindings.size()||
+       added.chain.instances().size()!=nodes.size()+1U||
+       retained.chain.instances().size()!=nodes.size()||
+       retained.bindings.size()!=base.bindings.size()||
+       !nodes[*index].user_bypass()||!nodes[*index].enabled()||
+       nodes[*index].controller_suspended()||nodes[*index].domain_suspended())return false;
+    const auto additions=reconstruct_ordinary_additions(base.registry,base.chain,base.bindings,
+        added.chain,added.bindings);
+    if(!additions||additions->size()!=1U)return false;
+    const auto& addition=additions->front();
+    if(slot_for_type(addition.type)!=slot||addition.original_gap>nodes.size())return false;
+    const auto first=(std::min)(*index,addition.original_gap);
+    const auto last=(std::max)(*index,addition.original_gap);
+    // A gap at index i is immediately before node i.
+    for(std::size_t k=first;k<last;++k)
+        if(k!=*index&&nodes[k].active())return false;
+    const auto expected=v2_default_activation_payload(slot,base.bindings[*index].parameters,
+        addition.parameters,true);
+    if(!expected)return false;
+    const SlotEdit edit{slot,nodes[*index].instance_id(),*expected,false};
+    const auto equivalent=draft_by_instance(base,std::span<const SlotEdit>{&edit,1});
+    return equivalent&&equivalent->candidate_identity==retained.candidate_identity;
+}
+
 // Stable round robin by source. Reuse/activation receive slots before the
 // ordinary fallback, but no source can bypass graph/coordinate checks.
 // Candidate identity is exact graph identity; distinct placements remain
@@ -164,7 +198,8 @@ namespace rgsml::app::l3_automatch::canonical {
         const auto& candidate=*item.candidate;
         if(!direct_endpoint_candidate_permitted(request.baseline,candidate,request.permissions,request.corrective))return false;
         if(std::any_of(out.entries.begin(),out.entries.end(),[&](const auto& prior){
-            return prior.candidate->candidate_identity==candidate.candidate_identity;
+            return prior.candidate->candidate_identity==candidate.candidate_identity||
+                redundant_default_deq_addition(request.baseline,candidate,*prior.candidate);
         }))return false;
         out.entries.push_back(item);out.anchors.push_back(source.anchors[index]);
         if(candidate.chain.instances().size()==request.baseline.chain.instances().size())++out.existing;

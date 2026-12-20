@@ -121,8 +121,22 @@ struct MixedOrdinaryNativeSearch final {
            !insert_v2_backoff_tonal_seed(seed_request,*proposed,cancellation,&fixed,&amount))
             return std::optional<MixedOrdinarySeedStream>{};
         stage("v2_mbeq_augmentation");
-        if(!headroom_experiment&&!insert_v2_mbeq_seed(seed_request,*proposed,fixed,amount,
-            operation_allocate,cancellation))return std::optional<MixedOrdinarySeedStream>{};
+        if(!headroom_experiment){
+            const auto prior_budget=effective_budget;
+            // Keep the entire old seed stream (including unique family
+            // and measured-witness candidates). A full joint pool can
+            // spend one existing refinement slot to measure MBEQ.
+            if(engine.id==EngineId::v2&&!balance_selection&&focus[0]&&
+               std::count(focus.begin(),focus.end(),true)>=2&&
+               !v2_mbeq_budget_slot(seed_request,*proposed)){
+                if(const auto extended=v2_mbeq_extra_seed_budget(effective_budget))
+                    effective_budget=*extended;
+            }
+            if(!insert_v2_mbeq_seed(seed_request,*proposed,fixed,amount,
+                operation_allocate,cancellation))return std::optional<MixedOrdinarySeedStream>{};
+            if(proposed->mbeq_audit.state!=MbeqSeedState::inserted)
+                effective_budget=prior_budget;
+        }
         return proposed;
     };
     auto stream=dispatch_registered_engine(engine,[&]{

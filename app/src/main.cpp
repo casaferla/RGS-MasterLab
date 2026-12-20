@@ -3271,6 +3271,17 @@ int main(int argc, char* argv[])
                     if(pixels.isEmpty()||!image.rect().contains(pixels))return false;
                     const auto file=contextShotDir+QStringLiteral("/")+name+QStringLiteral("-workspace-detail.png");
                     if(!image.copy(pixels).save(file,"PNG"))return false;
+                    auto* separator=win->findChild<QQuickItem*>(QStringLiteral("functionalPanelSeparator"));
+                    auto* targets=win->findChild<QQuickItem*>(QStringLiteral("headerAuditionTargetSelector"));
+                    if(!separator||!targets)return false;
+                    const auto completePanel=selector->mapRectToScene(selector->boundingRect())
+                        .united(separator->mapRectToScene(separator->boundingRect()))
+                        .united(targets->mapRectToScene(targets->boundingRect())).adjusted(-2,-2,2,2);
+                    const QRect panelPixels=QRectF(completePanel.x()*sx,completePanel.y()*sy,
+                        completePanel.width()*sx,completePanel.height()*sy).toAlignedRect();
+                    if(panelPixels.isEmpty()||!image.rect().contains(panelPixels)||
+                        !image.copy(panelPixels).save(contextShotDir+"/"+name+"-functional-panel.png","PNG"))
+                        return false;
                 }
                 if(name==QStringLiteral("minimum-automatch-direct")) {
                     // Crop the exact same captured framebuffer, never redraw

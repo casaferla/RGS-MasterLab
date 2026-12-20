@@ -44,6 +44,16 @@ struct BalanceRank final {
     const double median=(fixed.ascending[1]+fixed.ascending[2])*0.5;
     for(std::size_t d=0;d<4;++d)
         focus[d]=corrective[d]&&fixed.domain[d]<median;
+    // A tied lower half (including an unmodified Fixed baseline) must not
+    // produce an empty search. Select all equally weakest corrective domains;
+    // never select an already satisfied or incomparable domain by default.
+    if(std::none_of(focus.begin(),focus.end(),[](bool selected){return selected;})){
+        std::optional<double> weakest;
+        for(std::size_t d=0;d<4;++d)
+            if(corrective[d]&&(!weakest||fixed.domain[d]<*weakest))weakest=fixed.domain[d];
+        if(weakest)for(std::size_t d=0;d<4;++d)
+            focus[d]=corrective[d]&&fixed.domain[d]==*weakest;
+    }
     return focus;
 }
 [[nodiscard]] inline bool balance_preserves_strong_domains(

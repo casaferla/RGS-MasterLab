@@ -16,6 +16,7 @@
 #include <QVariantList>
 
 #include <memory>
+#include <functional>
 #include <string_view>
 #include <utility>
 
@@ -48,7 +49,7 @@ class DspModuleAdapter : public QObject {
     Q_PROPERTY(CompressorViewModel* compressorViewModel READ compressor_view_model NOTIFY changed)
     Q_PROPERTY(StereoMsViewModel* stereoMsViewModel READ stereo_ms_view_model NOTIFY changed)
     Q_PROPERTY(QString familyAccent READ family_accent NOTIFY changed)
-    Q_PROPERTY(QString stateText READ state_text NOTIFY changed)
+    Q_PROPERTY(QString stateText READ presented_state_text NOTIFY changed)
     Q_PROPERTY(bool hasError READ has_error NOTIFY changed)
     Q_PROPERTY(bool linkedReadOnly READ linked_read_only NOTIFY changed)
     Q_PROPERTY(QVariantMap linkedParameters READ linked_parameters NOTIFY changed)
@@ -86,6 +87,15 @@ public:
     [[nodiscard]] virtual StereoMsViewModel* stereo_ms_view_model() const noexcept { return nullptr; }
     [[nodiscard]] virtual QString family_accent() const = 0;
     [[nodiscard]] virtual QString state_text() const = 0;
+    using OriginProvider=std::function<QString(const QString&)>;
+    void bind_origin_provider(OriginProvider provider){originProvider_=std::move(provider);}
+    [[nodiscard]] QString presented_state_text() const {
+        if(originProvider_&&!linked_read_only()&&!non_processing_service()){
+            const auto origin=originProvider_(instance_id());
+            if(!origin.isEmpty())return origin;
+        }
+        return state_text();
+    }
     [[nodiscard]] virtual bool has_error() const noexcept = 0;
     // Optional read-only projection for Product-owned REF_LINKED DSPs.
     // Existing MANUAL modules and nonprocessing services remain unchanged.
@@ -105,6 +115,7 @@ signals:
     void activityChanged();
     void changed();
 private:
+    OriginProvider originProvider_;
     MasteringChainState* manualActivityState_{nullptr};
     QPointer<MasteringPreviewController> manualActivityPreview_;
     QPointer<AuditionSourceSelector> manualActivitySelector_;

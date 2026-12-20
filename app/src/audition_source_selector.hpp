@@ -254,11 +254,13 @@ private:
     [[nodiscard]] core::Status preflight_inactive_rp_prepared_candidate(
         const RawSourceSnapshot& expected_raw,
         const std::shared_ptr<const render::RenderResult>& predecessor,
-        const std::shared_ptr<const render::RenderResult>& candidate) const;
+        const std::shared_ptr<const render::RenderResult>& candidate,
+        bool exactHistoryRoot=false) const;
     [[nodiscard]] core::Status install_inactive_rp_prepared_candidate(
         const RawSourceSnapshot& expected_raw,
         const std::shared_ptr<const render::RenderResult>& predecessor,
-        const std::shared_ptr<const render::RenderResult>& candidate);
+        const std::shared_ptr<const render::RenderResult>& candidate,
+        bool exactHistoryRoot=false);
     // A GOLD clear is one Product epoch; its fallback to PREPARED or
     // PROCESSED must not request a second independent admission.
     [[nodiscard]] core::Status switch_to_after_authorized_mutation(

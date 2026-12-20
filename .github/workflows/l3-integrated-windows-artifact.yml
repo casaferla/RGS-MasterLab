@@ -85,6 +85,13 @@ jobs:
           c++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all -I analysis/include analysis/src/spsc_ring.cpp tools/qualification/work_a01_pcm_ubsan.cpp -o "$RUNNER_TEMP/work-a01-pcm-ubsan"
           UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 "$RUNNER_TEMP/work-a01-pcm-ubsan" | tee "$RUNNER_TEMP/work-a01-pcm-ubsan.txt"
           grep -Fx 'PCM_UBSAN_PASS partitions=264256 aligned_3_plus_13=PASS' "$RUNNER_TEMP/work-a01-pcm-ubsan.txt"
+      - name: Verify native V2 budget and Balance policy arithmetic
+        shell: bash
+        run: |
+          set -euo pipefail
+          c++ -std=c++20 -O1 -fno-fast-math -ffp-contract=off -Iapp/src/internal -Icore/include -Iaudio/include -Idsp/include -Ianalysis/include -Irender/include -Iproject/include tools/qualification/l3_v2_budget_balance_probe.cpp -o "$RUNNER_TEMP/l3-v2-policy"
+          "$RUNNER_TEMP/l3-v2-policy" | tee "$RUNNER_TEMP/l3-v2-policy.txt"
+          grep -Fx 'L3_V2_POLICY_PROBE_PASS budgets=11520 balance=3' "$RUNNER_TEMP/l3-v2-policy.txt"
       - name: Validate and resolve scope before allocating expensive runners
         id: scope
         env:
@@ -852,9 +859,9 @@ jobs:
           if ($shapeEntry.Count -ne 1) { throw 'AH_OFFLINE_RAW_SHAPE_WITNESS_MISSING' }
           $hypothesesEntry=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_RAW_HYPOTHESES_PASS capacity=8 lower_rail=1 curvature=1 omitted=1 native_main=1 retirement=1\s*$')
           if ($hypothesesEntry.Count -ne 1) { throw 'AH_OFFLINE_RAW_HYPOTHESES_WITNESS_MISSING' }
-          $unifiedEntry=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_UNIFIED_REVIEW_PASS rows=23 native_main=1 decisions=1 digest=1 retirement=1\s*$')
+          $unifiedEntry=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_UNIFIED_REVIEW_PASS rows=41 native_main=1 decisions=1 digest=1 retirement=1\s*$')
           if ($unifiedEntry.Count -ne 1) { throw 'AH_OFFLINE_UNIFIED_REVIEW_WITNESS_MISSING' }
-          $diagnosticReport=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_DIAGNOSTIC_REPORT_PASS rows=23 dismissed=17 freshness=1 clipboard=1\s*$')
+          $diagnosticReport=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_DIAGNOSTIC_REPORT_PASS rows=41 dismissed=17 freshness=1 clipboard=1\s*$')
           if ($diagnosticReport.Count -ne 1) { throw 'AH_OFFLINE_DIAGNOSTIC_REPORT_WITNESS_MISSING' }
           $humWindows=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_HUM_WINDOWS_PASS windows=3 support=196608 immutable=1\s*$')
           if ($humWindows.Count -ne 1) { throw 'AH_OFFLINE_HUM_WINDOWS_WITNESS_MISSING' }
@@ -864,6 +871,8 @@ jobs:
           if ($pilotFive.Count -ne 1) { throw 'AH_OFFLINE_PILOT_FIVE_STAGE_MAIN_MISSING' }
           $pilotTrack=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_TRACK_PASS frames=8640000 rate=48000 channels=2 root_ram=([0-9]+) stage_ram=([0-9]+) stage_commit=([0-9]+)\s*$')
           if ($pilotTrack.Count -ne 1 -or [uint64]$pilotTrack[0].Matches[0].Groups[2].Value -le [uint64]$pilotTrack[0].Matches[0].Groups[1].Value) { throw 'AH_OFFLINE_PILOT_TRACK_RESOURCE_MISSING' }
+          $serialPublication=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_SERIAL_PUBLICATION_HISTORY_PASS physical_playback=NOT_RUN\s*$')
+          if ($serialPublication.Count -ne 1) { throw 'AH_OFFLINE_SERIAL_PUBLICATION_HISTORY_MISSING' }
           $pilotDerived=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_DERIVED_PASS\s*$')
           if ($pilotDerived.Count -ne 8) { throw "AH_OFFLINE_PILOT_DERIVED_COUNT=$($pilotDerived.Count)" }
           $pilotNoop=@(Select-String -LiteralPath $report -Pattern 'AH_OFFLINE_PILOT_NOOP_RETIRE_PASS\s*$')
@@ -1217,7 +1226,7 @@ jobs:
           }
           if (Test-Path -LiteralPath $err) { Get-Content -LiteralPath $err -Tail 80 | Write-Host }
           if ($p.ExitCode -ne 0) { throw "L3_DIRECT_DEFAULT_CONTEXT_CAPTURE_FAILED=$($p.ExitCode)" }
-          foreach ($file in @('minimum-dsp-0.png','minimum-dsp-1.png','minimum-dsp-2.png','minimum-dsp-3.png','minimum-dsp-4.png','minimum-dsp-5.png','minimum-prepare.png','processing-profile-icons-native.png','capture-geometry.txt','minimum-automatch-direct.png','minimum-automatch-direct-detail.png','minimum-automatch-direct-workspace-detail.png','minimum-prepare-workspace-detail.png')) {
+          foreach ($file in @('minimum-dsp-0.png','minimum-dsp-1.png','minimum-dsp-2.png','minimum-dsp-3.png','minimum-dsp-4.png','minimum-dsp-5.png','minimum-prepare.png','processing-profile-icons-native.png','capture-geometry.txt','minimum-automatch-direct.png','minimum-automatch-direct-detail.png','minimum-automatch-direct-workspace-detail.png','minimum-prepare-workspace-detail.png','minimum-automatch-direct-functional-panel.png','minimum-prepare-functional-panel.png')) {
             if (!(Test-Path -LiteralPath (Join-Path $shots $file))) { throw "L3_CONTEXT_CAPTURE_MISSING=$file" }
           }
           $geometry=Get-Content -LiteralPath (Join-Path $shots 'capture-geometry.txt')

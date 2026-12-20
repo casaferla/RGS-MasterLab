@@ -34,6 +34,38 @@ public:
     [[nodiscard]] const dsp::ProcessingChain& linked_graph()const noexcept {
         return transaction_.typed().graphs().preview().legacy().proposed;
     }
+    // Presentation only, based on the exact accepted before/after
+    // transaction and the live typed payload. Ordinary module ownership
+    // and persisted MANUAL graph provenance are intentionally untouched.
+    enum class ModuleOrigin { none, automatch, subsequently_edited };
+    [[nodiscard]] ModuleOrigin module_origin(const MasteringChainState& live,
+        const dsp::ModuleInstanceId& id)const {
+        if(!applied_||live.chain_id()!=ordinary_.chain_id()||
+           live.registry_snapshot()!=ordinary_.registry_snapshot())return ModuleOrigin::none;
+        const auto& preview=transaction_.typed().graphs().preview();
+        const auto& before=preview.rollback_ordinary();
+        const auto& after=preview.ordinary();
+        const auto current=live.chain().instances();
+        const auto prior=before.chain.instances();
+        const auto accepted=after.chain.instances();
+        const auto lookup=[&](auto nodes){
+            return std::find_if(nodes.begin(),nodes.end(),[&](const auto& n){return n.instance_id()==id;});
+        };
+        const auto a=lookup(accepted),b=lookup(prior),c=lookup(current);
+        if(a==accepted.end()||c==current.end()||a->module_type_id()!=c->module_type_id())
+            return ModuleOrigin::none;
+        const auto ai=static_cast<std::size_t>(a-accepted.begin());
+        const auto ci=static_cast<std::size_t>(c-current.begin());
+        const auto bindings=live.execution_bindings();
+        if(ai>=after.bindings.size()||ci>=bindings.size())return ModuleOrigin::none;
+        if(b!=prior.end()){
+            const auto bi=static_cast<std::size_t>(b-prior.begin());
+            if(bi>=before.bindings.size()||(*b==*a&&before.bindings[bi]==after.bindings[ai]))
+                return ModuleOrigin::none;
+        }
+        return *c==*a&&bindings[ci]==after.bindings[ai]?
+            ModuleOrigin::automatch:ModuleOrigin::subsequently_edited;
+    }
     [[nodiscard]] constexpr bool authorizes_history_mutation()const noexcept{return false;}
 private:
     CleanHistoryCursor(CleanApplyTransaction transaction,project::ProjectSnapshot expected,

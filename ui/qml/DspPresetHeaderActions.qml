@@ -112,11 +112,17 @@ Item {
             "Legacy RGS DSP Preset (*.rgspreset)", "Legacy JSON (*.json)"]
         onAccepted: confirmRestoreDialog.open()
     }
-    Dialog {
+    StudioProductDialog {
         id: confirmRestoreDialog
+        accentColor: root.familyAccent
         title: "Apply " + root.scopeName() + " settings?"
         modal: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            StudioButton { text: "Cancel"; accentColor: root.familyAccent; onClicked: confirmRestoreDialog.reject() }
+            StudioButton { text: "Apply"; tone: "primary"; accentColor: root.familyAccent; onClicked: confirmRestoreDialog.accept() }
+        }
         parent: Overlay.overlay
         anchors.centerIn: parent
         // Basic Dialog's implicit size otherwise depends on the wrapped
@@ -147,11 +153,15 @@ Item {
             if (!ok) root.showFailure()
         }
     }
-    Dialog {
+    StudioProductDialog {
         id: failureDialog
+        accentColor: root.familyAccent
         title: "DSP preset"
         modal: true
-        standardButtons: Dialog.Ok
+        footer: RowLayout {
+            Item { Layout.fillWidth: true }
+            StudioButton { text: "OK"; accentColor: root.familyAccent; onClicked: failureDialog.accept() }
+        }
         parent: Overlay.overlay
         anchors.centerIn: parent
         // Basic Dialog's implicit size otherwise depends on the wrapped

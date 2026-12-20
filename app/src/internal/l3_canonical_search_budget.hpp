@@ -46,6 +46,18 @@ struct SearchBudget final {
     }
     return budget;
 }
+// Reserve one extra native screening slot only when the caller has a
+// full mixed pool and no legal redundant tonal replacement. This trades
+// one possible IDIR attempt for an MBEQ observation; never another render
+// above the same host cap, and never the independent fresh replay.
+[[nodiscard]] inline std::optional<SearchBudget> v2_mbeq_extra_seed_budget(
+    const SearchBudget& budget) noexcept {
+    if(!valid_search_budget(budget)||budget.seed_attempts>=32U)return {};
+    auto proposed=budget;
+    ++proposed.seed_attempts;
+    if(!valid_search_budget(proposed))return {};
+    return proposed;
+}
 [[nodiscard]] inline std::optional<IDIRPolicy> remaining_refinement_budget(
     const SearchBudget& budget,std::size_t attempted_seeds,std::size_t attempted_complements=0U,
     std::size_t attempted_repairs=0U,std::size_t attempted_tonal_gain=0U,std::size_t attempted_mbeq_repairs=0U) {

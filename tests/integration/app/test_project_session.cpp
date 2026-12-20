@@ -928,8 +928,24 @@ AnalysisApprovedContent { width: 900; height: 480; panelIndex: 1 }
         QVERIFY(root->setProperty("spectrumMode",mode));
         QTRY_VERIFY(root->property("spectrumViewHasData").toBool());
     }
+    // Independently measured PSD peak establishes the relative display
+    // zero; absolute mode retains the user-selected common scale.
+    double peak=-std::numeric_limits<double>::infinity();
+    for(const auto& p:prepared->average_spectrum)
+        if(p.hz>=20.0&&p.hz<=20000.0&&p.power_density.unrounded&&*p.power_density.unrounded>0.)
+            peak=std::max(peak,10.*std::log10(*p.power_density.unrounded));
+    QVERIFY(std::isfinite(peak));
+    QVERIFY(root->setProperty("spectrumTop",-20));
+    QVERIFY(root->setProperty("spectrumMode",0));
+    QCOMPARE(root->property("selectedSpectrumDisplayTopDb").toDouble(),-20.);
+    QVERIFY(root->setProperty("spectrumMode",2));
+    QVERIFY(std::abs(root->property("selectedSpectrumDisplayTopDb").toDouble()-peak)<1e-9);
     QVERIFY(root->setProperty("selectedRole",QStringLiteral("REFERENCE")));
     QTRY_VERIFY(!root->property("spectrumViewHasData").toBool());
+    QVERIFY(root->setProperty("spectrumMode",0));
+    QTRY_VERIFY(!root->property("spectrumViewHasData").toBool());
+    QVERIFY(root->setProperty("spectrumMode",1));
+    QTRY_VERIFY(root->property("spectrumViewHasData").toBool()); // actual PREPARED overlay
     QVERIFY(root->setProperty("spectrumMode",3));
     QTRY_VERIFY(!root->property("spectrumViewHasData").toBool());
     QVERIFY(root->setProperty("selectedRole",QStringLiteral("PREPARED")));
@@ -2549,6 +2565,12 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto digest=app::internal::native_pcm_sha256(afterPcm->view());QVERIFY(digest.size()==64);
                 const auto global=vm.global_actual_match();QCOMPARE(global.size(),qsizetype{5});
                 QCOMPARE(global.front().toMap().value(QStringLiteral("requestedDomainCount")).toUInt(),4U);
+                const bool allComparable=std::all_of(global.cbegin(),global.cend(),[](const QVariant& item){
+                    const auto row=item.toMap();
+                    return row.value(QStringLiteral("available")).toBool()&&
+                        std::isfinite(row.value(QStringLiteral("achieved")).toDouble());
+                });
+                if(allComparable&&vm.can_start())QVERIFY(vm.can_balance());
                 QStringList scores;
                 for(const auto& item:global){
                     const auto row=item.toMap();
@@ -5981,6 +6003,32 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 const auto afterApply=session.project.capture_private_canonical_current_project(*readback);
                 QVERIFY(afterApply&&transaction->project().after_matches(*afterApply.value()));
                 QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
+                // Cross-check the read-only UI origin against actual native
+                // pre/post graph differences, not a row label or module type.
+                const auto checkOriginLabels=[&](bool applied){
+                    const auto beforeNodes=ordinary->chain.instances();
+                    const auto afterNodes=candidate.chain.instances();
+                    std::size_t changed=0U,projected=0U;
+                    for(std::size_t i=0;i<afterNodes.size();++i){
+                        const auto& node=afterNodes[i];
+                        const auto previous=std::find_if(beforeNodes.begin(),beforeNodes.end(),
+                            [&](const auto& n){return n.instance_id()==node.instance_id();});
+                        const bool authored=previous==beforeNodes.end()||
+                            *previous!=node||ordinary->bindings[static_cast<std::size_t>(previous-beforeNodes.begin())]!=candidate.bindings[i];
+                        if(!authored)continue;
+                        ++changed;
+                        const auto id=QString::fromStdString(node.instance_id().to_string());
+                        for(const auto& row:session.adapterModel->modules()){
+                            auto* adapter=qvariant_cast<app::DspModuleAdapter*>(row);
+                            if(!adapter||adapter->instance_id()!=id)continue;
+                            const bool labelled=adapter->property("stateText").toString()==QStringLiteral("AutoMatch");
+                            if(labelled!=applied)return false;
+                            ++projected;
+                        }
+                    }
+                    return changed>0U&&(!applied||projected==changed);
+                };
+                QVERIFY(checkOriginLabels(true));
                 qInfo("Canonical live-owner publication: actual PCM bit-identical, NOT_VERIFIED, samples=%llu",
                     static_cast<unsigned long long>(actualComparison->samples));
                 const auto actualEpoch=fanout.current_owner_snapshot();
@@ -6124,6 +6172,7 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     QVERIFY(ui.achieved_match().isEmpty()&&ui.verification_note().isEmpty()&&!ui.can_adopt());
                     QCOMPARE(session.masteringChainState->chain().revision(),appliedRevision+historyStep+1U);
                     QVERIFY(session.masteringChainState->execution_bindings()==(redo?candidate.bindings:ordinary->bindings));
+                    QVERIFY(checkOriginLabels(redo));
                     QVERIFY(session.masteringChainState->registry_snapshot()==owners.frozen_registry);
                     QVERIFY(!session.previewController->has_private_m12_product_preview_ticket());
                     QVERIFY(M18ProductCompleteBinding::reconcile_after_product_mutation(controllers,fanout));
@@ -15310,7 +15359,10 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(diagnostic.holds_diagnostics()&&!diagnostic.start(true));
         QTRY_VERIFY_WITH_TIMEOUT((scanVm.refresh(),diagnostic.state()==Scan::State::hum_running),60000);
         QVERIFY(scanVm.presentation_available()&&!scanVm.available()&&scanVm.busy());
-        QCOMPARE(scanVm.rows().size(),qsizetype{19});
+        // RAW now includes the three spectral observations (noise, hiss,
+        // crackle) in each of three windows on both channels: 18 more rows.
+        // The partial projection has no hum rows yet and remains read-only.
+        QCOMPARE(scanVm.rows().size(),qsizetype{37});
         QVERIFY(scanVm.revision_key().isEmpty()&&!scanVm.can_undo()&&!scanVm.can_redo());
         QVERIFY(!scanVm.submitKey(QStringLiteral("accept"),QString{},QStringLiteral("1"),true));
         QVERIFY(!scanVm.submitKey(QStringLiteral("copy-report"),QString{},QString{},true));
@@ -15487,8 +15539,8 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QVERIFY(scanAfterEpoch&&scanAfterEpoch->epoch==scanEpoch->epoch&&scanAfterEpoch->identity==scanEpoch->identity&&
             scanAfterRoute&&*scanAfterRoute.value()==*scanRoute.value());
         qInfo("AH_OFFLINE_HUM_WINDOWS_PASS windows=3 support=196608 immutable=1");
-        qInfo("AH_OFFLINE_DIAGNOSTIC_REPORT_PASS rows=23 dismissed=17 freshness=1 clipboard=1");
-        qInfo("AH_OFFLINE_UNIFIED_REVIEW_PASS rows=23 native_main=1 decisions=1 digest=1 retirement=1");
+        qInfo("AH_OFFLINE_DIAGNOSTIC_REPORT_PASS rows=41 dismissed=17 freshness=1 clipboard=1");
+        qInfo("AH_OFFLINE_UNIFIED_REVIEW_PASS rows=41 native_main=1 decisions=1 digest=1 retirement=1");
         qInfo("AH_OFFLINE_RAW_HYPOTHESES_PASS capacity=8 lower_rail=1 curvature=1 omitted=1 native_main=1 retirement=1");
         qInfo("AH_OFFLINE_RAW_SHAPE_PASS frames=8640000 channels=2 numerical=1 retirement=1 native_main=1");
         qInfo("AH_OFFLINE_SCAN_OWNER_PASS dc_full=1 h1_frames=65536 cancel=1 stale=1 native_main=1");
@@ -17737,6 +17789,37 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
             static_cast<unsigned long long>(frames),static_cast<unsigned>(fs),
             static_cast<unsigned long long>(channels),static_cast<unsigned long long>(rootCharges->ram),
             static_cast<unsigned long long>(before->ram),static_cast<unsigned long long>(before->commit));
+        // Preserve the entire read-only witness above. Separately exercise
+        // an explicitly reviewed offline publication and exact history pair.
+        auto publication=Pilot::capture(*chain,8,16,true);
+        QVERIFY(publication);
+        const auto token=publication->token();
+        QVERIFY(token);
+        std::unique_ptr<Commit::SerialHistory> history;
+        QVERIFY(!publication->publish(session.project,*token,false,history));
+        QVERIFY(!publication->publish(session.project,*token,true,history,&cancel));
+        QVERIFY(!history&&selector.prepared_realization_snapshot()==prepared);
+        QVERIFY(publication->publish(session.project,*token,true,history));
+        QVERIFY(history&&history->applied());
+        QVERIFY(selector.prepared_realization_snapshot()==closed->carrier());
+        QVERIFY(!selector.processed_realization_snapshot());
+        QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+        QVERIFY(!publication->publish(session.project,*token,true,history));
+        QVERIFY(!Commit::step_serial_history(session.project,selector,fanout,*history,false,false));
+        QVERIFY(!Commit::step_serial_history(session.project,selector,fanout,*history,true,true));
+        QVERIFY(Commit::step_serial_history(session.project,selector,fanout,*history,false,true));
+        QVERIFY(!history->applied()&&selector.prepared_realization_snapshot()==prepared);
+        QCOMPARE(rp_native_pcm_sha256_v1(prepared->view()),beforeDigest);
+        QVERIFY(Commit::step_serial_history(session.project,selector,fanout,*history,true,true));
+        QVERIFY(history->applied()&&selector.prepared_realization_snapshot()==closed->carrier());
+        QCOMPARE(rp_native_pcm_sha256_v1(raw->pcm->view()),rawDigest);
+        const auto sink=session.transport.playback_snapshot();
+        QVERIFY(sink&&sink.value()->state==core::PlaybackState::NO_SOURCE&&
+            !sink.value()->audibleRealization.realizationId);
+        QCOMPARE(projectSignals.count(),3);
+        QCOMPARE(selectorSignals.count(),3);
+        QCOMPARE(previewSignals.count(),3);
+        qInfo("AH_OFFLINE_SERIAL_PUBLICATION_HISTORY_PASS physical_playback=NOT_RUN");
         return;
     }
     if(!windowsOwner&&nativeRate==48000&&nativeChannels==2){

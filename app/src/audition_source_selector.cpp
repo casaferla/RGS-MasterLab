@@ -582,7 +582,8 @@ core::Status AuditionSourceSelector::park_stopped_restore_audition()
 core::Status AuditionSourceSelector::preflight_inactive_rp_prepared_candidate(
     const RawSourceSnapshot& expected_raw,
     const std::shared_ptr<const render::RenderResult>& predecessor,
-    const std::shared_ptr<const render::RenderResult>& candidate) const
+    const std::shared_ptr<const render::RenderResult>& candidate,
+    bool exactHistoryRoot) const
 {
     if(QThread::currentThread()!=thread()||!m18MutationAdmission_||
        m18SourceAdmissionActive_||m18SourcePublicationActive_||!playback_||
@@ -597,7 +598,8 @@ core::Status AuditionSourceSelector::preflight_inactive_rp_prepared_candidate(
        candidate->render_window()!=raw->pcm->view().absolute_range()||
        candidate->frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
        candidate->chain_revision()!=predecessor->chain_revision()||
-       !candidate->runtime_restore_candidate()||!candidate->signatures().empty())
+       (exactHistoryRoot?candidate->runtime_restore_candidate():
+          (!candidate->runtime_restore_candidate()||!candidate->signatures().empty())))
         return unavailable("RP_PREPARED_INSTALL_STALE_OR_GEOMETRY");
     const auto sink=playback_->playback_snapshot();
     if(!sink||sink.value()->state!=core::PlaybackState::NO_SOURCE||
@@ -610,9 +612,10 @@ core::Status AuditionSourceSelector::preflight_inactive_rp_prepared_candidate(
 core::Status AuditionSourceSelector::install_inactive_rp_prepared_candidate(
     const RawSourceSnapshot& expected_raw,
     const std::shared_ptr<const render::RenderResult>& predecessor,
-    const std::shared_ptr<const render::RenderResult>& candidate)
+    const std::shared_ptr<const render::RenderResult>& candidate,
+    bool exactHistoryRoot)
 {
-    if(const auto ready=preflight_inactive_rp_prepared_candidate(expected_raw,predecessor,candidate);!ready)
+    if(const auto ready=preflight_inactive_rp_prepared_candidate(expected_raw,predecessor,candidate,exactHistoryRoot);!ready)
         return ready;
     if(const auto admitted=admit_m18_source_mutation("set_prepared");!admitted)return admitted;
     M18ScopedAuditionMutation lifetime{&m18SourcePublicationActive_};
