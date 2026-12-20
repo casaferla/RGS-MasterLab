@@ -1120,7 +1120,7 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 color: root.textSecondary
-                text: "Offline only · 48 kHz stereo float32 WAV\nA REVIEW_ONLY result is a diagnostic candidate, not an applied repair."
+                text: "Offline only · stereo WAV at supported native rates; local FFmpeg for format adaptation.\nREVIEW_ONLY is diagnostic, not an applied repair."
                 wrapMode: Text.WordWrap
                 font.pixelSize: 12
             }
@@ -1305,6 +1305,7 @@ ApplicationWindow {
         readonly property real numericHeight: numericItem.height
         readonly property real knobCenterY: amountStack.y + knobItem.y + knobItem.height / 2
         property alias numericField: numericItem
+        readonly property real actualDialDiameter: knobItem.width
 
         // Used only by the Product screenshot qualification, never by DSP.
         function geometryValid(panel) {
@@ -2985,22 +2986,31 @@ ApplicationWindow {
                     }
                 }
                 RowLayout {
+                    id: globalHistoryControls
                     objectName: "globalHistoryControls"
                     spacing: 4
+                    Layout.minimumWidth: 80
+                    Layout.maximumWidth: 80
                     Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                     Repeater {
+                        id: globalHistoryButtons
                         model: [false, true]
                         delegate: StudioButton {
                             id: historyButton
                             required property bool modelData
                             objectName: modelData ? "globalRedoButton" : "globalUndoButton"
+                            Layout.minimumWidth: 38
                             Layout.preferredWidth: 38
+                            Layout.maximumWidth: 38
+                            Layout.minimumHeight: 32
                             Layout.preferredHeight: 32
+                            Layout.maximumHeight: 32
                             minimumControlWidth: 0
                             contentPadding: 4
                             text: ""
                             iconKind: modelData ? "history-redo" : "history-undo"
                             accentColor: workspaceAccentTheme.primary
+                            illuminatedAction: true
                             enabled: root.historyOwner(modelData).length > 0
                             Accessible.name: root.historyLabel(modelData)
                             ToolTip.text: root.historyLabel(modelData) + (modelData ? " (Ctrl+Y)" : " (Ctrl+Z)")
@@ -3428,6 +3438,8 @@ ApplicationWindow {
                                     left: rect(compactBottomLeft, root.contentItem),
                                     strip: rect(realControlStrip, root.contentItem),
                                     selector: rect(permanentWorkspaceSelector, applicationHeader),
+                                    globalHistory: rect(globalHistoryControls, applicationHeader),
+                                    balance: [rect(balanceAction, adaptiveContextWorkspace), balanceAction.diameter],
                                     auditionSelector: rect(auditionTargetSelector, realControlStrip),
                                     sourceImport: rect(sourceOpenButton, root.contentItem),
                                     brand: headerBrandLockup.visualDiagnostics(),
@@ -3441,6 +3453,24 @@ ApplicationWindow {
                                     status: rect(directMatchStatus, adaptiveContextWorkspace),
                                     profiles: rect(processingProfileRow, adaptiveContextWorkspace)
                                 })
+                            }
+                            function verifyGlobalHistoryGeometry() {
+                                const pos = globalHistoryControls.mapToItem(applicationHeader,0,0)
+                                const workspacePos = permanentWorkspaceSelector.mapToItem(applicationHeader,0,0)
+                                if (!globalHistoryControls.visible || globalHistoryButtons.count !== 2
+                                    || Math.abs(globalHistoryControls.width-80)>0.5
+                                    || Math.abs(pos.x-workspacePos.x-permanentWorkspaceSelector.width-12)>0.5
+                                    || Math.abs(pos.x+globalHistoryControls.width-(applicationHeader.width-12))>1
+                                    || pos.y < -0.5 || pos.y+globalHistoryControls.height>applicationHeader.height+0.5)
+                                    return false
+                                for (let i=0;i<2;++i) {
+                                    const b=globalHistoryButtons.itemAt(i)
+                                    if (!b || !b.visible || Math.abs(b.width-38)>0.5 || Math.abs(b.height-32)>0.5
+                                        || Math.abs(b.x-i*42)>0.5 || b.y < -0.5
+                                        || b.y+b.height>globalHistoryControls.height+0.5
+                                        || b.enabled !== (root.historyOwner(i===1).length>0)) return false
+                                }
+                                return true
                             }
                             function verifyWorkspaceShellGeometry() {
                                 const pos = permanentWorkspaceSelector.mapToItem(applicationHeader, 0, 0)
@@ -3473,7 +3503,7 @@ ApplicationWindow {
                                     && headerBrandLockup.verifyBrandGeometry()
                                     && pos.x >= menuPos.x + desktopMenu.width
                                     && pos.y >= 0 && pos.y + permanentWorkspaceSelector.height <= applicationHeader.height + 0.5
-                                    && Math.abs(pos.x + permanentWorkspaceSelector.width - (applicationHeader.width - 12)) <= 1
+                                    && verifyGlobalHistoryGeometry()
                                     && restoreWorkspaceButton.height >= 42 && masteringWorkspaceButton.height >= 42
                                     && restoreWorkspaceButton.verifyFace() && masteringWorkspaceButton.verifyFace()
                                     && auditionTargetSelector.visible
@@ -3576,12 +3606,16 @@ ApplicationWindow {
                                     if (balanceAction.visible && (!balanceAction.visualValid
                                         || Math.abs(balanceAction.x+balanceAction.width/2-width/2)>0.5
                                         || Math.abs(balanceAction.y+balanceAction.height/2-gridPos.y-commonDomainGrid.height/2)>0.5
+                                        || Math.abs(balanceAction.width-commonRowHeight)>0.5
+                                        || Math.abs(balanceAction.height-commonRowHeight)>0.5
+                                        || Math.abs(balanceAction.diameter-commonDomainDiameter)>0.5
                                         || balanceAction.width > directDomainColumnGap
                                         || Math.abs(balanceAction.glyphAspect-(commonRowHeight+directDomainColumnGap)/commonRowHeight)>0.01)) return false
                                     for (let i = 0; i < amountDomains.count; ++i) {
                                         const control = amountDomains.itemAt(i)
                                         if (!control || !control.geometryValid(adaptiveContextWorkspace)
                                             || control.dialSize!==commonDomainDiameter
+                                            || (balanceAction.visible && Math.abs(control.actualDialDiameter-balanceAction.diameter)>0.5)
                                             || Math.abs(control.x-(i%2)*(commonRowHeight+directDomainColumnGap))>0.5
                                             || Math.abs(control.y-Math.floor(i/2)*commonRowHeight)>0.5
                                             || Math.abs(control.width-commonRowHeight)>0.5
@@ -4067,7 +4101,7 @@ ApplicationWindow {
                                     enabled: actionAvailable || activity === "processing"
                                     x: (parent.width-width)/2
                                     y: adaptiveContextWorkspace.statusPosForGrid()+adaptiveContextWorkspace.commonRowHeight-height/2
-                                    width: 68
+                                    width: adaptiveContextWorkspace.commonRowHeight
                                     height: adaptiveContextWorkspace.commonRowHeight
                                     z: 3
                                     requestedDiameter: adaptiveContextWorkspace.commonDomainDiameter
@@ -4166,9 +4200,14 @@ ApplicationWindow {
                                         if (root.appOvertoneModel.busy) return "processing"
                                         if (root.appOvertoneModel.reviewReady) return "review"
                                     }
+                                    const scan = root.appRpOfflineScan
+                                    if (scan && scan.busy) {
+                                        if (scan.rawStageActive && ["DC","CLIP","CLICK","CRACKLE","NOISE","HISS"].indexOf(label)>=0) return "processing"
+                                        if (scan.humStageActive && label === "HUM") return "processing"
+                                        return "inactive"
+                                    }
                                     if (label === "DC" && root.appRpDcModel
                                             && root.appRpDcModel.insightState === 1) return "processing"
-                                    if (["CLIP","CLICK","CRACKLE","NOISE","HISS"].indexOf(label)>=0 && root.appRpOfflineScan && root.appRpOfflineScan.busy && root.appRpDcModel && root.appRpDcModel.insightState === 1) return "processing"
                                     if (label === "HUM" && root.appRpH1Readout
                                             && root.appRpH1Readout.insightState === 1) return "processing"
                                     return "inactive"

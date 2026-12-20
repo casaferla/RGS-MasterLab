@@ -157,6 +157,53 @@ try {
                 $nativeHash=(Get-FileHash -LiteralPath $nativeF -Algorithm SHA256).Hash
                 $provenance+= @("native_f_sha256=$nativeHash","native_f_rate=$rate","native_f_frames=$n",'native_f_scope=diagnostic additive only')
                 $nativeStatus='RATE_ADAPTED'
+                # Independent numerical dry sum only: no output audio file.
+                # Both inputs have the same proven native frame geometry;
+                # no source SRC, gain, limiter, normalize or project mutation.
+                $sumStatus='UNAVAILABLE'
+                try {
+                    $sumFilter='[0:a]aformat=sample_fmts=dbl[s];[1:a]aformat=sample_fmts=dbl[f];[s][f]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,aformat=sample_fmts=dbl,astats=metadata=0:reset=0'
+                    $sumLog=Join-Path $job 'native-sum.stderr.txt'
+                    $sumStdout=Join-Path $job 'native-sum.stdout.txt'
+                    # Start-Process joins arguments: quote paths (Windows file
+                    # names cannot contain quotes); run with an explicit bound.
+                    $arguments=@('-hide_banner','-nostdin','-v','info','-i',('"{0}"' -f $inputPath),'-i',('"{0}"' -f $nativeF),'-filter_complex',('"{0}"' -f $sumFilter),'-c:a','pcm_f64le','-f','null','NUL')
+                    $sumProcess=$null
+                    try {
+                        if(Test-Cancelled){throw 'Cancelled before dry sum'}
+                        $sumProcess=Start-Process -FilePath $converter.Source -ArgumentList $arguments -RedirectStandardOutput $sumStdout -RedirectStandardError $sumLog -PassThru -NoNewWindow
+                        $null=$sumProcess.Handle
+                        $sumClock=[Diagnostics.Stopwatch]::StartNew()
+                        while(!$sumProcess.WaitForExit(250)){
+                            if($sumClock.ElapsedMilliseconds -gt 120000 -or (Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){throw 'Dry sum cancelled or timed out'}
+                        }
+                        if($sumProcess.ExitCode -ne 0){throw 'Dry sum failed'}
+                    } finally {
+                        if($sumProcess){
+                            if(!$sumProcess.HasExited){$sumProcess.Kill();$sumProcess.WaitForExit()}
+                            $sumProcess.Dispose()
+                        }
+                    }
+                    $stats=Get-Content -LiteralPath $sumLog -Raw
+                    $overall=[regex]::Split($stats,'(?m)^\[Parsed_astats_[^\r\n]+\] Overall\s*$')
+                    if($overall.Count -ne 2){throw 'Missing unique overall statistics'}
+                    $samples=[regex]::Match($overall[1],'(?m)Number of samples:\s*(\d+)\s*$')
+                    $nans=[regex]::Match($overall[1],'(?m)Number of NaNs:\s*(0(?:\.0+)?)\s*$')
+                    $infs=[regex]::Match($overall[1],'(?m)Number of Infs:\s*(0(?:\.0+)?)\s*$')
+                    $peak=[regex]::Match($overall[1],'(?m)Peak level dB:\s*(-inf|-?\d+(?:\.\d+)?)\s*$')
+                    if(!$samples.Success -or [long]$samples.Groups[1].Value -ne $n -or !$nans.Success -or !$infs.Success -or !$peak.Success){throw 'Missing or invalid finite sum statistics'}
+                    $peakText=$peak.Groups[1].Value
+                    # Sample peak only, never a true-peak or restoration pass.
+                    $sumStatus='FINITE_SAMPLE_PEAK_WITHIN_FS'
+                    if($peakText -ne '-inf' -and [double]::Parse($peakText,[Globalization.CultureInfo]::InvariantCulture) -ge 0){$sumStatus='REJECT_SAMPLE_PEAK_AT_OR_ABOVE_FS'}
+                    if((Get-FileHash -LiteralPath $nativeF -Algorithm SHA256).Hash -ne $nativeHash){throw 'Native F changed during dry sum'}
+                    $provenance+= "native_sum_sample_peak_dbfs=$peakText"
+                } catch {
+                    $sumStatus='UNAVAILABLE'
+                    Write-Warning "Native dry sum not verified: $($_.Exception.Message)"
+                }
+                $provenance+= "native_sum_status=$sumStatus"
+                $provenance+= 'native_sum_scope=numerical only; no audio retained; no true-peak qualification'
             } catch {
                 Remove-Item -LiteralPath $nativeF -Force -ErrorAction SilentlyContinue
                 Write-Warning "Native F not admitted: $($_.Exception.Message)"

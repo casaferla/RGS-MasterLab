@@ -232,10 +232,12 @@ Rectangle {
                         color: Qt.alpha(editor.accent,current ? 0.19 : 0.05)
                         border.color: Qt.alpha(editor.offlineTrashMode ? editor.secondary : editor.accent,current ? 0.95 : 0.30)
                         border.width: current ? 2 : 1
+                        z: current ? 1 : 0
                     }
                 }
                 MouseArea {
                     anchors.fill: parent
+                    z: 2
                     onClicked: function(mouse) {
                         if (width > 0 && height > 0)
                             privateOfflineRoster.selectObservationAt(mouse.x/width,mouse.y/height,2/width)

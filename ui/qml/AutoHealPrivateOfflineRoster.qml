@@ -54,12 +54,13 @@ Item {
     // Navigation only: no family dismissal, decision or processing action.
     property bool globalHistoryHosted: false
     function selectObservationAt(x,y,tolerance) {
-        if (!visible || !enabled || !available) return false
+        if (!visible || !enabled || !available || !Number.isFinite(x) || !Number.isFinite(y)
+            || !Number.isFinite(tolerance) || x<0 || x>1 || y<0 || y>=1 || tolerance<0) return false
         let best = -1, shortest = Infinity
         for (let i=0;i<rows.length;++i) {
             const row = rows[i], channels = Number(row.channels), channel = Number(row.channel)
             const a = Number(row.beginFraction), b = Number(row.endFraction)
-            if (!Number.isFinite(a) || !Number.isFinite(b) || !(channels>0)
+            if (!Number.isFinite(a) || !Number.isFinite(b) || a<0 || b>1 || b<a || !Number.isInteger(channels) || !(channels>0)
                 || Math.floor(y*channels)!==channel || x<a-tolerance || x>b+tolerance) continue
             if (b-a<shortest) { best=i; shortest=b-a }
         }

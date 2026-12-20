@@ -15,6 +15,8 @@ namespace rgsml::app {
 class RpOfflineScanViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool rawStageActive READ raw_stage_active NOTIFY changed)
+    Q_PROPERTY(bool humStageActive READ hum_stage_active NOTIFY changed)
     Q_PROPERTY(bool canStart READ can_start NOTIFY changed)
     Q_PROPERTY(bool canCancel READ can_cancel NOTIFY changed)
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
@@ -124,6 +126,12 @@ public:
                 {QStringLiteral("canReject"),available()&&visible>0U},{QStringLiteral("unmeasured"),unmeasured}});
         }
         return result;
+    }
+    [[nodiscard]] bool raw_stage_active()const {
+        return QThread::currentThread()==thread()&&scan_.state()==Scan::State::dc_running;
+    }
+    [[nodiscard]] bool hum_stage_active()const {
+        return QThread::currentThread()==thread()&&scan_.state()==Scan::State::hum_running;
     }
     [[nodiscard]] bool busy()const {
         return QThread::currentThread()==thread()&&scan_.busy();
