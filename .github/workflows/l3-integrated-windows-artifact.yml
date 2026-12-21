@@ -315,7 +315,7 @@ jobs:
           $qt=Join-Path $env:GITHUB_WORKSPACE '6.8.3/msvc2022_64'
           $log=Join-Path $env:RUNNER_TEMP 'l3-artifact-build.log'
           $productEngine='V2'
-          cmake -S . -B build-l3-package -G 'Ninja Multi-Config' -DCMAKE_CONFIGURATION_TYPES=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$actual" "-DRGSML_QT_ROOT=$qt" *> $log
+          cmake -S . -B build-l3-package -G 'Ninja Multi-Config' -DCMAKE_CONFIGURATION_TYPES=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DRGSML_BUILD_TESTS=ON -DRGSML_WARNINGS_AS_ERRORS=ON -DRGSML_BUILD_AUTOHEAL_EXTERNAL_EXPERIMENTS=ON -DRGSML_PROVENANCE_TYPE=CI "-DRGSML_PROVENANCE_RUN_NUMBER=$env:GITHUB_RUN_NUMBER" "-DRGSML_PROVENANCE_GIT_SHA=$actual" "-DRGSML_QT_ROOT=$qt" *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 80; throw 'L3_ARTIFACT_CONFIGURE_FAILURE' }
           python tools/qualification/verify_ah_dc02_product_assets.py 'AutoHeal_Visual_Library_v2.0_COMPLETE_RETTIFICA_1(1).zip' 'build-l3-package/ui/generated/ah_dc02'
           if ($LASTEXITCODE -ne 0) { throw 'AH_DC02_PRODUCT_BODY_PROVENANCE_FAILED' }
@@ -584,6 +584,9 @@ jobs:
           if (!(Select-String -LiteralPath $gateReport -Pattern 'PASS\s+:.*::multibandV2MeasuredVetoRepairPlan\(\)' -Quiet)) { throw 'L3_MBEQ_V2_MEASURED_VETO_REPAIR_PLAN_WITNESS_MISSING' }
           cmake --build build-l3-package --config Release --parallel 4 --target rgsml_app rgsml_project_session_tests rgsml_l3_m12_project_carrier_tests rgsml_mastering_chain_state_tests rgsml_mastering_preview_controller_tests rgsml_dsp_module_adapter_tests rgsml_l3_m10_authoritative_candidate_cost_tests rgsml_l3_m10_p2_real_native_product_tests rgsml_l3_engine_attempt_trace_tests *> $log
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_ARTIFACT_PRODUCT_BUILD_FAILURE' }
+          $autohealTargets=@('rgsml_autoheal_m02_experimental','rgsml_autoheal_m02_fixture_bounds','autoheal_m03_experiment','autoheal_m03_independent_findings','rgsml_autoheal_local_dry','rgsml_autoheal_m05_e2e')
+          cmake --build build-l3-package --config Release --parallel 4 --target @autohealTargets *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_AUTOHEAL_QA_BUILD_FAILURE' }
           ctest --test-dir build-l3-package -C Release --output-on-failure --no-tests=error -R '^rgsml_l3_engine_attempt_trace_tests$'
           if ($LASTEXITCODE -ne 0) { throw 'L3_ENGINE_ATTEMPT_TRACE_TEST_FAILURE' }
       - name: Verify complete Render Preview and frozen M10 fixture contracts
@@ -1344,6 +1347,15 @@ jobs:
           foreach ($relative in @('Start-RGSMasterLab-AM-PAR-Test.cmd','AM_PAR_PHYSICAL_TEST.md','Start-RGSMasterLab-AutoMatch-Endpoints-Test.cmd','AUTOMATCH_ENDPOINTS_PHYSICAL_TEST.md','Start-RGSMasterLab-RP-RAW-Test.cmd','RP_RAW_PHYSICAL_TEST.md','Start-RGSMasterLab-RP-H1-Test.cmd','RP_H1_PHYSICAL_TEST.md','Start-RGSMasterLab-AH-Dry-Test.cmd','AH_LOCAL_DRY_TEST.md')) {
             if (!(Test-Path -LiteralPath (Join-Path $stage $relative))) { throw "AM_PAR_ARTIFACT_MISSING=$relative" }
           }
+      - name: Stage cumulative AutoHeal QA infrastructure (non-FQ)
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          & ./tools/qualification/Stage-AutoHeal-Cumulative-QA.ps1 -ArtifactRoot $stage -BuildDir 'build-l3-package' -Configuration Release -SourceRoot $env:GITHUB_WORKSPACE
+          if ($LASTEXITCODE -ne 0) { throw 'AUTOHEAL_M04_STAGING_FAILED' }
+          foreach ($relative in @('Run-AutoHeal-Cumulative-QA.ps1','Run-AutoHeal-Local-Dry.ps1','Start-AutoHeal-Cumulative-QA.cmd','AUTOHEAL_CUMULATIVE_QA.md','autoheal/bin/rgsml_autoheal_local_dry.exe','autoheal/bin/rgsml_autoheal_m05_e2e.exe','autoheal/bin/rgsml_autoheal_m02_experimental.exe','autoheal/bin/rgsml_autoheal_m02_fixture_bounds.exe','autoheal/bin/autoheal_m03_experiment.exe','autoheal/bin/autoheal_m03_independent_findings.exe','autoheal/fixtures/AUTOHEAL_M04_FIXTURES.json','autoheal/manifest/AUTOHEAL_M04_MANIFEST.json','autoheal/instructions/AUTOHEAL_CUMULATIVE_QA.md')) {
+            if (!(Test-Path -LiteralPath (Join-Path $stage $relative))) { throw "AUTOHEAL_M04_ARTIFACT_MISSING=$relative" }
+          }
       - name: Stage independent optional local music benchmark
         shell: pwsh
         run: |
@@ -1471,6 +1483,20 @@ jobs:
           if (!$refused) { throw 'AH_LOCAL_REVIEW_ACCEPTED_WRONG_COMMIT' }
           Copy-Item -LiteralPath $dir -Destination (Join-Path $stage 'benchmark/ah-local-dry-ci-evidence') -Recurse
           Write-Host "AH_PACKAGED_LOCAL_DRY_PASS status=$status physical_playback=NOT_RUN"
+      - name: Qualify packaged cumulative AutoHeal QA (Standard, extracted stage)
+        shell: pwsh
+        run: |
+          $stage=Join-Path $env:GITHUB_WORKSPACE 'build-l3-package/stage/L3-INTEGRATED-NONFQ'
+          $out=Join-Path $env:RUNNER_TEMP ('ah-cumulative-standard-' + [guid]::NewGuid().ToString('N'))
+          & (Join-Path $stage 'Run-AutoHeal-Cumulative-QA.ps1') -Mode Standard -OutputDirectory $out -ArtifactRoot $stage -Seed 709
+          $code=$LASTEXITCODE
+          if ($code -ne 0) { throw "AUTOHEAL_CUMULATIVE_STANDARD_FAILED=$code" }
+          foreach ($file in @('report.txt','results.csv','summary.json','provenance.json','hashes.json','findings.json','session_manifest.json','local_dry/local_dry_summary.json','m02/AUTOHEAL_M02_RESULTS.csv','m03/AUTOHEAL_M03_RESULTS.csv')) {
+            if (!(Test-Path -LiteralPath (Join-Path $out $file))) { throw "AUTOHEAL_CUMULATIVE_STANDARD_MISSING=$file" }
+          }
+          if (!(Test-Path -LiteralPath ($out + '.zip'))) { throw 'AUTOHEAL_CUMULATIVE_STANDARD_ZIP_MISSING' }
+          Copy-Item -LiteralPath $out -Destination (Join-Path $stage 'benchmark/ah-cumulative-standard-ci-evidence') -Recurse
+          Write-Host 'AUTOHEAL_M04_CUMULATIVE_STANDARD_PASS=NONFQ'
       - name: Qualify legacy project migration and atomic compatibility
         shell: pwsh
         run: |

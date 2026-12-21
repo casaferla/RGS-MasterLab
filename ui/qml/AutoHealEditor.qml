@@ -225,12 +225,12 @@ Rectangle {
                         required property var modelData
                         readonly property bool current: privateOfflineRoster.selectedRow !== null && privateOfflineRoster.selectedRow.key === modelData.key
                         visible: Number.isFinite(modelData.beginFraction) && Number.isFinite(modelData.endFraction)
-                        x: Math.min(parent.width-2, Math.max(0,modelData.beginFraction*parent.width))
-                        width: Math.min(parent.width-x,Math.max(2,(modelData.endFraction-modelData.beginFraction)*parent.width))
+                        x: Math.min(parent.width-3, Math.max(0,modelData.beginFraction*parent.width))
+                        width: Math.min(parent.width-x,Math.max(3,(modelData.endFraction-modelData.beginFraction)*parent.width))
                         y: modelData.channel*parent.height/Math.max(1,modelData.channels)
                         height: parent.height/Math.max(1,modelData.channels)
-                        color: Qt.alpha(editor.accent,current ? 0.19 : 0.05)
-                        border.color: Qt.alpha(editor.offlineTrashMode ? editor.secondary : editor.accent,current ? 0.95 : 0.30)
+                        color: Qt.alpha("#EAF4FF",current ? 0.39 : 0.20)
+                        border.color: current ? "#FFFFFF" : "#101D32"
                         border.width: current ? 2 : 1
                         z: current ? 1 : 0
                     }
@@ -325,6 +325,16 @@ Rectangle {
                             spacing: 5
                             clip: true
                             model: privateOfflineRoster.rows
+                            WheelHandler {
+                                target: null
+                                onWheel: function(event) {
+                                    const delta = event.angleDelta.x || event.angleDelta.y
+                                    observationRibbon.contentX = Math.max(0, Math.min(
+                                        Math.max(0, observationRibbon.contentWidth-observationRibbon.width),
+                                        observationRibbon.contentX-delta))
+                                    event.accepted = true
+                                }
+                            }
                             currentIndex: privateOfflineRoster.selectedIndex
                             onCurrentIndexChanged: if (visible && currentIndex >= 0) positionViewAtIndex(currentIndex,ListView.Contain)
                             delegate: Rectangle {

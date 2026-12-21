@@ -7367,10 +7367,10 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
                     tickLabels[static_cast<std::size_t>(tick)]);
             }
         } else {
-            for(int row=0;row<9;++row) {
+            for(int row=0;row<11;++row) {
                 QVERIFY2(find_child_by_name(originalPages[index],
                     QStringLiteral("m21MetricRow_%1").arg(row)),
-                    "Missing one of the nine approved M21 metric rows");
+                    "Missing one of the eleven approved M21 metric rows");
                 for(int deltaColumn=4;deltaColumn<=5;++deltaColumn) {
                     const auto barName=QStringLiteral("m21DeltaBar_%1_%2")
                         .arg(row).arg(deltaColumn);
@@ -7585,7 +7585,7 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
                     ?QStringLiteral("m19ReferenceRelationPanel")
                     :index==1
                     ?QStringLiteral("m20TonalProfilePanel")
-                    :QStringLiteral("m21MetricRow_8");
+                    :QStringLiteral("m21MetricRow_9");
                 auto* last=qobject_cast<QQuickItem*>(
                     find_child_by_name(originalPages[index],lastName));
                 QVERIFY2(last&&last->isVisible(),

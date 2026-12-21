@@ -73,7 +73,8 @@ Rectangle {
         title: qsTr("Reset DSP Chain")
         accentColor: root.dialogAccentColor
         modal: true
-        width: 380
+        width: 430
+        height: 220
         anchors.centerIn: Overlay.overlay
         contentItem: Label {
             objectName: "dspChainResetDialogMessage"

@@ -26,10 +26,10 @@ Item {
         // At least one logical pixel for a subpixel intervention;
         // keep the presentation inside the full-source bounds.
         x: Math.max(0,Math.min(root.firstX,root.width-width))
-        width: Math.min(root.width,Math.max(1,root.endX-root.firstX))
+        width: Math.min(root.width,Math.max(3,root.endX-root.firstX))
         height: parent.height
-        color: Qt.rgba(root.accent.r,root.accent.g,root.accent.b,0.22)
-        border.color: root.accent
+        color: "#AAE7FAFF"
+        border.color: "#10324A"
         border.width: 1
     }
 }

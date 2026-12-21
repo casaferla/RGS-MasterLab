@@ -2570,7 +2570,18 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                     return row.value(QStringLiteral("available")).toBool()&&
                         std::isfinite(row.value(QStringLiteral("achieved")).toDouble());
                 });
-                if(allComparable&&vm.can_start())QVERIFY(vm.can_balance());
+                if(allComparable&&vm.can_start()) {
+                    QVERIFY(vm.can_balance());
+                    bool notified=false, notifiedBalance=false;
+                    auto observation=QObject::connect(&vm,&app::AutoMatchViewModel::changed,&vm,[&](){
+                        notified=true; notifiedBalance=vm.can_balance();
+                    });
+                    vm.refresh();
+                    QObject::disconnect(observation);
+                    QVERIFY(notified);
+                    QCOMPARE(notifiedBalance,vm.can_balance());
+                    QVERIFY(notifiedBalance);
+                }
                 QStringList scores;
                 for(const auto& item:global){
                     const auto row=item.toMap();

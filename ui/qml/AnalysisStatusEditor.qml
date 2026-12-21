@@ -76,7 +76,7 @@ Item {
             StudioButton {
                 objectName: "amQaSupplementalMetrics"
                 visible: root.panelIndex===2
-                text: approvedContent.supplementalMetrics ? "Core metrics" : "More metrics"
+                text: approvedContent.supplementalMetrics ? "Levels / 1 of 2" : "Dynamics & Stereo / 2 of 2"
                 Layout.preferredHeight: 24
                 minimumControlWidth: 100
                 contentPadding: 8

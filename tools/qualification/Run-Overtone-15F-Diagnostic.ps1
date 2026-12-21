@@ -7,6 +7,7 @@ param(
     [ValidatePattern('^[0-9a-f]{32}$')][string]$JobToken = ([guid]::NewGuid().ToString('N'))
 )
 $ErrorActionPreference='Stop'
+$diagnosticClock=[Diagnostics.Stopwatch]::StartNew()
 $inputPath=(Resolve-Path -LiteralPath $InputWav).Path
 $parent=(Resolve-Path -LiteralPath $OutputParent).Path
 $externalCancel=Join-Path $parent ('cancel-'+$JobToken+'.request')
@@ -238,13 +239,23 @@ try {
                 Write-Warning "Native F not admitted: $($_.Exception.Message)"
             }
         }
-        if($nativeStatus -ne 'RATE_ADAPTED' -or $sumStatus -ne 'FINITE_SAMPLE_PEAK_WITHIN_FS'){
+        if($nativeStatus -eq 'RATE_ADAPTED' -and $sumStatus -eq 'REJECT_SAMPLE_PEAK_AT_OR_ABOVE_FS'){
+            # A measured refusal is a completed diagnostic, not a worker crash.
+            # Do not publish either waveform or any candidate digest.
+            $decision='REJECT_NATIVE_SAMPLE_PEAK'
+            Remove-Item -LiteralPath (Join-Path $result 'diagnostic_F.wav'),$nativeF -Force
+            $provenance=@($provenance | Where-Object {$_ -notmatch '^(decision|candidate_sha256|native_f_sha256|native_f_scope|native_f_rate|native_f_frames)='})
+            $provenance=@("decision=$decision")+$provenance
+            $nativeStatus='REJECTED'
+        } elseif($nativeStatus -ne 'RATE_ADAPTED' -or $sumStatus -ne 'FINITE_SAMPLE_PEAK_WITHIN_FS'){
             throw "Native additive delta not admitted: $nativeStatus / $sumStatus"
         }
         if((Get-FileHash -LiteralPath $copied -Algorithm SHA256).Hash -ne $workerInputHash){throw 'Worker input changed during delta adaptation'}
         $provenance+= "native_f_status=$nativeStatus"
         if((Get-FileHash -LiteralPath $inputPath -Algorithm SHA256).Hash -ne $sourceHash){throw 'Source changed during F adaptation'}
     }
+    $diagnosticClock.Stop()
+    $provenance+= "elapsed_ms=$($diagnosticClock.ElapsedMilliseconds)"
     $provenance | Set-Content -LiteralPath (Join-Path $result 'RGS_DIAGNOSTIC_PROVENANCE.txt') -Encoding ascii
     if((Test-Cancelled) -or (Test-Path -LiteralPath (Join-Path $job 'cancel.request'))){throw 'Overtone cancelled before publication'}
     $published=$true

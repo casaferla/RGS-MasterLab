@@ -1268,6 +1268,7 @@ int AutoMatchViewModel::evaluating_domain_mask()const {
 }
 void AutoMatchViewModel::refresh() {
     if(!owner()||publishing_||refreshing_)return;
+    {
     const QScopedValueRollback<bool> refreshGuard(refreshing_,true);
     refresh_offline_playback();
     if(retirePreviousProject_){
@@ -1305,6 +1306,7 @@ void AutoMatchViewModel::refresh() {
     }
     if(!action_.busy()&&!canonicalAction_->busy()&&!transfer_busy()&&!retirePreviousProject_)timer_.stop();
     else if(!timer_.isActive())timer_.start();
+    } // restore refreshing_ before notifying availability bindings
     emit changed();
 }
 } // namespace rgsml::app

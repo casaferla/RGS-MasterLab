@@ -146,7 +146,7 @@ Item {
         return false
     }
     function anyRowValue() {
-        const rows=supplementalMetrics?supplementalRows:m21Rows
+        const rows=supplementalMetrics ? m21Rows.slice(5).concat(supplementalRows.slice(1)) : m21Rows.slice(0,5).concat(supplementalRows.slice(0,1))
         if(!rows || !rows.length) return false
         for(let i=0;i<rows.length;++i) {
             const row=rows[i]
@@ -174,7 +174,7 @@ Item {
     // M21: each row grows gently 23..36 logical px, never further.
     // The whole comparison page centers after its final natural size.
     readonly property real m21RowHeight: Math.max(23,
-        Math.min(36, (root.height - 66) / 9))
+        Math.min(36, (root.height - 66) / 6))
     // M21 six semantic groups, common to header and each metric row.
     // Five equal 8px gutters; narrower single-number columns make room
     // for two (number + deviation bar) groups at minimum width.
@@ -474,6 +474,14 @@ Item {
                         currentIndex: [3,6,12].indexOf(root.bandDeltaSpan)
                         onActivated: root.bandDeltaSpan=[3,6,12][currentIndex]
                     }
+                    Text {
+                        visible: root.spectrumMode===4
+                        height: 28
+                        verticalAlignment: Text.AlignVCenter
+                        color: root.dim
+                        font.pixelSize: 10
+                        text: "valid " + Number(root.correlationDistribution.valid || 0) + "/" + Number(root.correlationDistribution.total || 0)
+                    }
                     AnalysisSelector {
                         objectName: "amQaSpectrumMode"
                         width: 124; height: 28
@@ -690,19 +698,18 @@ Item {
                         }
                     }
                 }
-                Text {
-                    anchors.left: spectrumCanvas.left
-                    anchors.right: spectrumCanvas.right
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 7
-                    visible: root.spectrumMode===4
-                    text: "−1                         0                         +1   ·   valid "
-                        + Number(root.correlationDistribution.valid || 0) + "/"
-                        + Number(root.correlationDistribution.total || 0)
-                    font.pixelSize: 10
-                    color: root.dim
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
+                Repeater {
+                    model: [{v:"−1",x:0},{v:"0",x:0.5},{v:"+1",x:1}]
+                    delegate: Text {
+                        required property var modelData
+                        visible: root.spectrumMode===4
+                        x: spectrumCanvas.x + modelData.x*spectrumCanvas.width - width/2
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 7
+                        text: modelData.v
+                        font.pixelSize: 10
+                        color: root.dim
+                    }
                 }
             }
             Rectangle {
@@ -934,19 +941,19 @@ Item {
                     width: m21.width
                     spacing: 0
                     Repeater {
-                        model: root.supplementalMetrics
-                            ? ["LOUDNESS · PLR (dB)","DYNAMICS · ST P50 (LUFS)"]
-                            : ["Integrated LUFS","RMS Level","Sample Peak",
+                        model: ["Integrated LUFS","RMS Level","Sample Peak",
                                 "True Peak · M16","Crest Factor","Stereo Width",
-                                "Correlation P10","Correlation P50","Correlation P90"]
+                                "Correlation P10","Correlation P50","Correlation P90",
+                                "LOUDNESS · PLR (dB)","DYNAMICS · ST P50 (LUFS)"]
                         delegate: Rectangle {
                             id: m21MetricRow
                             objectName: "m21MetricRow_" + index
                             readonly property int metricIndex: index
                             readonly property string metricName: modelData
-                            readonly property var rows: root.supplementalMetrics?root.supplementalRows:root.m21Rows
-                            readonly property var observed: rows.length > metricIndex
-                                ? rows[metricIndex] : ({})
+                            visible: root.supplementalMetrics ? (index >= 5 && index <= 8 || index === 10) : (index < 5 || index === 9)
+                            readonly property var rows: metricIndex < 9 ? root.m21Rows : root.supplementalRows
+                            readonly property int rowIndex: metricIndex < 9 ? metricIndex : metricIndex-9
+                            readonly property var observed: rows.length > rowIndex ? rows[rowIndex] : ({})
                             width: m21.width
                             height: root.m21RowHeight
                             color: index%2===0 ? "#14232F" : "#0E1C26"

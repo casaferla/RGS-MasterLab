@@ -20,6 +20,7 @@ class PlaybackTransportViewModel;
 namespace internal { class RpDcReopenSourceDispatch; }
 class SourceSelectionViewModel final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QUrl localSourceUrl READ local_source_url NOTIFY sourceChanged)
     Q_PROPERTY(bool hasSource READ has_source NOTIFY sourceChanged)
     Q_PROPERTY(QString sourceState READ source_state NOTIFY sourceStateChanged)
     Q_PROPERTY(QString displayName READ display_name NOTIFY sourceChanged)
@@ -48,6 +49,10 @@ public:
 
     explicit SourceSelectionViewModel(QObject* parent = nullptr);
 
+    [[nodiscard]] QUrl local_source_url() const {
+        if (!source_ || source_->reference().provider_id() != "rgsml.windows.local-file") return {};
+        return QUrl::fromLocalFile(QString::fromStdString(source_->reference().locator()));
+    }
     [[nodiscard]] bool has_source() const noexcept;
     [[nodiscard]] QString source_state() const;
     [[nodiscard]] QString display_name() const;

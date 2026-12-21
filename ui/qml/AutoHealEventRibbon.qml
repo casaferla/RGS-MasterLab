@@ -277,6 +277,15 @@ Item {
                 if (!scroll.running && width>0)
                     root.selectIndex(Math.round(contentX/width),true)
             }
+            WheelHandler {
+                target: null
+                enabled: pages.count > 1 && !root.resetting && !root.expelling && !root.restoring
+                onWheel: function(event) {
+                    const d = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y
+                    if (d !== 0) root.selectIndex(Math.max(0, Math.min(pages.count-1,root.indexOf(root.selectedId)+(d<0?1:-1))),true)
+                    event.accepted = true
+                }
+            }
             NumberAnimation {
                 id: scroll
                 target: flick

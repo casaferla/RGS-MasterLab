@@ -10,6 +10,7 @@
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <QUrl>
 #include <QUuid>
 #include <functional>
@@ -25,6 +26,7 @@ class OvertoneDiagnosticViewModel final : public QObject {
     Q_PROPERTY(bool reviewReady READ review_ready NOTIFY changed)
     Q_PROPERTY(bool resultAvailable READ result_available NOTIFY changed)
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
+    Q_PROPERTY(QString elapsedText READ elapsed_text NOTIFY changed)
 public:
     explicit OvertoneDiagnosticViewModel(std::function<bool()> admission,QObject* parent=nullptr)
         :QObject(parent),admission_(std::move(admission)) {
@@ -48,6 +50,7 @@ public:
         guard_.setInterval(500);
         connect(&guard_,&QTimer::timeout,this,[this] {
             if(busy_&&!cancelling_&&(!admission_||!admission_()))cancel();
+            if(busy_)emit changed();
         });
     }
     ~OvertoneDiagnosticViewModel() override {
@@ -63,6 +66,12 @@ public:
     [[nodiscard]] bool review_ready()const noexcept{return review_;}
     [[nodiscard]] bool result_available()const noexcept{return !result_.isEmpty();}
     [[nodiscard]] QString status_text()const{return status_;}
+    [[nodiscard]] QString elapsed_text()const {
+        const auto ms=busy_&&elapsed_.isValid()?elapsed_.elapsed():finishedMs_;
+        if(ms<0)return {};
+        const auto seconds=ms/1000;
+        return QStringLiteral("%1:%2").arg(seconds/60).arg(seconds%60,2,10,QLatin1Char('0'));
+    }
     Q_INVOKABLE bool start(const QUrl& input) {
         if(busy_)return false;
         review_=false;result_.clear();
@@ -81,7 +90,7 @@ public:
         job_=QDir(parent).absoluteFilePath(QStringLiteral("Overtone15F_")+token);
         cancel_=QDir(parent).absoluteFilePath(QStringLiteral("cancel-")+token+QStringLiteral(".request"));
         if(QFileInfo::exists(job_)||QFileInfo::exists(cancel_))return false;
-        pending_.clear();cancelling_=false;busy_=true;
+        pending_.clear();cancelling_=false;busy_=true;finishedMs_=-1;elapsed_.start();
         status_=QStringLiteral("Verifying local Research15F worker and input…");emit changed();
         process_.setProgram(powershell_);
         process_.setArguments({QStringLiteral("-NoProfile"),QStringLiteral("-NonInteractive"),
@@ -136,7 +145,7 @@ private:
         if(pending_.size()>8192)pending_.clear();
     }
     void finish(bool success) {
-        guard_.stop();busy_=false;
+        guard_.stop();finishedMs_=elapsed_.isValid()?elapsed_.elapsed():-1;busy_=false;
         const bool cancelled=cancelling_||QFileInfo::exists(cancel_);
         QFile::remove(cancel_);
         const auto result=QDir(job_).absoluteFilePath(QStringLiteral("result"));
@@ -176,6 +185,8 @@ private:
     std::function<bool()> admission_;
     QProcess process_;
     QTimer guard_;
+    QElapsedTimer elapsed_;
+    qint64 finishedMs_{-1};
     QString script_,powershell_,job_,cancel_,result_;
     QString status_{QStringLiteral("Select stereo WAV for diagnostic analysis (non-native formats require local FFmpeg).")};
     QByteArray pending_;

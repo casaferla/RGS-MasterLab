@@ -213,8 +213,8 @@ Item {
                 width: Math.max(0,(familyRow.width-Math.max(0,root.families.length-1)*familyRow.spacing)/Math.max(1,root.families.length))
                 height: familyRow.height
                 labelPixelSize: 9
-                readonly property string displayFamily: root.observationOnly && modelData.key === "Clip" ? "Runs"
-                    : root.observationOnly && modelData.key === "Impulse" ? "Curve" : modelData.key
+                readonly property string displayFamily: root.observationOnly && modelData.key === "Clip" ? "Clip"
+                    : root.observationOnly && modelData.key === "Impulse" ? "Click" : modelData.key
                 text: modelData.unmeasured === true ? displayFamily+" —" : displayFamily+" "+modelData.visibleCount+" ×"
                 Accessible.name: modelData.unmeasured === true ? displayFamily+" not measured"
                     : root.observationOnly ? "Dismiss numerical observation group "+displayFamily : "Dismiss draft family "+displayFamily
@@ -229,6 +229,15 @@ Item {
     Item {
         id: rowPanel
         y: 48; width: parent.width; height: 24
+        WheelHandler {
+            target: null
+            enabled: root.visibleCount>1
+            onWheel: function(event) {
+                const d=event.angleDelta.x!==0 ? event.angleDelta.x : event.angleDelta.y
+                if (d!==0) root.selectedIndex=Math.max(0, Math.min(root.visibleCount-1,root.selectedIndex+(d<0?1:-1)))
+                event.accepted=true
+            }
+        }
         StudioSegmentButton {
             accentColor: root.accent
             useWorkspaceAccent: true

@@ -496,7 +496,11 @@ Rectangle {
                 objectName: "dspHostPreviewBadge"
                 visible: root.activeModule ? root.activeModule.previewSupported : false
                 Layout.preferredHeight: 28
-                Layout.preferredWidth: statusText.implicitWidth + 24
+                Layout.minimumWidth: Math.max(previewBadgeMetrics.width, renderingBadgeMetrics.width) + 24
+                Layout.preferredWidth: Layout.minimumWidth
+                Layout.maximumWidth: Layout.minimumWidth
+                TextMetrics { id: previewBadgeMetrics; font: statusText.font; text: "NO PREVIEW" }
+                TextMetrics { id: renderingBadgeMetrics; font: statusText.font; text: "RENDERING" }
                 radius: 6
                 color: {
                     if (!root.activeModule) return "#0F2236"

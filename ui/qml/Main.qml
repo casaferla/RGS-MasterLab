@@ -835,6 +835,10 @@ ApplicationWindow {
         // AutoMatch severity belongs to its lifecycle below. A technical
         // stale reason must not preempt the recoverable warning as ERROR.
         report("export", "WAV Export", exporter)
+        if (!root.masteringWorkspace && root.appRpOfflineScan && (root.appRpOfflineScan.busy || root.appRpOfflineScan.available))
+            add("autoHealScan", root.appRpOfflineScan.busy ? "BUSY" : "SUCCESS", "AutoHeal: " + root.appRpOfflineScan.statusText)
+        if (root.appOvertoneModel && (root.appOvertoneModel.busy || root.appOvertoneModel.resultAvailable))
+            add("overtone", root.appOvertoneModel.busy ? "BUSY" : "INFO", root.appOvertoneModel.statusText)
         if (typeof dspPresetController !== "undefined") report("preset", "DSP Preset", dspPresetController)
         if (projectSession.degraded) add("projectWarning", "WARNING", projectSession.statusText)
         // Visit every live adapter, not just the currently selected editor.
@@ -888,7 +892,7 @@ ApplicationWindow {
             else if (state.startsWith("NON-CONFORMING"))
                 add("terminalRender", "WARNING", "Export TP Limiter: " + state)
         }
-        if (match) {
+        if (match && (root.masteringWorkspace || match.busy)) {
             for (let i = 0; i < 5; ++i) {
                 const problem = autoMatchAmounts.amountError(i)
                 if (problem) add("matchAmount:" + i, "VALIDATION",
@@ -1012,7 +1016,7 @@ ApplicationWindow {
     }
     function historyLabel(redo) {
         const owner = historyOwner(redo)
-        return (redo ? "Redo" : "Undo") + (owner.length ? " · " + owner : " · no unambiguous action available")
+        return (redo ? "Redo" : "Undo") + (owner.length ? " · " + (owner === "DSP edit" && root.statusDspModule ? root.statusDspModule.displayName : owner) : " · no unambiguous action available")
     }
     function changeGlobalHistory(redo) {
         const owner = root.historyOwner(redo)
@@ -1111,6 +1115,52 @@ ApplicationWindow {
         background: Rectangle { color: menuItem.highlighted && menuItem.enabled ? "#173043" : "transparent" }
     }
 
+    readonly property var mbeqReviewBands: root.appAutoMatchModel && root.appAutoMatchModel.canAdopt
+        ? root.appAutoMatchModel.reviewText.split("\n").filter(function(line) {
+            return /^\s*[0-9.]+ Hz \| -?[0-9.]+ dB \| Q [0-9.]+$/.test(line)
+          }) : []
+    StudioProductDialog {
+        id: mbeqBandDialog
+        objectName: "autoMatchMbeqBandDialog"
+        title: "MBEQ · proposed band settings"
+        accentColor: root.accent
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(650, root.width - 36)
+        height: Math.min(540, root.height - 36)
+        contentItem: ColumnLayout {
+            spacing: 6
+            Text {
+                Layout.fillWidth: true
+                text: root.mbeqReviewBands.length + " active bands · pending review, not applied"
+                color: root.textSecondary
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                columns: 2
+                flow: GridLayout.TopToBottom
+                rows: Math.max(1,Math.ceil(root.mbeqReviewBands.length/2))
+                columnSpacing: 12
+                rowSpacing: 0
+                Repeater {
+                    model: root.mbeqReviewBands
+                    delegate: Label {
+                        required property string modelData
+                        Layout.fillWidth: true
+                        text: modelData.trim()
+                        color: root.textPrimary
+                        font.family: "Segoe UI"
+                        font.pixelSize: 12
+                    }
+                }
+            }
+        }
+        footer: RowLayout {
+            Item { Layout.fillWidth: true }
+            StudioButton { text: "Close"; accentColor: root.accent; onClicked: mbeqBandDialog.close() }
+        }
+    }
     StudioProductDialog {
         id: overtoneDialog
         objectName: "overtoneDiagnosticDialog"
@@ -1118,14 +1168,14 @@ ApplicationWindow {
         accentColor: root.autoHealModuleColors.overtone
         modal: false
         anchors.centerIn: parent
-        width: Math.min(440, root.width - 36)
+        width: Math.min(590, root.width - 36)
         height: 224
         contentItem: ColumnLayout {
             spacing: 10
             Text {
                 Layout.fillWidth: true
                 color: root.textPrimary
-                text: root.appOvertoneModel ? root.appOvertoneModel.statusText : "Local runtime unavailable"
+                text: root.appOvertoneModel ? root.appOvertoneModel.statusText + (root.appOvertoneModel.elapsedText ? "\nElapsed: " + root.appOvertoneModel.elapsedText : "") : "Local runtime unavailable"
                 wrapMode: Text.WordWrap
                 font.pixelSize: 13
             }
@@ -1141,10 +1191,10 @@ ApplicationWindow {
         footer: RowLayout {
             spacing: 6
             StudioButton {
-                text: "Choose WAV"
+                text: "Analyze Source"
                 accentColor: root.autoHealModuleColors.overtone
                 enabled: root.overtoneActionAvailable && !root.appOvertoneModel.busy
-                onClicked: overtoneInputDialog.open()
+                onClicked: root.appOvertoneModel.start(sourceSelection.localSourceUrl)
             }
             StudioButton {
                 text: "Cancel run"
@@ -1165,15 +1215,6 @@ ApplicationWindow {
                 onClicked: overtoneDialog.close()
             }
         }
-    }
-    FileDialog {
-        id: overtoneInputDialog
-        objectName: "overtoneInputDialog"
-        title: "Overtone diagnostic input WAV"
-        fileMode: FileDialog.OpenFile
-        nameFilters: ["WAV audio (*.wav *.wave)"]
-        onAccepted: if (root.overtoneActionAvailable && !root.appOvertoneModel.busy)
-            root.appOvertoneModel.start(selectedFile)
     }
     FileDialog {
         id: sourceDialog
@@ -2972,7 +3013,7 @@ ApplicationWindow {
                         objectName: "adaptiveModeToggle_Restoration"
                         text: "RESTORE"
                         Accessible.name: "Restore workspace"
-                        Layout.minimumWidth: (auditionTargetSelector.implicitWidth-6)/2
+                        Layout.minimumWidth: (auditionTargetSelector.implicitWidth-92-12)/2
                         Layout.preferredWidth: Layout.minimumWidth
                         Layout.maximumWidth: Layout.minimumWidth
                         subtitle: "SOURCE → RESTORED"
@@ -2997,7 +3038,7 @@ ApplicationWindow {
                         objectName: "adaptiveModeToggle_Gold"
                         text: "MASTERING"
                         Accessible.name: "Mastering workspace"
-                        Layout.minimumWidth: (auditionTargetSelector.implicitWidth-6)/2
+                        Layout.minimumWidth: (auditionTargetSelector.implicitWidth-92-12)/2
                         Layout.preferredWidth: Layout.minimumWidth
                         Layout.maximumWidth: Layout.minimumWidth
                         subtitle: "SOURCE → PROCESSED"
@@ -3021,6 +3062,8 @@ ApplicationWindow {
                                 prepareAdviceDialog.close()
                         }
                     }
+                    Item { Layout.minimumWidth: 92; Layout.maximumWidth: 92; Layout.preferredHeight: 42 }
+
                 }
 
             }
@@ -3298,13 +3341,23 @@ ApplicationWindow {
                                 onClicked: goldDialog.open()
                                 Accessible.name: text
                             }
-                    RowLayout {
+                    Item {
+                        id: globalHistoryPlaceholder
+                        Layout.minimumWidth: 92
+                        Layout.maximumWidth: 92
+                        Layout.preferredHeight: root.sourceCommandHeight
+                    }
+                    Row {
                         id: globalHistoryControls
                         objectName: "globalHistoryControls"
                         spacing: 4
-                        Layout.minimumWidth: 92
-                        Layout.maximumWidth: 92
-                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                        parent: root.contentItem
+                        z: 6
+                        x: root.width-root.functionalPanelRightMargin-92
+                        y: functionalPanelSeparator.y
+                        width: 92
+                        height: functionalPanelSeparator.layoutY(sourceOpenButton)+sourceOpenButton.height-y
+                        visible: root.useAdaptiveDspComposition
                         Repeater {
                             id: globalHistoryButtons
                             model: [false, true]
@@ -3312,12 +3365,8 @@ ApplicationWindow {
                                 id: historyButton
                                 required property bool modelData
                                 objectName: modelData ? "globalRedoButton" : "globalUndoButton"
-                                Layout.minimumWidth: 44
-                                Layout.preferredWidth: 44
-                                Layout.maximumWidth: 44
-                                Layout.minimumHeight: 44
-                                Layout.preferredHeight: 44
-                                Layout.maximumHeight: 44
+                                width: 44
+                                height: globalHistoryControls.height
                                 minimumControlWidth: 0
                                 contentPadding: 4
                                 text: ""
@@ -3442,7 +3491,7 @@ ApplicationWindow {
                             readonly property real commonDomainCellWidth: (width-2*controlInset)/4
                             readonly property real directDomainColumnGap: 2*commonDomainCellWidth
                             // AH upper row is staggered by half a four-column cell.
-                            readonly property int commonMainWidth: 76
+                            readonly property int commonMainWidth: Math.max(commonMainDiameter,Math.floor(commonDomainCellWidth))
                             readonly property var domainNames: ["Tonal", "Dynamics", "Stereo", "Loudness"]
                             readonly property var domainColors: ["#E5BC55", "#E08C91", "#40B9E8", "#5ACB78"]
 
@@ -3522,11 +3571,13 @@ ApplicationWindow {
                                     || Math.abs(sourceOpenButton.width-referenceOpenButton.width)>0.5
                                     || Math.abs(restoreWorkspaceButton.width-masteringWorkspaceButton.width)>0.5
                                     || sourceOpenButton.height!==referenceOpenButton.height
-                                    || pos.y < imports.y-0.5 || pos.y+globalHistoryControls.height>imports.y+functionalImportRow.height+0.5)
+                                    || Math.abs(pos.y-workspacePos.y)>1 || Math.abs(pos.y+globalHistoryControls.height-imports.y-functionalImportRow.height)>1
+                                    || Math.abs(restoreWorkspaceButton.width-sourceOpenButton.width)>0.5
+                                    || Math.abs(masteringWorkspaceButton.mapToItem(root.contentItem,0,0).x-referenceOpenButton.mapToItem(root.contentItem,0,0).x)>1)
                                     return false
                                 for (let i=0;i<2;++i) {
                                     const b=globalHistoryButtons.itemAt(i)
-                                    if (!b || !b.visible || Math.abs(b.width-44)>0.5 || Math.abs(b.height-44)>0.5
+                                    if (!b || !b.visible || Math.abs(b.width-44)>0.5 || Math.abs(b.height-globalHistoryControls.height)>0.5 || b.height<=b.width
                                         || Math.abs(b.x-i*48)>0.5 || b.y < -0.5
                                         || b.y+b.height>globalHistoryControls.height+0.5
                                         || b.enabled !== (root.historyOwner(i===1).length>0)) return false
@@ -4415,7 +4466,11 @@ ApplicationWindow {
                                             breath: root.autoHealBreath
                                             actionAvailable: modelData.label === "OVERTONE" && root.overtoneActionAvailable
                                             actionHint: "Overtone · independent offline diagnostic"
-                                            onActionRequested: overtoneDialog.open()
+                                            onActionRequested: {
+                                                overtoneDialog.open()
+                                                if (!root.appOvertoneModel.busy && !root.appOvertoneModel.resultAvailable)
+                                                    root.appOvertoneModel.start(sourceSelection.localSourceUrl)
+                                            }
                                             StudioTooltipDwell { id: moduleDwell; anchors.fill: parent }
                                             ToolTip.visible: moduleDwell.ready && !actionAvailable
                                             ToolTip.delay: 0
@@ -4785,6 +4840,13 @@ ApplicationWindow {
                                         enabled: visible
                                         text: root.autoMatchDiagnosticsCopyLabel
                                         onClicked: root.copyAutoMatchDiagnostics()
+                                    }
+                                    StudioButton {
+                                        objectName: "autoMatchMbeqBandDetails"
+                                        Layout.fillWidth: true
+                                        visible: root.mbeqReviewBands.length > 0 && root.mbeqReviewBands.length <= 32
+                                        text: "Review MBEQ bands"
+                                        onClicked: mbeqBandDialog.open()
                                     }
                                     ScrollView {
                                         objectName: "autoMatchReviewScroll"

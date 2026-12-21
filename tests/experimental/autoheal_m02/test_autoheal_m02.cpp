@@ -1,4 +1,6 @@
 #include <rgsml/analysis/dehum_h1.hpp>
+#include "m02_dense_fixture.hpp"
+#include "m02_invariants.hpp"
 #include "../autoheal_m03/src/candidates.hpp"
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/audio/audio_format.hpp>
@@ -38,6 +40,20 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#if defined(_MSC_VER)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <crtdbg.h>
+#include <cstdio>
+#include <dbghelp.h>
+#pragma comment(lib, "dbghelp.lib")
+#endif
 
 namespace au = rgsml::audio;
 namespace core = rgsml::core;
@@ -1479,6 +1495,7 @@ void run_dehum_cases(Bench& bench)
                 }
                 notes += ",left_channel_bitexact=";
                 notes += leftExact ? "1" : "0";
+                if (s.expectation == "defect_expected_fail") notes += ",negative_control=1";
             }
             CaseMeta meta{s.id, "Dehum", s.scenario, "dsp.internal.dehum_reference_crop",
                 "oracle_assisted_private_reference", s.decision, s.defect, notes, s.seed};
@@ -3506,10 +3523,12 @@ void run_detected_cases(Bench& bench)
             }
             auto input=clone_audio(clean);
             if (dense) {
-                std::size_t at=10000;
-                for (std::size_t k=0;k<33;++k) {
-                    input.ch[0][at]+=0.12;
-                    at+=1700+(k*331U)%1997U;
+                // Root-cause fix: bounds-checked deterministic positions.
+                // Previously the 33-step sequence exceeded 96000 frames
+                // (last positions 96795 and 98771), causing Debug vector
+                // assertion and Release access violation.
+                for (const std::size_t at : autoheal_m02_fixture::dense_crackle_positions(input.frames())) {
+                    input.ch[0][at] += 0.12;
                 }
             } else input.ch[0][24000]+=0.35;
             det::Case c; c.sample_rate=48000;c.channels=2;c.channels_pcm=input.ch;
@@ -3555,8 +3574,108 @@ void run_detected_cases(Bench& bench)
 
 } // namespace
 
+#if defined(_MSC_VER)
+namespace {
+void m02_diag_print_trace(const DWORD64* frames, std::size_t count, const char* label)
+{
+    static bool symbolsInitialized = false;
+    if (!symbolsInitialized) {
+        SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+        char modulePath[MAX_PATH]{};
+        GetModuleFileNameA(nullptr, modulePath, MAX_PATH);
+        std::string searchPath(modulePath);
+        const auto slash = searchPath.find_last_of("\\/");
+        if (slash != std::string::npos) searchPath.resize(slash);
+        if (!SymInitialize(GetCurrentProcess(), searchPath.c_str(), TRUE)) {
+            SymInitialize(GetCurrentProcess(), nullptr, TRUE);
+        }
+        symbolsInitialized = true;
+    }
+    std::fprintf(stderr, "AH_M02_DIAG_TRACE_BEGIN %s\n", label);
+    std::fflush(stderr);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (frames[i] == 0) continue;
+        alignas(SYMBOL_INFO) unsigned char symbolStorage[sizeof(SYMBOL_INFO) + 512]{};
+        auto* symbol = reinterpret_cast<SYMBOL_INFO*>(symbolStorage);
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = 511;
+        DWORD64 displacement = 0;
+        const bool haveSymbol = SymFromAddr(GetCurrentProcess(), frames[i], &displacement, symbol) != FALSE;
+        IMAGEHLP_LINE64 line{};
+        line.SizeOfStruct = sizeof(IMAGEHLP_LINE64);
+        DWORD lineDisplacement = 0;
+        const bool haveLine = SymGetLineFromAddr64(GetCurrentProcess(), frames[i], &lineDisplacement, &line) != FALSE;
+        std::fprintf(stderr, "  #%02zu 0x%016llx %s%s%s (line %lu)\n",
+            i, static_cast<unsigned long long>(frames[i]),
+            haveSymbol ? symbol->Name : "<unknown>",
+            haveLine ? " @ " : "",
+            haveLine ? line.FileName : "",
+            haveLine ? static_cast<unsigned long>(line.LineNumber) : 0UL);
+        std::fflush(stderr);
+    }
+    std::fprintf(stderr, "AH_M02_DIAG_TRACE_END %s\n", label);
+    std::fflush(stderr);
+}
+
+void m02_diag_walk_context(CONTEXT context, const char* label)
+{
+    STACKFRAME64 frame{};
+    frame.AddrPC.Offset = context.Rip;
+    frame.AddrPC.Mode = AddrModeFlat;
+    frame.AddrFrame.Offset = context.Rbp;
+    frame.AddrFrame.Mode = AddrModeFlat;
+    frame.AddrStack.Offset = context.Rsp;
+    frame.AddrStack.Mode = AddrModeFlat;
+    std::array<DWORD64, 48> frames{};
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, GetCurrentProcess(), GetCurrentThread(),
+                &frame, &context, nullptr, SymFunctionTableAccess64, SymGetModuleBase64, nullptr)) {
+            break;
+        }
+        if (frame.AddrPC.Offset == 0) break;
+        frames[count++] = frame.AddrPC.Offset;
+    }
+    m02_diag_print_trace(frames.data(), count, label);
+}
+
+LONG WINAPI m02_diag_unhandled_filter(EXCEPTION_POINTERS* info)
+{
+    if (info != nullptr && info->ExceptionRecord != nullptr && info->ContextRecord != nullptr) {
+        char label[96]{};
+        std::snprintf(label, sizeof(label), "unhandled_code=0x%08lx rip=0x%016llx",
+            static_cast<unsigned long>(info->ExceptionRecord->ExceptionCode),
+            static_cast<unsigned long long>(info->ContextRecord->Rip));
+        m02_diag_walk_context(*info->ContextRecord, label);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+int __cdecl m02_diag_report_hook(int reportType, char* message, int* returnValue)
+{
+    (void)returnValue;
+    if (reportType == _CRT_ASSERT) {
+        std::fprintf(stderr, "AH_M02_DIAG_ASSERT_MESSAGE %s\n", message ? message : "<null>");
+        std::fflush(stderr);
+        std::array<void*, 48> captured{};
+        const USHORT count = CaptureStackBackTrace(0, static_cast<DWORD>(captured.size()), captured.data(), nullptr);
+        std::array<DWORD64, 48> frames{};
+        for (USHORT i = 0; i < count; ++i) frames[i] = reinterpret_cast<DWORD64>(captured[i]);
+        m02_diag_print_trace(frames.data(), count, "crt_assert");
+    }
+    return FALSE;
+}
+} // namespace
+#endif
+
 int main(int argc, char** argv)
 {
+#if defined(_MSC_VER)
+    SetUnhandledExceptionFilter(&m02_diag_unhandled_filter);
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportHook2(_CRT_RPTHOOK_INSTALL, &m02_diag_report_hook);
+#endif
     std::filesystem::path outDir = std::filesystem::current_path();
     if (argc > 1 && argv[1] != nullptr && argv[1][0] != '\0') {
         outDir = std::filesystem::path(argv[1]);
@@ -3645,13 +3764,10 @@ int main(int argc, char** argv)
     }
     std::size_t violations = 0;
     for (const auto& r : bench.rows) {
-        if (r.decision == "bench_error_harness" ||
-            r.decision == "proposal_unexpectedly_repaired" ||
-            (r.common.bitexact_outside && !*r.common.bitexact_outside) ||
-            r.notes.find("unselected_records_bitexact=0") != std::string::npos ||
-            r.notes.find("right_channel_bitexact=0") != std::string::npos ||
-            r.notes.find("left_channel_bitexact=0") != std::string::npos ||
-            (r.flags.abstained.value_or(false) && r.common.bitexact_input && !*r.common.bitexact_input)) {
+        if (autoheal_m02_invariants::is_violation(r.decision, r.notes,
+                r.common.bitexact_outside.has_value(), r.common.bitexact_outside.value_or(false),
+                r.flags.abstained.value_or(false),
+                r.common.bitexact_input.has_value(), r.common.bitexact_input.value_or(false))) {
             ++violations;
             std::cerr << "mandatory invariant or harness failure: " << r.id << "\n";
         }
