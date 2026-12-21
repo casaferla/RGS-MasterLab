@@ -5,8 +5,9 @@ import QtQuick.Controls
 // DSP Chain modal confirmation grammar. No DSP or history authority.
 // The owner provides the exact current snapshot and an opaque receipt key
 // that authenticates its full instance set (not just the displayed count).
-Dialog {
+StudioProductDialog {
     id: root
+    accentColor: "#F4A340"
     objectName: "autoHealBulkReviewConfirmation"
     modal: true
     title: "Remove AutoHeal interventions"
@@ -57,7 +58,12 @@ Dialog {
     }
     function syncYes() {
         const button=standardButton(Dialog.Yes)
-        if(button)button.enabled=canConfirm
+        if (button) {
+            button.text = "Remove"
+            button.enabled = canConfirm
+        }
+        const cancel = standardButton(Dialog.No)
+        if (cancel) cancel.text = "Cancel"
     }
     onCanConfirmChanged: syncYes()
     onOpened: syncYes()
@@ -66,6 +72,7 @@ Dialog {
     contentItem: Label {
         objectName: "autoHealBulkReviewConfirmationText"
         wrapMode: Text.WordWrap
+        color: "#E6EEF0"
         text: !root.captured ? "" :
             "Remove " + root.captured.count +
             (root.captured.count===1 ? " applied intervention" : " applied interventions") +

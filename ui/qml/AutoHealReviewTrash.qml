@@ -9,6 +9,11 @@ Item {
     property color accent: "#F4A340"
     property var snapshot: ({owner:"", entries:[]})
     property string selectedId: ""
+    property double requestEpoch: 0
+    onSelectedIdChanged: requestEpoch += 1
+    onSnapshotChanged: requestEpoch += 1
+    onVisibleChanged: requestEpoch += 1
+    onEnabledChanged: requestEpoch += 1
     readonly property string ownerKey: snapshot.owner
     readonly property int entryCount: snapshot.entries.length
     readonly property int selectedIndex: indexOf(selectedId)
@@ -65,18 +70,26 @@ Item {
         selectionRequested(ownerKey,instanceId)
         return true
     }
-    function requestRestore() {
+    function captureRequest(kind) {
         const row=selectedEntry
-        if(!visible || !ownerKey || !row || row.pending || !row.restoreAllowed) return false
-        restoreRequested(ownerKey,row.instanceId)
+        if (!visible || !enabled || !ownerKey || !row || row.pending
+            || (kind !== "restore" && kind !== "audition")
+            || (kind === "restore" && !row.restoreAllowed)
+            || (kind === "audition" && !row.auditionAllowed)) return null
+        return { snapshot: snapshot, owner: ownerKey, instanceId: row.instanceId, kind: kind, epoch: requestEpoch, used: false }
+    }
+    function dispatchRequest(ticket) {
+        if (!ticket || ticket.used || ticket.epoch !== requestEpoch || ticket.snapshot !== snapshot || ticket.owner !== ownerKey
+            || ticket.instanceId !== selectedId) return false
+        const current = captureRequest(ticket.kind)
+        if (!current || current.instanceId !== ticket.instanceId) return false
+        ticket.used = true
+        if (ticket.kind === "restore") restoreRequested(ticket.owner,ticket.instanceId)
+        else auditionRequested(ticket.owner,ticket.instanceId)
         return true
     }
-    function requestAudition() {
-        const row=selectedEntry
-        if(!visible || !ownerKey || !row || row.pending || !row.auditionAllowed) return false
-        auditionRequested(ownerKey,row.instanceId)
-        return true
-    }
+    function requestRestore() { return dispatchRequest(captureRequest("restore")) }
+    function requestAudition() { return dispatchRequest(captureRequest("audition")) }
     ColumnLayout {
         anchors.fill: parent
         spacing: 6
@@ -137,7 +150,10 @@ Item {
                 text: "A/B audition"
                 enabled: root.visible && root.selectedEntry!==null
                     && root.selectedEntry.auditionAllowed && !root.selectedEntry.pending
-                onClicked: root.requestAudition()
+                property var gesture: null
+                onPressed: gesture = root.captureRequest("audition")
+                onCanceled: gesture = null
+                onClicked: { const g = gesture; gesture = null; root.dispatchRequest(g) }
             }
             Item { Layout.fillWidth: true }
             Button {
@@ -145,7 +161,10 @@ Item {
                 text: "Restore"
                 enabled: root.visible && root.selectedEntry!==null
                     && root.selectedEntry.restoreAllowed && !root.selectedEntry.pending
-                onClicked: root.requestRestore()
+                property var gesture: null
+                onPressed: gesture = root.captureRequest("restore")
+                onCanceled: gesture = null
+                onClicked: { const g = gesture; gesture = null; root.dispatchRequest(g) }
             }
         }
     }

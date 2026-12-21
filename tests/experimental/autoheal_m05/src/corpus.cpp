@@ -7,6 +7,7 @@
 #include <limits>
 #include <numeric>
 #include <sstream>
+#include <set>
 #include <utility>
 
 namespace autoheal_m05 {
@@ -1211,12 +1212,30 @@ std::vector<M05Case> build_corpus(const std::string& mode, std::uint64_t seed,
     else if (split == "holdout") split_index = 2;
     else if (split == "development") split_index = 0;
     std::vector<M05Case> out;
+    std::set<std::string> used_ids;
     auto make_seed = [&](const std::string& family, const std::string& scenario,
         double fs, int channels) {
         std::ostringstream os;
         os << seed << "|" << split << "|" << family << "|" << scenario << "|"
            << static_cast<long long>(fs) << "|" << channels;
         return fnv1a_env(os.str());
+    };
+    auto append_case = [&](const std::string& family, const std::string& scenario,
+        double fs, int channels) {
+        const auto initial_seed = make_seed(family, scenario, fs, channels);
+        // Some targeted scenarios coincide with the standard rate/channel grid.
+        // Keep the original first draw; generate an independent deterministic
+        // signal for every subsequent occurrence, never relabel identical PCM.
+        for (std::size_t occurrence = 0; occurrence < 64; ++occurrence) {
+            const auto case_seed = occurrence == 0 ? initial_seed :
+                fnv1a_env(std::to_string(initial_seed) + "|repeat|" + std::to_string(occurrence));
+            auto c = build_case(family, scenario, split, split_index, fs, channels, case_seed);
+            if (used_ids.insert(c.id).second) {
+                out.push_back(std::move(c));
+                return;
+            }
+        }
+        throw std::runtime_error("M05 unique case seed exhausted");
     };
     auto add_family = [&](const std::string& family) {
         const auto generic = generic_scenarios(family);
@@ -1229,8 +1248,7 @@ std::vector<M05Case> build_corpus(const std::string& mode, std::uint64_t seed,
                 const std::size_t idx = r * 2U + static_cast<std::size_t>(chidx);
                 const std::string scenario = generic[(idx + split_index * 2U) % generic.size()];
                 const double fs = kRates[r];
-                out.push_back(build_case(family, scenario, split, split_index, fs, channels,
-                    make_seed(family, scenario, fs, channels)));
+                append_case(family, scenario, fs, channels);
             }
         }
         auto add_tier = [&](const std::vector<std::string>& tier, std::size_t rate_offset) {
@@ -1243,8 +1261,7 @@ std::vector<M05Case> build_corpus(const std::string& mode, std::uint64_t seed,
                     scenario.find("stereo_diff") != std::string::npos)
                     channels = 2;
                 const double fs = kRates[(i + rate_offset + split_index) % kRates.size()];
-                out.push_back(build_case(family, scenario, split, split_index, fs, channels,
-                    make_seed(family, scenario, fs, channels)));
+                append_case(family, scenario, fs, channels);
             }
         };
         add_tier(targeted, 0U);

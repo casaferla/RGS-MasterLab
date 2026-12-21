@@ -278,21 +278,26 @@ std::string fmt_ratio(int num, int den) {
     return format_num(static_cast<double>(num) / static_cast<double>(den), 6);
 }
 
-bool coverage_ok(const EvalBundle& cal, const EvalBundle& hold) {
-    for (const auto& family : kCoreFamilies) {
-        for (const auto* b : {&cal, &hold}) {
-            std::set<double> rates;
-            std::set<int> channels;
-            for (const auto& c : b->cases) {
-                if (c.family != family) continue;
-                rates.insert(c.fs);
-                channels.insert(c.channels);
+bool coverage_ok(const EvalBundle& dev, const EvalBundle& cal, const EvalBundle& hold,
+    const std::string& mode) {
+    std::set<std::string> ids;
+    std::size_t total = 0;
+    for (const auto* b : {&dev, &cal, &hold}) {
+        for (const auto& c : b->cases) {
+            if (!ids.insert(c.id).second) return false;
+            ++total;
+        }
+        for (const auto& family : kFamilies) {
+            for (double r : kRates) {
+                for (int ch : {1, 2}) {
+                    if (std::none_of(b->cases.begin(), b->cases.end(), [&](const auto& c) {
+                        return c.family == family && c.fs == r && c.channels == ch;
+                    })) return false;
+                }
             }
-            for (double r : kRates) if (!rates.count(r)) return false;
-            if (!channels.count(1) || !channels.count(2)) return false;
         }
     }
-    return true;
+    return total == (mode == "standard" ? 426U : 558U);
 }
 
 std::string build_report(const Cli& cli, const std::map<std::string, Thresholds>& thresholds,
@@ -564,7 +569,7 @@ int main(int argc, char** argv) {
             "test-only injected algorithmic violation for exit-code verification"});
     }
 
-    const bool mandatory_ok = coverage_ok(cal, hold);
+    const bool mandatory_ok = coverage_ok(dev, cal, hold, cli.mode);
     std::vector<CaseEvaluation> all_evals;
     all_evals.reserve(dev.evaluations.size() + cal.evaluations.size() + hold.evaluations.size());
     for (const auto& ev : dev.evaluations) all_evals.push_back(ev);
@@ -614,7 +619,7 @@ int main(int argc, char** argv) {
         const auto& t = thresholds.at(family);
         auto f = blank(header.size());
         f[0] = "threshold"; f[2] = family; f[5] = "PASS";
-        f[16] = format_num(t.review, 12); f[17] = format_num(t.repair, 12);
+        f[17] = format_num(t.review, 12); f[18] = format_num(t.repair, 12);
         write_row(csv, f);
     }
     for (const auto& ev : all_evals) {

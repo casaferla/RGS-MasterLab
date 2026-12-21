@@ -1,3 +1,7 @@
+# 2026-12-21 — Chat Operativa 169, CI711 recovery candidate
+- CI710 completed FAILURE ([run 50901320165](https://github.com/casaferla/RGS-MasterLab/actions/runs/50901320165)), exact parent 53e04b6fdadda688006918ff42ccbb716bd9790a. Product compilation and cold smoke succeeded; packaged cumulative AutoHeal Standard failed (29 PASS, 1 FAIL). [Recovery and residuals](CI711_RECOVERY_RESIDUALS_20261221.md) records actual native Standard/Extended local evidence, scoped UI changes and unresolved findings.
+- Single coherent NON-FQ candidate; no claim of Windows validation before exact CI. Shared MBEQ kernel/Apply existing gates requested. No new productive admission, all HOLDs and O2-P1 unchanged; no main/FQ/PR/physical listening, no Copilot or background monitoring.
+
 # 2026-12-21 — Chat Operativa 168, CI710 cumulative candidate
 - CI709 green ([run 50693991786](https://github.com/casaferla/RGS-MasterLab/actions/runs/50693991786)), exact parent 8d1330079d215b24fdfbf7bce34fc953c95da9a3. See [CI710 candidate scope and remaining findings](CI710_CUMULATIVE_709_FINDINGS_20261221.md).
 - M04/M05 cumulative QA and selected 709 fixes; no productive experimental admission, no main/FQ/physical listening. Single-Writer exact lease; one promotion then stop. Candidate is not qualified by prior green.

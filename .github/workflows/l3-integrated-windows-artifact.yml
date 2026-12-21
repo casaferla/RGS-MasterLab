@@ -1490,7 +1490,15 @@ jobs:
           $out=Join-Path $env:RUNNER_TEMP ('ah-cumulative-standard-' + [guid]::NewGuid().ToString('N'))
           & (Join-Path $stage 'Run-AutoHeal-Cumulative-QA.ps1') -Mode Standard -OutputDirectory $out -ArtifactRoot $stage -Seed 709
           $code=$LASTEXITCODE
-          if ($code -ne 0) { throw "AUTOHEAL_CUMULATIVE_STANDARD_FAILED=$code" }
+          if ($code -ne 0) {
+            $results = Join-Path $out 'results.csv'
+            if (Test-Path -LiteralPath $results) {
+              Import-Csv -LiteralPath $results | Where-Object { $_.status -in @('FAIL','UNAVAILABLE') } |
+                Select-Object -First 12 category,check,module,status,exit_code,detail |
+                Format-List | Out-String -Width 180 | Write-Host
+            }
+            throw "AUTOHEAL_CUMULATIVE_STANDARD_FAILED=$code"
+          }
           foreach ($file in @('report.txt','results.csv','summary.json','provenance.json','hashes.json','findings.json','session_manifest.json','local_dry/local_dry_summary.json','m02/AUTOHEAL_M02_RESULTS.csv','m03/AUTOHEAL_M03_RESULTS.csv')) {
             if (!(Test-Path -LiteralPath (Join-Path $out $file))) { throw "AUTOHEAL_CUMULATIVE_STANDARD_MISSING=$file" }
           }
@@ -1818,6 +1826,9 @@ jobs:
         with:
           name: l3-windows-artifact-diagnostics
           path: |
+            ${{ runner.temp }}/ah-cumulative-standard-*/results.csv
+            ${{ runner.temp }}/ah-cumulative-standard-*/summary.json
+            ${{ runner.temp }}/ah-cumulative-standard-*/m05/summary.json
             ${{ runner.temp }}/l3-artifact-build.log
             ${{ runner.temp }}/l3-product-sccache.txt
             ${{ runner.temp }}/rp-o2-recorded-music.json

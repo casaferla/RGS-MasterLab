@@ -141,8 +141,10 @@ CaseEvaluation finalize_evaluation(const M05Case& c, const Detection& d, const T
     ev.elapsed_ms = elapsed_ms;
     const auto n = c.frames();
     const std::size_t chn = static_cast<std::size_t>(c.channels);
-    const bool shape = ev.output.ch.size() == chn && ev.output.ch.size() > 0 &&
-        ev.output.ch[0].size() == n;
+    const bool shape = ev.output.fs == c.fs && chn > 0 &&
+        c.input.size() == chn && ev.output.ch.size() == chn &&
+        std::all_of(c.input.begin(), c.input.end(), [&](const auto& plane) { return plane.size() == n; }) &&
+        std::all_of(ev.output.ch.begin(), ev.output.ch.end(), [&](const auto& plane) { return plane.size() == n; });
     ev.finite = shape && all_finite(ev.output.ch);
     // Bit-exact and changed/outside metrics.
     ev.changed_samples = 0;
