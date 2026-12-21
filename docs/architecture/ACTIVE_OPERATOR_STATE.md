@@ -1,3 +1,7 @@
+# 2026-12-21 — Chat Operativa 169, CI712 recovery candidate
+- CI711 [run 50910176062](https://github.com/casaferla/RGS-MasterLab/actions/runs/50910176062), exact c07c8b68614f964196e879ddd136ec5762ecfc85: FAILURE at 44100-Hz native AutoMatch lifecycle (four nested notifications vs one); cumulative packaged AH Standard PASS. [Root cause, correction, regression, scope](CI712_REFRESH_REENTRANCY_20261221.md). Exact CI712 outcome pending; do not credit it with parent results.
+- All existing HOLDs, default V2, O2-P1 and no physical listening/PR/main/FQ/Copilot retained. One coherent recovery promotion only.
+
 # 2026-12-21 — Chat Operativa 169, CI711 recovery candidate
 - CI710 completed FAILURE ([run 50901320165](https://github.com/casaferla/RGS-MasterLab/actions/runs/50901320165)), exact parent 53e04b6fdadda688006918ff42ccbb716bd9790a. Product compilation and cold smoke succeeded; packaged cumulative AutoHeal Standard failed (29 PASS, 1 FAIL). [Recovery and residuals](CI711_RECOVERY_RESIDUALS_20261221.md) records actual native Standard/Extended local evidence, scoped UI changes and unresolved findings.
 - Single coherent NON-FQ candidate; no claim of Windows validation before exact CI. Shared MBEQ kernel/Apply existing gates requested. No new productive admission, all HOLDs and O2-P1 unchanged; no main/FQ/PR/physical listening, no Copilot or background monitoring.

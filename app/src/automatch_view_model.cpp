@@ -102,7 +102,7 @@ QString AutoMatchViewModel::processing_profile_key()const {
     return profile_preference_->key();
 }
 bool AutoMatchViewModel::toggleProcessingProfile(const QString& key) {
-    if(!owner()||!processing_profiles_available())return false;
+    if(!owner()||refreshing_||!processing_profiles_available())return false;
     if(!profile_preference_->toggle(key))return false;
     emit changed();
     return true;
@@ -211,20 +211,30 @@ bool AutoMatchViewModel::listenTransfer()
 }
 bool AutoMatchViewModel::stopTransferListening()
 {
+    if(!owner()||refreshing_)return false;
+    return stop_transfer_listening_impl();
+}
+bool AutoMatchViewModel::stop_transfer_listening_impl()
+{
     if(!owner())return false;
     const auto result=selector_.end_private_transfer_audition();
     transfer_text_=result?QStringLiteral("Candidate ready. SOURCE audition restored."):
         QString::fromStdString(result.error()->message());
-    emit changed();return static_cast<bool>(result);
+    if(!refreshing_)emit changed();
+    return static_cast<bool>(result);
 }
 void AutoMatchViewModel::discardTransfer()
 {
-    if(!owner()||publishing_)return;
-    if(transfer_listening()&&!stopTransferListening())return;
+    if(!owner()||publishing_||refreshing_)return;
+    discard_transfer_impl();
+}
+void AutoMatchViewModel::discard_transfer_impl()
+{
+    if(transfer_listening()&&!stop_transfer_listening_impl())return;
     if(transfer_cancel_)transfer_cancel_->store(true,std::memory_order_release);
     transfer_candidate_.reset();
     transfer_text_=QStringLiteral("Transfer discarded.");
-    emit changed();
+    if(!refreshing_)emit changed();
 }
 bool AutoMatchViewModel::applyTransfer()
 {
@@ -252,13 +262,13 @@ void AutoMatchViewModel::poll_transfer()
     if((transfer_busy()||transfer_ready())&&
        gold_.selection_revision()!=transfer_reference_revision_) {
         if(transfer_cancel_)transfer_cancel_->store(true,std::memory_order_release);
-        if(transfer_listening()&&!stopTransferListening())return;
+        if(transfer_listening()&&!stop_transfer_listening_impl())return;
         transfer_candidate_.reset();
         transfer_text_=QStringLiteral("Transfer expired: reference changed.");
     }
     if(transfer_candidate_&&!product_.upstream.project.private_manual_match_transfer_owner_current(
         transfer_candidate_->capture())) {
-        if(transfer_listening()&&!stopTransferListening())return;
+        if(transfer_listening()&&!stop_transfer_listening_impl())return;
         transfer_candidate_.reset();
         transfer_text_=QStringLiteral("Transfer expired: project changed.");
     }
@@ -861,7 +871,9 @@ bool AutoMatchViewModel::can_balance()const
 {
     // An authenticated current measurement, not an available Undo action,
     // is the prerequisite for Balance. Undo is a separate transaction.
-    if(!owner()||refreshing_||!can_start()||can_adopt()||!direct_ordinary_product_)return false;
+    // The final changed() signal exposes a coherent snapshot for bindings,
+    // but remains inside the non-reentrant refresh transaction.
+    if(!owner()||(refreshing_&&!refresh_snapshot_ready_)||!can_start()||can_adopt()||!direct_ordinary_product_)return false;
     auto rows=global_actual_match();
     if(rows.size()!=5)rows=global_unchanged_match();
     if(rows.size()!=5)rows=restored_global_match();
@@ -875,7 +887,7 @@ bool AutoMatchViewModel::can_balance()const
 }
 bool AutoMatchViewModel::startBalance()
 {
-    if(!can_balance())return false;
+    if(!owner()||refreshing_||!can_balance())return false;
     return start_impl(1.0,1.0,1.0,1.0,1.0,0.0,true,true,true);
 }
 bool AutoMatchViewModel::startDomain(int domain)
@@ -1268,7 +1280,6 @@ int AutoMatchViewModel::evaluating_domain_mask()const {
 }
 void AutoMatchViewModel::refresh() {
     if(!owner()||publishing_||refreshing_)return;
-    {
     const QScopedValueRollback<bool> refreshGuard(refreshing_,true);
     refresh_offline_playback();
     if(retirePreviousProject_){
@@ -1276,7 +1287,7 @@ void AutoMatchViewModel::refresh() {
         // readback or verification while replacement is being retired.
         action_.cancel();
         canonicalAction_->cancel();
-        if(transfer_busy()||transfer_ready())discardTransfer();
+        if(transfer_busy()||transfer_ready())discard_transfer_impl();
     }
     action_.poll();
     canonicalAction_->poll();
@@ -1306,7 +1317,9 @@ void AutoMatchViewModel::refresh() {
     }
     if(!action_.busy()&&!canonicalAction_->busy()&&!transfer_busy()&&!retirePreviousProject_)timer_.stop();
     else if(!timer_.isActive())timer_.start();
-    } // restore refreshing_ before notifying availability bindings
+    // Readiness bindings may inspect the finalized state synchronously.
+    // Keep the command/poll guard alive until every direct observer returns.
+    const QScopedValueRollback<bool> snapshotGuard(refresh_snapshot_ready_,true);
     emit changed();
 }
 } // namespace rgsml::app

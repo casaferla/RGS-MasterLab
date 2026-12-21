@@ -246,6 +246,8 @@ private:
     QString transfer_text_;
     std::uint64_t transfer_reference_revision_{};
     void poll_transfer();
+    bool stop_transfer_listening_impl();
+    void discard_transfer_impl();
     QTimer timer_;
     // Monotonic wall clock for this actual Product search, distinct from
     // native phase-duration accounting and later M13 verification.
@@ -256,5 +258,8 @@ private:
     std::uint64_t amount_revision_{};
     bool publishing_{};
     bool refreshing_{};
+    // True only during final changed(), never during mutation/polling.
+    // This is read permission for Balance, not command admission.
+    bool refresh_snapshot_ready_{};
 };
 } // namespace rgsml::app

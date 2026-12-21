@@ -2572,15 +2572,28 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
                 });
                 if(allComparable&&vm.can_start()) {
                     QVERIFY(vm.can_balance());
-                    bool notified=false, notifiedBalance=false;
+                    unsigned notifications=0U;
+                    bool notifiedBalance=false,nestedBalance=false;
+                    const auto balanceOwner=fanout.current_owner_snapshot();
+                    QVERIFY(balanceOwner);
                     auto observation=QObject::connect(&vm,&app::AutoMatchViewModel::changed,&vm,[&](){
-                        notified=true; notifiedBalance=vm.can_balance();
-                    });
+                        ++notifications;
+                        if(notifications==1U){
+                            notifiedBalance=vm.can_balance();
+                            nestedBalance=vm.startBalance();
+                        }
+                        if(notifications<4U)vm.refresh();
+                    },Qt::DirectConnection);
                     vm.refresh();
                     QObject::disconnect(observation);
-                    QVERIFY(notified);
-                    QCOMPARE(notifiedBalance,vm.can_balance());
+                    QCOMPARE(notifications,1U);
                     QVERIFY(notifiedBalance);
+                    QVERIFY(!nestedBalance);
+                    QCOMPARE(notifiedBalance,vm.can_balance());
+                    const auto unchangedOwner=fanout.current_owner_snapshot();
+                    QVERIFY(unchangedOwner&&unchangedOwner->epoch==balanceOwner->epoch);
+                    QVERIFY(!vm.busy()&&ids()==afterIds);
+                    QVERIFY(session.selector.processed_realization_snapshot()==afterPcm);
                 }
                 QStringList scores;
                 for(const auto& item:global){
@@ -2961,11 +2974,16 @@ void ProjectSessionTest::nativeMeasuredWinnerUsesRealQtM12AndM13()
         QVERIFY(ids()==initialIds&&session.selector.processed_realization_snapshot()==initialPcm);
         if(canonicalVmSmoke){
             bool nestedStart=false;
+            const auto beforeReentry=fanout.current_owner_snapshot();
+            QVERIFY(beforeReentry);
+            const auto beforeReentryError=vm.error_text();
             QCOMPARE(refreshWithReentry([&]{nestedStart=vm.startProduct(0.8,0.9,0.85,0.95,0.9);}),1U);
             QVERIFY(!nestedStart);
-            QVERIFY(!vm.breathing_active()&&!vm.can_cancel());
+            QVERIFY(!vm.busy()&&!vm.breathing_active()&&!vm.can_cancel());
+            QCOMPARE(vm.error_text(),beforeReentryError);
             const auto stableEpoch=fanout.current_owner_snapshot();
-            QVERIFY(stableEpoch);
+            QVERIFY(stableEpoch&&stableEpoch->epoch==beforeReentry->epoch);
+            QVERIFY(ids()==initialIds&&session.selector.processed_realization_snapshot()==initialPcm);
             QVERIFY(!vm.startDomain(-1));
             QVERIFY(!vm.startDomain(4));
             if(qEnvironmentVariableIntValue("RGSML_L3_LEGACY_ORDINARY_RECOVERY")!=1){
