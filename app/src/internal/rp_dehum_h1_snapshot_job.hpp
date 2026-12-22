@@ -62,11 +62,13 @@ public:
            static_cast<std::uint64_t>(length.value()->value())>(std::numeric_limits<std::size_t>::max)())return {};
         return static_cast<std::size_t>(length.value()->value());
     }
+    // Read-only presentation identity for pending H1 state; no measured data.
     [[nodiscard]] bool owner_current(const Selector& selector,const SourceSelectionViewModel& source,
         const Fanout& fanout,std::uint64_t revision)const
     {
         return owner_mismatch(selector,source,fanout,revision)==0;
     }
+    [[nodiscard]] const Request& stamp() const noexcept { return request_; }
     // Same exact predicate, decomposed only for diagnostic evidence.
     // No epoch or identity mismatch is made acceptable.
     [[nodiscard]] unsigned owner_mismatch(const Selector& selector,const SourceSelectionViewModel& source,

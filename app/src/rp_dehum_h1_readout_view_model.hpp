@@ -1,8 +1,10 @@
 #pragma once
 #include "internal/rp_dehum_h1_projection.hpp"
+#include "internal/ah_math_insight_qml.hpp"
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantMap>
 #include <algorithm>
 
 namespace rgsml::app {
@@ -12,6 +14,7 @@ namespace rgsml::app {
 class RpDehumH1ReadoutViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(int insightState READ insight_state NOTIFY changed)
+    Q_PROPERTY(QVariantMap insightSnapshot READ insight_snapshot NOTIFY changed)
     Q_PROPERTY(QString statusText READ status_text NOTIFY changed)
     Q_PROPERTY(QString measurementText READ measurement_text NOTIFY changed)
 public:
@@ -38,6 +41,48 @@ public:
         case State::discarding:return QStringLiteral("Dehum H1: cancelling");
         }
         return {};
+    }
+    // Structured read-only H1 observation. Pending carries real owner
+    // identity without measured bins or invented PSD values.
+    [[nodiscard]] QVariantMap insight_snapshot()const {
+        if(QThread::currentThread()!=thread())return {};
+        const auto request=coordinator_.current_request();
+        if(coordinator_.current_analysis_pending()&&request){
+            ah_insight::DehumH1ObservationInput input{};
+            input.owner={request->source_generation,request->owner_epoch};
+            input.instance=request->request_revision;
+            input.revision=request->request_revision;
+            input.pending=true;
+            const auto snapshot=ah_insight::make_dehum_h1_observation(input);
+            return snapshot?ah_insight::insight_snapshot_to_qml(*snapshot):QVariantMap{};
+        }
+        const auto projection=internal::RpDehumH1Projection::from_current(coordinator_);
+        const auto* current=coordinator_.current();
+        if(!projection||!current)return {};
+        const auto& scope=projection->scope();
+        const auto length=scope.region.length();
+        const auto* frames=length.value();
+        if(!frames||frames->value()<=0||scope.region.begin().value()<0)return {};
+        const auto& rows=current->channels();
+        if(rows.empty()||rows.size()>2)return {};
+        ah_insight::DehumH1ObservationInput input{};
+        input.owner={scope.source_generation,scope.owner_epoch};
+        input.instance=scope.request_revision;
+        input.revision=scope.request_revision;
+        input.absolute_begin=static_cast<std::size_t>(scope.region.begin().value());
+        input.frame_count=static_cast<std::size_t>(frames->value());
+        input.sample_rate_hz=static_cast<double>(scope.native_format.sample_rate().value());
+        input.bin_spacing_hz=projection->bin_spacing_hz();
+        input.channels.reserve(rows.size());
+        for(const auto& row:rows){
+            ah_insight::DehumH1ChannelInput channel;
+            channel.bins.reserve(row.bins.size());
+            for(const auto& bin:row.bins)
+                channel.bins.push_back({bin.requested_hz,bin.measured_bin_hz,bin.one_sided_psd});
+            input.channels.push_back(std::move(channel));
+        }
+        const auto snapshot=ah_insight::make_dehum_h1_observation(input);
+        return snapshot?ah_insight::insight_snapshot_to_qml(*snapshot):QVariantMap{};
     }
     [[nodiscard]] QString measurement_text()const {
         if(QThread::currentThread()!=thread())return {};
@@ -72,16 +117,20 @@ public:
     }
     void refresh(){
         if(QThread::currentThread()!=thread())return;
-        const auto status=status_text(),measurement=measurement_text();
+        const auto status=status_text(),measurement=measurement_text(),
+            snapshot=insight_snapshot();
         const auto insight=insight_state();
-        if(status==lastStatus_&&measurement==lastMeasurement_&&insight==lastInsight_)return;
-        lastStatus_=status;lastMeasurement_=measurement;lastInsight_=insight;emit changed();
+        if(status==lastStatus_&&measurement==lastMeasurement_&&insight==lastInsight_&&
+           snapshot==lastSnapshot_)return;
+        lastStatus_=status;lastMeasurement_=measurement;lastInsight_=insight;
+        lastSnapshot_=snapshot;emit changed();
     }
 signals:
     void changed();
 private:
     const Coordinator& coordinator_;
     QString lastStatus_,lastMeasurement_;
+    QVariantMap lastSnapshot_;
     int lastInsight_{};
 };
 } // namespace rgsml::app

@@ -1,0 +1,568 @@
+
+#pragma once
+
+// AH-02 presentation-only projection for the 80-schema AutoHeal Math Insight
+// inventory. No DSP command, audition, repair or admission authority.
+// Native owners supply already measured/committed evidence; unsupported,
+// unverified, missing, nonfinite or stale evidence is explicitly refused.
+#include "ah_math_insight_registry.hpp"
+#include "ah_insight_projection.hpp"
+
+#include <cstdio>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace rgsml::app::ah_insight {
+
+enum class InsightState {
+    unavailable,
+    observation_pending,
+    observation_ready,
+    detected,
+    proposed,
+    review_only,
+    applied,
+    verification,
+    bypassed,
+    historical,
+    review_vetoed,
+    review_restored,
+    rejected,
+    abstained
+};
+
+[[nodiscard]] inline const char* insight_state_name(InsightState state) noexcept {
+    switch (state) {
+    case InsightState::unavailable: return "unavailable";
+    case InsightState::observation_pending: return "observation_pending";
+    case InsightState::observation_ready: return "observation_ready";
+    case InsightState::detected: return "detected";
+    case InsightState::proposed: return "proposed";
+    case InsightState::review_only: return "review_only";
+    case InsightState::applied: return "applied";
+    case InsightState::verification: return "verification";
+    case InsightState::bypassed: return "bypassed";
+    case InsightState::historical: return "historical";
+    case InsightState::review_vetoed: return "review_vetoed";
+    case InsightState::review_restored: return "review_restored";
+    case InsightState::rejected: return "rejected";
+    case InsightState::abstained: return "abstained";
+    }
+    return "unavailable";
+}
+
+[[nodiscard]] inline constexpr bool is_repair_applied(InsightState state) noexcept {
+    // Only actual committed intervention_applied is an executed repair.
+    // review_restored is retained review history, not a new execution.
+    return state == InsightState::applied;
+}
+
+[[nodiscard]] inline constexpr bool is_observation_state(InsightState state) noexcept {
+    return state == InsightState::observation_pending ||
+        state == InsightState::observation_ready ||
+        state == InsightState::detected ||
+        state == InsightState::verification;
+}
+
+[[nodiscard]] inline constexpr bool is_diagnostic_or_pending(InsightState state) noexcept {
+    return is_observation_state(state) || state == InsightState::unavailable;
+}
+
+enum class ParameterUnit {
+    none,
+    normalized_fs,
+    hertz,
+    fs2_per_hz,
+    frames,
+    dimensionless,
+    percent,
+    bits
+};
+
+[[nodiscard]] inline const char* parameter_unit_name(ParameterUnit unit) noexcept {
+    switch (unit) {
+    case ParameterUnit::none: return "none";
+    case ParameterUnit::normalized_fs: return "FS";
+    case ParameterUnit::hertz: return "Hz";
+    case ParameterUnit::fs2_per_hz: return "FS^2/Hz";
+    case ParameterUnit::frames: return "frames";
+    case ParameterUnit::dimensionless: return "1";
+    case ParameterUnit::percent: return "%";
+    case ParameterUnit::bits: return "bits";
+    }
+    return "none";
+}
+
+struct InsightParameter final {
+    std::string name;
+    std::string channel;
+    double value{};
+    ParameterUnit unit{ParameterUnit::none};
+    bool finite{};
+    bool operator==(const InsightParameter&) const = default;
+};
+
+struct InsightInterval final {
+    Id first{};
+    Id end{}; // half-open source frames
+    Id channel_mask{};
+    bool operator==(const InsightInterval&) const = default;
+};
+
+struct InsightSnapshot final {
+    std::string schema_id;
+    Mapping mapping; // stable diagram ID and optional intervention ID
+    RunKey owner{};
+    Id instance{};
+    Id revision{};
+    InsightState state{InsightState::unavailable};
+    bool repair_applied{};
+    bool stale{};
+    std::optional<InsightInterval> interval;
+    std::vector<InsightParameter> parameters;
+    std::string source_symbol;
+    std::string status;
+    bool operator==(const InsightSnapshot&) const = default;
+};
+
+[[nodiscard]] inline std::string channel_label(std::size_t channel, std::size_t channels) {
+    if (channels == 1) return "C";
+    if (channels == 2) return channel == 0 ? "L" : channel == 1 ? "R" : "";
+    return {};
+}
+
+[[nodiscard]] inline bool valid_interval(const InsightInterval& interval) noexcept {
+    return interval.first < interval.end && interval.channel_mask != 0;
+}
+
+[[nodiscard]] inline bool finite_parameter(const InsightParameter& p) noexcept {
+    return !p.name.empty() && p.finite && std::isfinite(p.value) &&
+        p.unit != ParameterUnit::none;
+}
+
+// Verified association definitions. These are the only runtime bindings
+// admitted by this presentation layer in AH-02; the remaining schemas stay
+// classified and are explicitly refused as live event mappings.
+struct VerifiedBinding final {
+    const char* schema_id;
+    Mapping mapping;
+    const char* source_symbol;
+    ParameterUnit primary_unit;
+    bool observation;
+    bool applied;
+};
+
+inline constexpr std::array<VerifiedBinding, 3> kVerifiedBindings{{
+    {"DC-01", {"DC-01", ""}, "dsp::observe_dc_mean / RpRestorationObservation::from_dc",
+        ParameterUnit::normalized_fs, true, false},
+    {"DC-02", {"DC-02", "stored-dc"},
+        "dsp::materialize_stored_dc_window_cancellable / RpOrdinaryProjectCommit::AppliedDcReceipt",
+        ParameterUnit::normalized_fs, false, true},
+    {"DH-01", {"DH-01", ""}, "analysis::observe_dehum_h1 / RpDehumH1Projection",
+        ParameterUnit::fs2_per_hz, true, false}
+}};
+
+[[nodiscard]] inline const VerifiedBinding* verified_binding(std::string_view id) noexcept {
+    for (const auto& binding : kVerifiedBindings)
+        if (binding.schema_id == id) return &binding;
+    return nullptr;
+}
+
+// Returns an empty string when valid, otherwise a stable rejection reason.
+[[nodiscard]] inline std::string validate_snapshot(const InsightSnapshot& snapshot) {
+    const auto* schema = find_schema(snapshot.schema_id);
+    if (!schema) return "unknown_schema";
+    if (snapshot.owner.generation == 0 || snapshot.owner.run == 0)
+        return "invalid_owner";
+    if (snapshot.state == InsightState::unavailable) {
+        if (snapshot.repair_applied) return "unavailable_cannot_be_applied";
+        if (!snapshot.parameters.empty()) return "unavailable_parameters";
+        return {};
+    }
+    const auto* binding = verified_binding(snapshot.schema_id);
+    if (!binding || schema->classification != SchemaClassification::verified)
+        return "unverified_schema";
+    if (snapshot.mapping != binding->mapping)
+        return "mapping_mismatch";
+    if (snapshot.repair_applied != is_repair_applied(snapshot.state))
+        return "repair_state_mismatch";
+    if (snapshot.state == InsightState::observation_pending) {
+        if (!binding->observation) return "pending_not_observation";
+        if (!snapshot.parameters.empty()) return "pending_parameters";
+        if (snapshot.interval) return "pending_interval";
+        if (snapshot.repair_applied) return "pending_applied";
+        return {};
+    }
+    if (snapshot.state == InsightState::observation_ready ||
+        snapshot.state == InsightState::detected ||
+        snapshot.state == InsightState::verification) {
+        if (!binding->observation) return "observation_mapping_only";
+        if (snapshot.repair_applied) return "observation_cannot_be_applied";
+    } else if (snapshot.state == InsightState::applied) {
+        if (!binding->applied || !snapshot.repair_applied)
+            return "applied_requires_committed_receipt";
+    } else if (snapshot.state == InsightState::proposed ||
+               snapshot.state == InsightState::review_only ||
+               snapshot.state == InsightState::bypassed ||
+               snapshot.state == InsightState::historical ||
+               snapshot.state == InsightState::review_vetoed ||
+               snapshot.state == InsightState::review_restored ||
+               snapshot.state == InsightState::rejected ||
+               snapshot.state == InsightState::abstained) {
+        if (snapshot.repair_applied) return "non_applied_state_claims_repair";
+    } else {
+        return "invalid_state";
+    }
+    if (!snapshot.interval || !valid_interval(*snapshot.interval))
+        return "invalid_interval";
+    if (snapshot.parameters.empty()) return "missing_parameters";
+    for (const auto& parameter : snapshot.parameters) {
+        if (!finite_parameter(parameter)) return "invalid_parameter";
+        if (parameter.unit != binding->primary_unit &&
+            !(snapshot.schema_id == "DH-01" &&
+              (parameter.unit == ParameterUnit::hertz ||
+               parameter.unit == ParameterUnit::fs2_per_hz)))
+            return "parameter_unit_mismatch";
+        if (snapshot.schema_id == "DC-01" || snapshot.schema_id == "DC-02") {
+            if (parameter.channel.empty()) return "missing_channel";
+        }
+    }
+    // Channel mask and per-channel evidence must agree for the two DC
+    // associations. H1 uses the same mask for every channel row.
+    if (snapshot.schema_id == "DC-01" || snapshot.schema_id == "DC-02") {
+        Id seen = 0;
+        for (const auto& parameter : snapshot.parameters) {
+            if (parameter.channel == "C") seen |= Id{1};
+            else if (parameter.channel == "L") seen |= Id{1};
+            else if (parameter.channel == "R") seen |= Id{2};
+            else return "invalid_channel";
+        }
+        if (seen == 0 || seen != snapshot.interval->channel_mask)
+            return "channel_mask_mismatch";
+    }
+    return {};
+}
+
+[[nodiscard]] inline bool is_live(const InsightSnapshot& snapshot) noexcept {
+    return !snapshot.stale && validate_snapshot(snapshot).empty();
+}
+
+// O1 descriptive observation builder. Pending never fabricates a number.
+struct DcObservationInput final {
+    RunKey owner{};
+    Id instance{};
+    Id revision{};
+    bool pending{};
+    std::size_t channel_count{};
+    std::array<std::optional<double>, 2> means_fs{};
+    Id first{};
+    Id end{};
+};
+[[nodiscard]] inline std::optional<InsightSnapshot> make_dc_observation(
+    const DcObservationInput& input)
+{
+    if (input.owner.generation == 0 || input.owner.run == 0 || input.instance == 0)
+        return std::nullopt;
+    InsightSnapshot snapshot;
+    snapshot.schema_id = "DC-01";
+    snapshot.mapping = {"DC-01", ""};
+    snapshot.owner = input.owner;
+    snapshot.instance = input.instance;
+    snapshot.revision = input.revision;
+    snapshot.source_symbol = "dsp::observe_dc_mean";
+    if (input.pending) {
+        snapshot.state = InsightState::observation_pending;
+        snapshot.status = "DC observation pending - no measurement or correction";
+        return validate_snapshot(snapshot).empty() ? std::optional<InsightSnapshot>{std::move(snapshot)}
+                                                   : std::nullopt;
+    }
+    if (input.channel_count != 1 && input.channel_count != 2)
+        return std::nullopt;
+    if (input.first >= input.end) return std::nullopt;
+    std::vector<InsightParameter> parameters;
+    Id mask = 0;
+    for (std::size_t channel = 0; channel < input.channel_count; ++channel) {
+        if (!input.means_fs[channel]) return std::nullopt;
+        const double value = *input.means_fs[channel];
+        if (!std::isfinite(value)) return std::nullopt;
+        mask |= Id{1} << channel;
+        parameters.push_back({"dc_mean", channel_label(channel, input.channel_count),
+            value, ParameterUnit::normalized_fs, true});
+    }
+    snapshot.state = InsightState::observation_ready;
+    snapshot.status = "O1 observation only - no correction applied";
+    snapshot.interval = InsightInterval{input.first, input.end, mask};
+    snapshot.parameters = std::move(parameters);
+    return validate_snapshot(snapshot).empty() ? std::optional<InsightSnapshot>{std::move(snapshot)}
+                                               : std::nullopt;
+}
+
+// H1 diagnostic observation builder. Each parameter is an actual measured
+// value with explicit units/channel/frame support; no PSD is invented.
+struct DehumH1BinInput final {
+    double requested_hz{};
+    double measured_bin_hz{};
+    double one_sided_psd{};
+};
+struct DehumH1ChannelInput final {
+    std::vector<DehumH1BinInput> bins;
+};
+struct DehumH1ObservationInput final {
+    RunKey owner{};
+    Id instance{};
+    Id revision{};
+    bool pending{};
+    std::size_t absolute_begin{};
+    std::size_t frame_count{};
+    double sample_rate_hz{};
+    double bin_spacing_hz{};
+    std::vector<DehumH1ChannelInput> channels;
+};
+[[nodiscard]] inline std::optional<InsightSnapshot> make_dehum_h1_observation(
+    const DehumH1ObservationInput& input)
+{
+    if (input.owner.generation == 0 || input.owner.run == 0 || input.instance == 0)
+        return std::nullopt;
+    InsightSnapshot snapshot;
+    snapshot.schema_id = "DH-01";
+    snapshot.mapping = {"DH-01", ""};
+    snapshot.owner = input.owner;
+    snapshot.instance = input.instance;
+    snapshot.revision = input.revision;
+    snapshot.source_symbol = "analysis::observe_dehum_h1";
+    if (input.pending) {
+        snapshot.state = InsightState::observation_pending;
+        snapshot.status = "H1 observation pending - no analysis or correction";
+        return validate_snapshot(snapshot).empty() ? std::optional<InsightSnapshot>{std::move(snapshot)}
+                                                   : std::nullopt;
+    }
+    if (input.channels.empty() || input.channels.size() > 2 || input.frame_count == 0 ||
+        !std::isfinite(input.sample_rate_hz) || input.sample_rate_hz <= 0.0 ||
+        !std::isfinite(input.bin_spacing_hz) || input.bin_spacing_hz <= 0.0 ||
+        input.absolute_begin > (std::numeric_limits<Id>::max)() - input.frame_count)
+        return std::nullopt;
+    const auto reference_size = input.channels.front().bins.size();
+    if (reference_size == 0) return std::nullopt;
+    std::vector<InsightParameter> parameters;
+    Id mask = 0;
+    for (std::size_t channel = 0; channel < input.channels.size(); ++channel) {
+        const auto& bins = input.channels[channel].bins;
+        if (bins.size() != reference_size) return std::nullopt;
+        mask |= Id{1} << channel;
+        const auto label = channel_label(channel, input.channels.size());
+        for (std::size_t i = 0; i < bins.size(); ++i) {
+            const auto& bin = bins[i];
+            if (!std::isfinite(bin.requested_hz) || bin.requested_hz <= 0.0 ||
+                !std::isfinite(bin.measured_bin_hz) || bin.measured_bin_hz <= 0.0 ||
+                !std::isfinite(bin.one_sided_psd) || bin.one_sided_psd < 0.0)
+                return std::nullopt;
+            if (channel != 0 && (bin.requested_hz != input.channels[0].bins[i].requested_hz ||
+                bin.measured_bin_hz != input.channels[0].bins[i].measured_bin_hz))
+                return std::nullopt;
+            parameters.push_back({"requested_hz", label, bin.requested_hz,
+                ParameterUnit::hertz, true});
+            parameters.push_back({"measured_bin_hz", label, bin.measured_bin_hz,
+                ParameterUnit::hertz, true});
+            parameters.push_back({"one_sided_psd", label, bin.one_sided_psd,
+                ParameterUnit::fs2_per_hz, true});
+        }
+    }
+    snapshot.state = InsightState::observation_ready;
+    snapshot.status = "H1 observation only - no causal inference or correction";
+    snapshot.interval = InsightInterval{static_cast<Id>(input.absolute_begin),
+        static_cast<Id>(input.absolute_begin + input.frame_count), mask};
+    snapshot.parameters = std::move(parameters);
+    return validate_snapshot(snapshot).empty() ? std::optional<InsightSnapshot>{std::move(snapshot)}
+                                               : std::nullopt;
+}
+
+// DC-02 only from an authenticated committed receipt projection. A caller
+// cannot manufacture applied state from an observation or pending input.
+struct DcAppliedInput final {
+    RunKey owner{};
+    Id instance{};
+    Id revision{};
+    std::size_t channel_count{};
+    std::array<double, 2> stored_offset_fs{};
+    std::array<bool, 2> changed_samples{};
+    Id first{};
+    Id end{};
+    bool actual_committed_receipt{};
+    bool stale{};
+};
+[[nodiscard]] inline std::optional<InsightSnapshot> make_dc_applied(
+    const DcAppliedInput& input)
+{
+    if (!input.actual_committed_receipt || input.owner.generation == 0 ||
+        input.owner.run == 0 || input.instance == 0)
+        return std::nullopt;
+    if (input.channel_count != 1 && input.channel_count != 2)
+        return std::nullopt;
+    if (input.first >= input.end) return std::nullopt;
+    std::vector<InsightParameter> parameters;
+    Id mask = 0;
+    for (std::size_t channel = 0; channel < input.channel_count; ++channel) {
+        const double offset = input.stored_offset_fs[channel];
+        if (!std::isfinite(offset)) return std::nullopt;
+        const bool nonzero = offset != 0.0;
+        if (nonzero != input.changed_samples[channel]) return std::nullopt;
+        if (nonzero) {
+            mask |= Id{1} << channel;
+            parameters.push_back({"stored_offset", channel_label(channel, input.channel_count),
+                offset, ParameterUnit::normalized_fs, true});
+        }
+    }
+    if (mask == 0) return std::nullopt;
+    InsightSnapshot snapshot;
+    snapshot.schema_id = "DC-02";
+    snapshot.mapping = {"DC-02", "stored-dc"};
+    snapshot.owner = input.owner;
+    snapshot.instance = input.instance;
+    snapshot.revision = input.revision;
+    snapshot.state = InsightState::applied;
+    snapshot.repair_applied = true;
+    snapshot.stale = input.stale;
+    snapshot.interval = InsightInterval{input.first, input.end, mask};
+    snapshot.parameters = std::move(parameters);
+    snapshot.source_symbol = "RpDcAppliedReviewProjection / AppliedDcReceipt";
+    snapshot.status = input.stale
+        ? "Applied intervention stale - no longer current"
+        : "Applied intervention - committed receipt";
+    return validate_snapshot(snapshot).empty() ? std::optional<InsightSnapshot>{std::move(snapshot)}
+                                               : std::nullopt;
+}
+
+// Existing typed projection stages mapped to explicit presentation states.
+// Safety suspension is not rejection; review restore is not a new execution.
+[[nodiscard]] inline std::optional<InsightState> presentation_state(Stage stage) noexcept {
+    switch (stage) {
+    case Stage::observation_started: return InsightState::observation_pending;
+    case Stage::observation_significant: return InsightState::observation_ready;
+    case Stage::observation_discarded: return InsightState::rejected;
+    case Stage::candidate_started: return InsightState::proposed;
+    case Stage::candidate_rejected: return InsightState::rejected;
+    case Stage::intervention_applied: return InsightState::applied;
+    case Stage::verification_started: return InsightState::verification;
+    case Stage::verification_significant: return InsightState::verification;
+    case Stage::verification_discarded: return InsightState::rejected;
+    case Stage::safety_suspended: return InsightState::abstained;
+    case Stage::review_veto_committed: return InsightState::review_vetoed;
+    case Stage::review_restore_committed: return InsightState::review_restored;
+    }
+    return std::nullopt;
+}
+
+// Presentation selection with exact owner/run identity, explicit stale
+// rejection, revocation and selection changes. It never emits commands.
+class InsightSelection final {
+public:
+    [[nodiscard]] bool select(InsightSnapshot snapshot) {
+        if (!validate_snapshot(snapshot).empty() || snapshot.stale) return false;
+        current_ = std::move(snapshot);
+        revoked_ = false;
+        return true;
+    }
+    [[nodiscard]] bool update(InsightSnapshot snapshot) {
+        if (!current_ || snapshot.owner != current_->owner ||
+            snapshot.schema_id != current_->schema_id)
+            return select(std::move(snapshot));
+        if (!validate_snapshot(snapshot).empty()) return false;
+        if (snapshot.stale) {
+            current_.reset();
+            revoked_ = true;
+            return false;
+        }
+        // Keep stale revisions from replacing a newer snapshot.
+        if (snapshot.revision < current_->revision) return false;
+        current_ = std::move(snapshot);
+        return true;
+    }
+    void revoke(RunKey owner) noexcept {
+        if (current_ && current_->owner == owner) {
+            current_.reset();
+            revoked_ = true;
+        }
+    }
+    void clear() noexcept {
+        current_.reset();
+        revoked_ = true;
+    }
+    [[nodiscard]] bool current(std::optional<InsightSnapshot>& out) const {
+        if (!current_ || revoked_ || !is_live(*current_)) return false;
+        out = current_;
+        return true;
+    }
+    [[nodiscard]] const std::optional<InsightSnapshot>& raw() const noexcept {
+        return current_;
+    }
+    [[nodiscard]] bool revoked() const noexcept { return revoked_; }
+private:
+    std::optional<InsightSnapshot> current_;
+    bool revoked_{false};
+};
+
+// Build the compact status/parameter display projection used by QML tests
+// without duplicating math in QML. Values remain absent/empty when no real
+// data exists; no fabricated zero is inserted.
+struct DisplaySummary final {
+    std::string schema_id;
+    std::string state;
+    std::string diagram_asset;
+    std::string headline;
+    std::string parameters_text;
+    bool diagram_available{};
+    bool repair_claimed{};
+    bool stale{};
+};
+[[nodiscard]] inline std::string format_number(double value) {
+    if (!std::isfinite(value)) return "—";
+    char buffer[64]{};
+    const auto written = std::snprintf(buffer, sizeof(buffer), "%.7g", value);
+    return written > 0 ? std::string(buffer, static_cast<std::size_t>(written)) : "—";
+}
+[[nodiscard]] inline DisplaySummary summarize_snapshot(const InsightSnapshot& snapshot) {
+    DisplaySummary out;
+    out.schema_id = snapshot.schema_id;
+    out.state = insight_state_name(snapshot.state);
+    out.stale = snapshot.stale;
+    out.repair_claimed = snapshot.repair_applied;
+    if (snapshot.schema_id == "DC-01" || snapshot.schema_id == "DC-02")
+        out.diagram_asset = "DC-01"; // approved fallback only; DC-02 uses DC-02 body elsewhere
+    else if (snapshot.schema_id == "DH-01")
+        out.diagram_asset = "DH-01";
+    out.diagram_available = !out.diagram_asset.empty() && snapshot.state != InsightState::unavailable;
+    if (snapshot.state == InsightState::unavailable) {
+        out.headline = "Unavailable";
+        return out;
+    }
+    if (snapshot.state == InsightState::observation_pending) {
+        out.headline = "Pending · no data";
+        out.parameters_text = "No measured value";
+        return out;
+    }
+    if (snapshot.stale) {
+        out.headline = "Stale · withheld";
+        out.parameters_text = "No longer current";
+        return out;
+    }
+    out.headline = snapshot.state == InsightState::applied
+        ? "Applied intervention" : "Observation only";
+    for (std::size_t i = 0; i < snapshot.parameters.size(); ++i) {
+        if (i) out.parameters_text += " | ";
+        const auto& p = snapshot.parameters[i];
+        out.parameters_text += p.channel.empty() ? p.name : p.channel + " " + p.name;
+        out.parameters_text += "=" + format_number(p.value) + " " + parameter_unit_name(p.unit);
+    }
+    return out;
+}
+
+} // namespace rgsml::app::ah_insight

@@ -16,6 +16,7 @@
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
+#include <QVariantMap>
 
 class NumericFocusTest final : public QObject {
     Q_OBJECT
@@ -38,6 +39,8 @@ private slots:
     void autoHealReviewHistoryPlansOriginalOrderAndAtomicDecisions();
     void autoHealReviewTrashKeepsAuthoritativeSelection();
     void autoHealInsightTapeRetainsPreviousDiagram();
+    void autoHealInsightTapeNativeProjectionLayout();
+    void autoHealOverviewHighlightExtendedSpanAvoidsDimming();
     void autoHealEventRibbonConfirmedRemoval();
     void autoHealDiagramResponsiveReviewBoundary();
     void autoHealDc02NativeReceiptScene();
@@ -1943,6 +1946,249 @@ Window {
     QVERIFY(editorWindow->setProperty("ownerKey",QStringLiteral("foreign")));
     QTRY_VERIFY(!actualRibbon->isVisible()&&diagnostics->isVisible());
     editorWindow->close();
+}
+
+void NumericFocusTest::autoHealInsightTapeNativeProjectionLayout()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: fixture
+    width: 413; height: 194; visible: false
+    property var projection: null
+    property bool contextAvailable: false
+    MathInsightTape {
+        id: tape
+        objectName: "nativeProjectionTape"
+        anchors.fill: parent
+        primaryKey: "DC-01"
+        contextAvailable: fixture.contextAvailable
+        projection: fixture.projection
+    }
+    function setPending() {
+        fixture.projection = ({schemaId:"DC-01", state:"observation_pending",
+            diagramId:"DC-01", interventionCode:"", repairApplied:false, stale:false,
+            parameters:[], status:"DC observation pending"})
+        return true
+    }
+    function setReady() {
+        fixture.projection = ({schemaId:"DC-01", state:"observation_ready",
+            diagramId:"DC-01", interventionCode:"", repairApplied:false, stale:false,
+            parameters:[
+                {name:"dc_mean", channel:"L", value:0.125, unit:"FS", finite:true},
+                {name:"dc_mean", channel:"R", value:-0.5, unit:"FS", finite:true}],
+            interval:{first:100,end:200,channelMask:3},
+            status:"O1 observation only - no correction applied"})
+        return true
+    }
+    function setDhReady() {
+        fixture.projection = ({schemaId:"DH-01", state:"observation_ready",
+            diagramId:"DH-01", interventionCode:"", repairApplied:false, stale:false,
+            parameters:[
+                {name:"requested_hz", channel:"C", value:50, unit:"Hz", finite:true},
+                {name:"measured_bin_hz", channel:"C", value:50, unit:"Hz", finite:true},
+                {name:"one_sided_psd", channel:"C", value:0.25, unit:"FS^2/Hz", finite:true}],
+            interval:{first:4096,end:5120,channelMask:1},
+            status:"H1 observation only"})
+        return true
+    }
+    function setInvalid() {
+        fixture.projection = ({schemaId:"DC-01", state:"observation_ready",
+            diagramId:"DC-01", interventionCode:"", repairApplied:false, stale:false,
+            parameters:[{name:"dc_mean", channel:"L", value:"not-a-number", unit:"FS", finite:true}],
+            status:"invalid fixture"})
+        return true
+    }
+    function setPendingFakeValue() {
+        fixture.projection = ({schemaId:"DC-01", state:"observation_pending",
+            diagramId:"DC-01", interventionCode:"", repairApplied:false, stale:false,
+            parameters:[{name:"dc_mean", channel:"L", value:0.0, unit:"FS", finite:true}],
+            status:"pending with fabricated value"})
+        return true
+    }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/autoheal-insight-projection.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* tape=window->findChild<QQuickItem*>(QStringLiteral("nativeProjectionTape"));
+    auto* viewport=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightViewport"));
+    auto* primary=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
+    auto* context=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightContext"));
+    auto* meta=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightMeta"));
+    auto* badge=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightStateBadge"));
+    auto* parameters=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightParameters"));
+    auto* unavailable=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightUnavailable"));
+    QVERIFY(tape&&viewport&&primary&&context&&meta&&badge&&parameters&&unavailable);
+    const auto call=[&](const char* name) {
+        QVariant result;
+        return QMetaObject::invokeMethod(window,name,Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    const auto verify=[&] {
+        QVariant result;
+        return QMetaObject::invokeMethod(tape,"verifyLayout",Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    window->show();
+    QVERIFY(call("setPending"));
+    QTRY_COMPARE(tape->property("pageCount").toInt(),1);
+    QTRY_VERIFY(!primary->isVisible() || primary->property("source").toUrl().fileName()==QStringLiteral("DC-01.svg"));
+    QTRY_VERIFY(badge->isVisible()&&badge->property("text").toString().contains(QStringLiteral("PENDING")));
+    QTRY_COMPARE(parameters->property("text").toString(),QStringLiteral("No measured value"));
+    QVERIFY(!tape->property("projection").toMap().value(QStringLiteral("repairApplied")).toBool());
+    QTRY_VERIFY(meta->isVisible()&&meta->width()>0&&meta->height()>0);
+    QVERIFY(meta->x()>=-0.5&&meta->x()+meta->width()<=tape->width()+0.5);
+    QVERIFY(meta->y()>=-0.5&&meta->y()+meta->height()<=tape->height()+0.5);
+    QVERIFY(parameters->width()>0&&parameters->x()>=meta->x()-0.5);
+    QVERIFY(parameters->x()+parameters->width()<=meta->x()+meta->width()+0.5);
+    QVERIFY(verify());
+    // Pending cannot carry a fabricated measurement.
+    QVERIFY(call("setPendingFakeValue"));
+    QTRY_VERIFY(badge->isVisible()&&badge->property("text").toString().contains(QStringLiteral("INVALID")));
+    QCOMPARE(parameters->property("text").toString(),QStringLiteral("Invalid native parameter"));
+    QVERIFY(!primary->isVisible());
+    QVERIFY(unavailable->isVisible()&&unavailable->property("text").toString().contains(QStringLiteral("invalid")));
+    QVERIFY(verify());
+    // Actual ready O1 parameters and units are displayed; no repair claim.
+    QVERIFY(call("setReady"));
+    QTRY_VERIFY(primary->isVisible()&&primary->property("source").toUrl().fileName()==QStringLiteral("DC-01.svg"));
+    QTRY_COMPARE(badge->property("text").toString(),QStringLiteral("OBSERVATION ONLY"));
+    QTRY_VERIFY(parameters->property("text").toString().contains(QStringLiteral("L dc_mean=0.125 FS")));
+    QTRY_VERIFY(parameters->property("text").toString().contains(QStringLiteral("R dc_mean=-0.5 FS")));
+    QVERIFY(!badge->property("text").toString().contains(QStringLiteral("APPLIED")));
+    QVERIFY(verify());
+    // The second contextual card is clipped to its own page and the
+    // existing slide/navigation remains coherent on resize.
+    QVERIFY(window->setProperty("contextAvailable",true));
+    QTRY_COMPARE(tape->property("pageCount").toInt(),2);
+    QTRY_VERIFY(context->isVisible()&&context->clip());
+    QVERIFY(viewport->clip());
+    QTRY_VERIFY(qAbs(primary->x()-viewport->width())<0.5);
+    QVERIFY(primary->x()+primary->width()<=viewport->width()*2+0.5);
+    QTRY_VERIFY(verify());
+    window->resize(511,326);
+    QTRY_VERIFY(verify());
+    QVERIFY(meta->x()+meta->width()<=tape->width()+0.5);
+    QVERIFY(parameters->x()+parameters->width()<=meta->x()+meta->width()+0.5);
+    // Changing the selected owner/schema replaces parameters coherently.
+    QVERIFY(call("setDhReady"));
+    QTRY_VERIFY(primary->isVisible()&&primary->property("source").toUrl().fileName()==QStringLiteral("DH-01.svg"));
+    QTRY_VERIFY(parameters->property("text").toString().contains(QStringLiteral("C one_sided_psd=0.25 FS^2/Hz")));
+    QTRY_VERIFY(parameters->property("text").toString().contains(QStringLiteral("C requested_hz=50 Hz")));
+    QVERIFY(verify());
+    // Invalid nonfinite/typed parameter yields explicit unavailable state.
+    QVERIFY(call("setInvalid"));
+    QTRY_VERIFY(!primary->isVisible()&&unavailable->isVisible());
+    QTRY_VERIFY(unavailable->property("text").toString().contains(QStringLiteral("invalid")));
+    QVERIFY(parameters->property("text").toString().isEmpty()
+        || parameters->property("text").toString()==QStringLiteral("Invalid native parameter"));
+    window->resize(413,194);
+    QTRY_VERIFY(verify());
+    window->close();
+}
+
+void NumericFocusTest::autoHealOverviewHighlightExtendedSpanAvoidsDimming()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: fixture
+    width: 413; height: 100; visible: false
+    property string ownerKey: "12:1"
+    property bool ready: true
+    property var selection: ({owner:"12:1",instanceId:"1",scope:"local",first:0.25,end:0.5})
+    AutoHealOverviewHighlight {
+        id: highlight
+        objectName: "highlightUnderTest"
+        anchors.fill: parent
+        ownerKey: fixture.ownerKey
+        fullSourceReady: fixture.ready
+        selection: fixture.selection
+    }
+    function setWhole() {
+        fixture.selection = ({owner:"12:1",instanceId:"1",scope:"whole",first:0,end:1})
+        return true
+    }
+    function setInvalid() {
+        fixture.selection = ({owner:"12:1",instanceId:"1",scope:"local",first:0.5,end:0.25})
+        return true
+    }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/autoheal-overview-highlight.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* highlight=window->findChild<QQuickItem*>(QStringLiteral("highlightUnderTest"));
+    auto* fill=window->findChild<QQuickItem*>(QStringLiteral("autoHealOverviewAffectedRegion"));
+    auto* start=window->findChild<QQuickItem*>(QStringLiteral("autoHealOverviewBoundaryStart"));
+    auto* end=window->findChild<QQuickItem*>(QStringLiteral("autoHealOverviewBoundaryEnd"));
+    QVERIFY(highlight&&fill&&start&&end);
+    const auto call=[&](const char* name) {
+        QVariant result;
+        return QMetaObject::invokeMethod(window,name,Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    const auto bounded=[&](QQuickItem* item) {
+        return item->isVisible()&&item->x()>=-0.5
+            && item->x()+item->width()<=highlight->width()+0.5
+            && item->y()>=-0.5&&item->y()+item->height()<=highlight->height()+0.5;
+    };
+    window->show();
+    QTRY_VERIFY(highlight->property("validSelection").toBool());
+    QVERIFY(!highlight->property("extendedSpan").toBool());
+    QVERIFY(fill->isVisible()&&bounded(fill));
+    QVERIFY(start->isVisible()&&end->isVisible()&&bounded(start)&&bounded(end));
+    QVERIFY(qAbs(start->x()-highlight->width()*0.25)<0.001);
+    // Long DC observation: no indiscriminate interior wash, clear boundaries.
+    QVERIFY(window->setProperty("selection",
+        QVariantMap{{QStringLiteral("owner"),QStringLiteral("12:1")},
+            {QStringLiteral("instanceId"),QStringLiteral("1")},
+            {QStringLiteral("scope"),QStringLiteral("local")},
+            {QStringLiteral("first"),0.05},{QStringLiteral("end"),0.98}}));
+    QTRY_VERIFY(highlight->property("extendedSpan").toBool());
+    QTRY_VERIFY(!fill->isVisible());
+    QVERIFY(start->isVisible()&&end->isVisible()&&bounded(start)&&bounded(end));
+    QVERIFY(qAbs(start->x()-highlight->width()*0.05)<0.001);
+    QVERIFY(qAbs(end->x()-(highlight->width()*0.98-2))<0.001);
+    // Whole-source observation has boundaries only, no full-width overlay.
+    QVERIFY(call("setWhole"));
+    QTRY_VERIFY(highlight->property("extendedSpan").toBool());
+    QTRY_VERIFY(!fill->isVisible());
+    QVERIFY(start->isVisible()&&end->isVisible()&&bounded(start)&&bounded(end));
+    QCOMPARE(start->x(),0.0);
+    QVERIFY(qAbs(end->x()-(highlight->width()-2))<0.001);
+    // Selection/owner invalidation and stale readiness hide all markers.
+    QVERIFY(window->setProperty("ownerKey",QStringLiteral("12:2")));
+    QTRY_VERIFY(!highlight->property("validSelection").toBool());
+    QVERIFY(!fill->isVisible()&&!start->isVisible()&&!end->isVisible());
+    QVERIFY(window->setProperty("ownerKey",QStringLiteral("12:1")));
+    QTRY_VERIFY(highlight->property("validSelection").toBool());
+    QVERIFY(window->setProperty("ready",false));
+    QTRY_VERIFY(!highlight->property("validSelection").toBool());
+    QVERIFY(window->setProperty("ready",true));
+    QVERIFY(call("setInvalid"));
+    QTRY_VERIFY(!highlight->property("validSelection").toBool());
+    // Short subpixel interval stays visible; resize preserves proportions.
+    QVERIFY(window->setProperty("selection",QVariantMap{
+        {QStringLiteral("owner"),QStringLiteral("12:1")},
+        {QStringLiteral("instanceId"),QStringLiteral("1")},
+        {QStringLiteral("scope"),QStringLiteral("local")},
+        {QStringLiteral("first"),0.5},{QStringLiteral("end"),0.50001}}));
+    QTRY_VERIFY(highlight->property("validSelection").toBool());
+    QVERIFY(start->isVisible()&&end->isVisible()&&bounded(start)&&bounded(end));
+    window->resize(511,100);
+    QTRY_VERIFY(bounded(start)&&bounded(end));
+    window->close();
 }
 
 void NumericFocusTest::autoHealEventRibbonConfirmedRemoval()

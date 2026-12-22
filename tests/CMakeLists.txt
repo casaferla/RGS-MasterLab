@@ -65,6 +65,18 @@ set_tests_properties(rgsml_project_dependency_contract_tests PROPERTIES
 
 # M23 nonrelease diagnostic projection consumes only real core ErrorCode/Status.
 # It never grants a Product export ticket, physical acceptance or I+P+M PASS.
+# AH-02 Math Insight 80-schema inventory and presentation projection.
+# Pure native C++20, no Qt/DSP/PCM mutation or productive admission.
+add_executable(rgsml_ah02_math_insight_tests
+    unit/app/test_ah_math_insight_registry.cpp)
+target_include_directories(rgsml_ah02_math_insight_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+rgsml_apply_project_warnings(rgsml_ah02_math_insight_tests)
+add_test(NAME rgsml_ah02_math_insight_tests
+    COMMAND rgsml_ah02_math_insight_tests)
+set_tests_properties(rgsml_ah02_math_insight_tests PROPERTIES
+    LABELS "autoheal;ah02;math_insight;non_fq")
+
 qt_add_executable(rgsml_m23_alpha_diagnostic_tests
     unit/app/test_m23_alpha_diagnostic_report.cpp)
 target_include_directories(rgsml_m23_alpha_diagnostic_tests PRIVATE

@@ -92,6 +92,14 @@ public:
            !job_->current_product(selector_,source_,fanout_,revision_,*measurement_))return nullptr;
         return &measurement_->observation().measurement();
     }
+    // Read-only captured request for pending presentation. No PCM access,
+    // no measurement or correction assertion.
+    [[nodiscard]] std::optional<dsp::RawDcObservationRequest> current_request()const {
+        if(!owner()||revision_==0||!job_)return {};
+        if(state_==State::running&&current_analysis_pending())return job_->request();
+        if(state_==State::measured&&current_measurement())return job_->request();
+        return {};
+    }
     [[nodiscard]] const RpRawShapeObservation* current_shape()const {
         if(!current_measurement()||!measurement_->shape())return nullptr;
         return &*measurement_->shape();

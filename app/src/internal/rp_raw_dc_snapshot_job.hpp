@@ -103,6 +103,8 @@ public:
         return core::Result<Measurement>::success(Measurement{raw_,std::move(*observed.value()),std::move(shape),std::move(digest)});
     }
 
+    [[nodiscard]] const Request& request() const noexcept { return request_; }
+
     // Owner readback, not a mutation admission or a correction receipt.
     [[nodiscard]] bool current(const AuditionSourceSelector& selector,
         const Request& currentRequest,const Measurement& measured) const {

@@ -64,6 +64,17 @@ Rectangle {
     // O1's causal ambiguity is a contextual interpretation limit,
     // not a second executed step, a detected defect or a repair.
     readonly property bool showDcContext: insightKey === "DC-01" && insightState === 2
+    // Native validated snapshot for the currently selected owner; empty
+    // maps or ownership conflicts withhold rather than invent a mapping.
+    readonly property var activeInsightProjection: {
+        if (insightKey === "DH-01" && h1Model && h1Model.insightSnapshot
+                && h1Model.insightSnapshot.schemaId === "DH-01")
+            return h1Model.insightSnapshot
+        if (insightKey === "DC-01" && dcModel && dcModel.insightSnapshot
+                && dcModel.insightSnapshot.schemaId === "DC-01")
+            return dcModel.insightSnapshot
+        return null
+    }
     // Same editor shell, fixed header and utility slots as Mastering.
     // The top rule and dock icon use the Restore workspace accent.
     color: "#0F2236"
@@ -304,9 +315,11 @@ Rectangle {
                         elide: Text.ElideRight
                     }
                     Item {
+                        objectName: "autoHealMathInsightProjectionHost"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.minimumHeight: 18
+                        clip: true
                         MathInsightTape {
                             id: insightTape
                             anchors.fill: parent
@@ -314,6 +327,7 @@ Rectangle {
                             breath: editor.breath
                             primaryKey: editor.insightKey
                             contextAvailable: editor.showDcContext
+                            projection: editor.activeInsightProjection
                             accent: editor.accent
                             secondary: editor.secondary
                         }

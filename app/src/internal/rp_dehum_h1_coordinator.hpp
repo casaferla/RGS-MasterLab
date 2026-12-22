@@ -146,6 +146,14 @@ public:
            !job_->current(selector_,source_,fanout_,revision_,completed_->value))return nullptr;
         return &completed_->value;
     }
+    // Read-only captured request for pending presentation. No measured
+    // frequency or PSD value is fabricated while running.
+    [[nodiscard]] std::optional<Job::Request> current_request()const {
+        if(!owner()||revision_==0||!job_)return {};
+        if(state_==State::running&&current_analysis_pending())return job_->stamp();
+        if(state_==State::measured&&current())return job_->stamp();
+        return {};
+    }
     [[nodiscard]] std::optional<offline::BatchReceipt> current_batch_receipt()const {
         if(!current()||!completed_->companion)return {};
         return completed_->receipt;
