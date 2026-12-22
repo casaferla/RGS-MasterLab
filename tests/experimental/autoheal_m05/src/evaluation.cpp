@@ -24,6 +24,8 @@ ClippingAuditMetrics evaluate_clipping_audit(
     const std::vector<std::vector<double>>& after) {
     const auto r = rgsml::autoheal_experimental::clip_audit::evaluate(before, after);
     return ClippingAuditMetrics{r.introduced_samples, r.introduced_runs,
+        r.preexisting_samples, r.preexisting_runs, r.dc_shifted_samples,
+        r.dc_shifted_runs, r.reconstruction_samples, r.reconstruction_runs,
         r.over_unity_added_samples};
 }
 
@@ -202,6 +204,9 @@ CaseEvaluation finalize_evaluation(const M05Case& c, const Detection& d, const T
         const auto clipAudit = evaluate_clipping_audit(c.input, ev.output.ch);
         ev.clipping_introduced = clipAudit.introduced_samples;
         ev.clipping_runs_introduced = clipAudit.introduced_runs;
+        ev.clipping_preexisting_runs = clipAudit.preexisting_runs;
+        ev.clipping_dc_shifted_runs = clipAudit.dc_shifted_runs;
+        ev.clipping_reconstruction_runs = clipAudit.reconstruction_runs;
         ev.over_unity_added_samples = clipAudit.over_unity_added_samples;
         // True Peak is measured separately with the existing production
         // M16 4x FIR. It is not sample peak and is not Gate G qualified here.
@@ -221,6 +226,9 @@ CaseEvaluation finalize_evaluation(const M05Case& c, const Detection& d, const T
     } else {
         ev.clipping_introduced = 0;
         ev.clipping_runs_introduced = 0;
+        ev.clipping_preexisting_runs = 0;
+        ev.clipping_dc_shifted_runs = 0;
+        ev.clipping_reconstruction_runs = 0;
         ev.over_unity_added_samples = 0;
     }
 

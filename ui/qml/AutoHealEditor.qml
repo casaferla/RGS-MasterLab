@@ -45,6 +45,10 @@ Rectangle {
     signal auditionAutomaticRequested(string ownerKey,string sessionKey,bool automatic)
     property var dcModel: null
     property var h1Model: null
+    // Optional AH-03 read-only diagnostic model. Null in ordinary Product;
+    // diagnostic snapshots never carry repair/applied authority for the 60
+    // IMPLEMENTABLE schemas and never alter PCM or project state.
+    property var diagnosticModel: null
     property color accent: "#F4A340"
     property color foreground: "#E6EEF0"
     property color secondary: "#8A97A3"
@@ -104,10 +108,34 @@ Rectangle {
                 || !positiveDecimalText(map.revisionKey)) return false
         return Array.isArray(map.parameters) && map.parameters.length > 0
     }
+    function validDiagnosticProjection(map) {
+        if (!map || typeof map !== "object" || typeof map.schemaId !== "string"
+                || map.schemaId.length === 0 || map.diagramId !== map.schemaId)
+            return false
+        if (map.stale === true || map.revoked === true || map.repairApplied === true)
+            return false
+        if (map.state !== "observation_ready"
+                && map.state !== "diagnostic_hypothesis"
+                && map.state !== "diagnostic_simulation")
+            return false
+        if (map.diagnosticOnly !== true || map.originKind === "committed_intervention")
+            return false
+        if (typeof map.interventionCode === "string" && map.interventionCode.length > 0)
+            return false
+        return validProjectionOwner(map.ownerKey)
+            && positiveDecimalText(map.instanceKey)
+            && positiveDecimalText(map.revisionKey)
+    }
+    readonly property var diagnosticInsightProjection: {
+        if (!diagnosticModel || !diagnosticModel.diagnosticSnapshot) return null
+        const map = diagnosticModel.diagnosticSnapshot
+        return validDiagnosticProjection(map) ? map : null
+    }
     // Native validated snapshot for the currently selected owner; empty
     // maps, state mismatches or ownership conflicts withhold rather than
     // invent a mapping or fall back to legacy revoked diagrams.
     readonly property var activeInsightProjection: {
+        if (diagnosticInsightProjection !== null) return diagnosticInsightProjection
         if (nativeDcReviewSnapshot && validAppliedDcProjection(nativeDcReviewSnapshot))
             return nativeDcReviewSnapshot
         if (insightKey === "DH-01" && h1Model && h1Model.insightSnapshot
@@ -118,11 +146,14 @@ Rectangle {
             return dcModel.insightSnapshot
         return null
     }
-    readonly property bool hasNativeModels: !!dcModel || !!h1Model
+    readonly property bool hasNativeModels: !!dcModel || !!h1Model || !!diagnosticModel
     readonly property string selectedInsightKey: activeInsightProjection
         && typeof activeInsightProjection.schemaId === "string"
         && activeInsightProjection.schemaId.length > 0
-        ? activeInsightProjection.schemaId : insightKey
+        ? activeInsightProjection.schemaId
+        : (diagnosticModel && typeof diagnosticModel.diagnosticSchemaId === "string"
+            && diagnosticModel.diagnosticSchemaId.length > 0
+            ? diagnosticModel.diagnosticSchemaId : insightKey)
     readonly property string appliedDcSummary: {
         if (!nativeRibbon.nativeDcCurrent || !nativeDcReviewSnapshot) return ""
         const text = nativeDcReviewSnapshot.parametersText

@@ -241,6 +241,10 @@ std::vector<EdgeResult> run_policy_edge_tests(const std::map<std::string, Thresh
         bool new_plateau_ok = true;
         bool retained_ok = true;
         bool zero_ok = true;
+        bool low_amp_ok = true;
+        bool hetero_ok = true;
+        bool preexisting_ok = true;
+        bool reconstruction_ok = true;
         for (double rate : kRates) {
             for (int channels : {1, 2}) {
                 const std::size_t n = std::max<std::size_t>(1024U,
@@ -277,7 +281,7 @@ std::vector<EdgeResult> run_policy_edge_tests(const std::map<std::string, Thresh
                     for (double& v : p) v = (v + 0.03) - 0.03032;
                 const auto dc = evaluate_clipping_audit(shifted, dc_out);
                 if (dc.introduced_samples != 0 || dc.introduced_runs != 0 ||
-                    dc.over_unity_added_samples <= 0)
+                    dc.dc_shifted_runs <= 0 || dc.over_unity_added_samples <= 0)
                     dc_shift_ok = false;
                 // A new flat-top plateau at a rail that was not clipped in
                 // input must still be detected (not masked by the fix).
@@ -299,6 +303,56 @@ std::vector<EdgeResult> run_policy_edge_tests(const std::map<std::string, Thresh
                 if (introduced.introduced_samples <= 0 || introduced.introduced_runs <= 0 ||
                     introduced.over_unity_added_samples != 0)
                     new_plateau_ok = false;
+                // Low-amplitude new plateau below the former 25% relative gate
+                // must still be detected when a louder companion peak exists.
+                std::vector<std::vector<double>> low_smooth(static_cast<std::size_t>(channels),
+                    std::vector<double>(n, 0.0));
+                std::vector<std::vector<double>> low_flat = low_smooth;
+                for (int ch = 0; ch < channels; ++ch) {
+                    for (std::size_t i = 0; i < n; ++i) {
+                        const double base = std::sin(two_pi * (211.0 + 13.0 * ch) *
+                            static_cast<double>(i) / rate + 0.17 * static_cast<double>(ch));
+                        low_smooth[static_cast<std::size_t>(ch)][i] = base;
+                        low_flat[static_cast<std::size_t>(ch)][i] =
+                            std::max(-0.10, std::min(0.10, base));
+                    }
+                    // Heterogeneous channel peaks: channel 1 is scaled down 100x
+                    // with its own new 10% plateau that is <1% of channel 0 peak.
+                    if (ch == 1) {
+                        for (std::size_t i = 0; i < n; ++i) {
+                            low_smooth[1][i] *= 0.01;
+                            low_flat[1][i] *= 0.01;
+                        }
+                        if (n > 103) {
+                            low_flat[1][100] = 0.001;
+                            low_flat[1][101] = 0.001;
+                            low_flat[1][102] = 0.001;
+                        }
+                    }
+                }
+                const auto low = evaluate_clipping_audit(low_smooth, low_flat);
+                if (low.introduced_samples <= 0 || low.introduced_runs <= 0)
+                    low_amp_ok = false;
+                if (channels == 2 && low.introduced_samples < 3) hetero_ok = false;
+                const auto pre = evaluate_clipping_audit(clipped, clipped);
+                if (pre.introduced_samples != 0 || pre.introduced_runs != 0 ||
+                    pre.preexisting_runs <= 0 || pre.dc_shifted_runs != 0)
+                    preexisting_ok = false;
+                // Legitimate short repair to an existing constant background
+                // can produce equal output samples; classify as reconstruction.
+                std::vector<std::vector<double>> reb_before(static_cast<std::size_t>(channels),
+                    std::vector<double>(n, 0.00020556347885604344));
+                std::vector<std::vector<double>> reb_after = reb_before;
+                if (n > 34) {
+                    reb_before[0][20] = 0.25;
+                    reb_before[0][21] = -0.12;
+                    reb_after[0][20] = 0.00020556347874785616;
+                    reb_after[0][21] = 0.00020556347874785616;
+                }
+                const auto reb = evaluate_clipping_audit(reb_before, reb_after);
+                if (reb.introduced_samples != 0 || reb.introduced_runs != 0 ||
+                    reb.reconstruction_runs <= 0)
+                    reconstruction_ok = false;
                 // Shortening/splitting an existing clipped plateau does not
                 // create introduced clipping.
                 auto partial = clipped;
@@ -342,6 +396,18 @@ std::vector<EdgeResult> run_policy_edge_tests(const std::map<std::string, Thresh
             retained_ok ? "shortened preexisting plateau not counted as introduced" : "preexisting plateau misclassified");
         add("edge_clipping_zero_plateau_not_clipping", zero_ok,
             zero_ok ? "zero/silence equal runs are not clipping" : "zero plateau misclassified");
+        add("edge_clipping_low_amplitude_plateau_detected", low_amp_ok,
+            low_amp_ok ? "low-amplitude new plateaus below former 25% gate detected"
+                       : "low-amplitude plateau hidden");
+        add("edge_clipping_heterogeneous_channel_peaks_detected", hetero_ok,
+            hetero_ok ? "channel-heterogeneous peaks still detect tiny new plateau"
+                      : "heterogeneous channel plateau hidden");
+        add("edge_clipping_preexisting_unchanged_classified", preexisting_ok,
+            preexisting_ok ? "unchanged preexisting plateaus classified separately from new"
+                           : "preexisting plateau misclassified");
+        add("edge_clipping_background_reconstruction_not_introduced", reconstruction_ok,
+            reconstruction_ok ? "legitimate background reconstruction not counted as new plateau"
+                              : "background reconstruction misclassified");
     }
     {
         bool tp_ok = true;
@@ -597,14 +663,29 @@ std::string build_report(const Cli& cli, const std::map<std::string, Thresholds>
     }
 
     long long intro_cases = 0, intro_samples = 0, intro_runs = 0;
+    long long pre_cases = 0, pre_runs = 0, dc_shift_cases = 0, dc_shift_runs = 0;
+    long long recon_cases = 0, recon_runs = 0;
     long long over_cases = 0, over_samples = 0;
-    long long tp_measured = 0, tp_missing = 0;
+    long long tp_measured = 0, tp_missing = 0, tp_overshoot_cases = 0;
     double max_sample_b = 0.0, max_sample_a = 0.0, max_tp_b = 0.0, max_tp_a = 0.0;
+    double max_tp_db_a = -std::numeric_limits<double>::infinity();
     for (const auto& ev : all_evals) {
         if (ev.clipping_introduced > 0) {
             ++intro_cases;
             intro_samples += ev.clipping_introduced;
             intro_runs += ev.clipping_runs_introduced;
+        }
+        if (ev.clipping_preexisting_runs > 0) {
+            ++pre_cases;
+            pre_runs += ev.clipping_preexisting_runs;
+        }
+        if (ev.clipping_dc_shifted_runs > 0) {
+            ++dc_shift_cases;
+            dc_shift_runs += ev.clipping_dc_shifted_runs;
+        }
+        if (ev.clipping_reconstruction_runs > 0) {
+            ++recon_cases;
+            recon_runs += ev.clipping_reconstruction_runs;
         }
         if (ev.over_unity_added_samples > 0) {
             ++over_cases;
@@ -616,18 +697,31 @@ std::string build_report(const Cli& cli, const std::map<std::string, Thresholds>
             ++tp_measured;
             max_tp_b = std::max(max_tp_b, *ev.true_peak_before);
             max_tp_a = std::max(max_tp_a, *ev.true_peak_after);
+            if (ev.true_peak_db_after) {
+                max_tp_db_a = std::max(max_tp_db_a, *ev.true_peak_db_after);
+                if (*ev.true_peak_db_after > 0.0) ++tp_overshoot_cases;
+            }
         } else if (ev.finite) {
             ++tp_missing;
         }
     }
     os << "\n6b. Clipping audit and sample/true peak separation\n"
        << "---------------------------------------------------\n"
-       << "Introduced clipping = new nonzero flat-top equal-sample runs (len>=2, >=25% channel\n"
-       << "peak) in output not contained in an input flat run. Sample amplitude >1.0 used\n"
-       << "to label declip restoration or DC-shifted preexisting plateaus is NOT clipping;\n"
-       << "the legacy over-unity added-sample count is reported separately for traceability.\n"
+       << "Introduced clipping = new nonzero finite flat-top equal-sample runs (len>=2) in\n"
+       << "output not matching a constant input run at the same interval (no relative\n"
+       << "amplitude threshold, so low-amplitude and heterogeneous-channel plateaus are\n"
+       << "not hidden). Preexisting plateaus and vertically DC-shifted preexisting\n"
+       << "plateaus and legitimate background reconstructions are classified separately;\n"
+       << "sample amplitude >1.0 used to label declip\n"
+       << "restoration is NOT clipping; the legacy over-unity added-sample count remains\n"
+       << "reported separately for traceability.\n"
        << "Cases with introduced clipping: " << intro_cases << " (samples=" << intro_samples
        << ", runs=" << intro_runs << ")\n"
+       << "Cases with preexisting plateaus: " << pre_cases << " (runs=" << pre_runs << ")\n"
+       << "Cases with DC-shifted preexisting plateaus: " << dc_shift_cases
+       << " (runs=" << dc_shift_runs << ")\n"
+       << "Cases with background reconstruction equal runs: " << recon_cases
+       << " (runs=" << recon_runs << ")\n"
        << "Cases with over-unity added samples (diagnostic, not clipping): " << over_cases
        << " (samples=" << over_samples << ")\n"
        << "True peak measured (production M16 4x FIR, unqualified): " << tp_measured
@@ -636,15 +730,23 @@ std::string build_report(const Cli& cli, const std::map<std::string, Thresholds>
        << format_num(max_sample_a, 9) << "\n"
        << "Max true peak before/after (linear): " << format_num(max_tp_b, 9) << "/"
        << format_num(max_tp_a, 9) << "\n"
-       << "Over-unity or introduced-clipping rows (sample peak is not true peak):\n"
+       << "Max true peak after (dBTP): "
+       << (std::isfinite(max_tp_db_a) ? format_num(max_tp_db_a, 6) : std::string("NA"))
+       << "; cases with true peak > 0 dBTP: " << tp_overshoot_cases << "\n"
+       << "Over-unity, overshoot or introduced-clipping rows (sample peak is not true peak):\n"
        << "case_id,decision,peak_sample_before,peak_sample_after,tp_before_linear,tp_after_linear,"
-       << "clipping_introduced,clipping_runs_introduced,over_unity_added\n";
+       << "tp_after_db,clipping_introduced,clipping_runs_introduced,preexisting_runs,"
+       << "dc_shifted_runs,reconstruction_runs,over_unity_added\n";
     for (const auto& ev : all_evals) {
-        if (!ev.c || (ev.clipping_introduced == 0 && ev.over_unity_added_samples == 0)) continue;
+        if (!ev.c || (ev.clipping_introduced == 0 && ev.over_unity_added_samples == 0 &&
+            (!ev.true_peak_db_after || *ev.true_peak_db_after <= 0.0))) continue;
         os << ev.c->id << "," << decision_name(ev.decision) << ","
            << format_num(ev.peak_before, 9) << "," << format_num(ev.peak_after, 9) << ","
            << format_num(ev.true_peak_before, 9) << "," << format_num(ev.true_peak_after, 9) << ","
+           << format_num(ev.true_peak_db_after, 6) << ","
            << ev.clipping_introduced << "," << ev.clipping_runs_introduced << ","
+           << ev.clipping_preexisting_runs << "," << ev.clipping_dc_shifted_runs << ","
+           << ev.clipping_reconstruction_runs << ","
            << ev.over_unity_added_samples << "\n";
     }
 
@@ -813,7 +915,9 @@ int main(int argc, char** argv) {
         "method","params","reason","feature_summary","failure_reason","notes",
         "clipping_runs_introduced","over_unity_added_samples",
         "true_peak_before_linear","true_peak_after_linear",
-        "true_peak_before_db","true_peak_after_db"};
+        "true_peak_before_db","true_peak_after_db",
+        "clipping_preexisting_runs","clipping_dc_shifted_runs",
+        "clipping_reconstruction_runs"};
     write_row(csv, header);
     const auto blank = [](std::size_t n) { return std::vector<std::string>(n, ""); };
     for (const auto& family : kCoreFamilies) {
@@ -858,6 +962,9 @@ int main(int argc, char** argv) {
         f[64] = format_num(ev.true_peak_after, 12);
         f[65] = format_num(ev.true_peak_db_before, 9);
         f[66] = format_num(ev.true_peak_db_after, 9);
+        f[67] = std::to_string(ev.clipping_preexisting_runs);
+        f[68] = std::to_string(ev.clipping_dc_shifted_runs);
+        f[69] = std::to_string(ev.clipping_reconstruction_runs);
         write_row(csv, f);
     }
     for (const auto& m : metrics) {
@@ -918,30 +1025,58 @@ int main(int argc, char** argv) {
         js << "  \"mandatory_coverage_satisfied\": " << (mandatory_ok ? "true" : "false") << ",\n";
         js << "  \"holdout_manifest_sha256\": \"" << holdout_sha << "\",\n";
         long long intro_cases = 0, intro_samples = 0, intro_runs = 0;
+        long long pre_cases = 0, pre_runs = 0, dc_shift_cases = 0, dc_shift_runs = 0;
+        long long recon_cases = 0, recon_runs = 0;
         long long over_cases = 0, over_samples = 0;
-        long long tp_measured = 0, tp_missing = 0;
+        long long tp_measured = 0, tp_missing = 0, tp_overshoot_cases = 0;
+        double max_tp_db_a = -std::numeric_limits<double>::infinity();
         for (const auto& ev : all_evals) {
             if (ev.clipping_introduced > 0) {
                 ++intro_cases;
                 intro_samples += ev.clipping_introduced;
                 intro_runs += ev.clipping_runs_introduced;
             }
+            if (ev.clipping_preexisting_runs > 0) {
+                ++pre_cases;
+                pre_runs += ev.clipping_preexisting_runs;
+            }
+            if (ev.clipping_dc_shifted_runs > 0) {
+                ++dc_shift_cases;
+                dc_shift_runs += ev.clipping_dc_shifted_runs;
+            }
+            if (ev.clipping_reconstruction_runs > 0) {
+                ++recon_cases;
+                recon_runs += ev.clipping_reconstruction_runs;
+            }
             if (ev.over_unity_added_samples > 0) {
                 ++over_cases;
                 over_samples += ev.over_unity_added_samples;
             }
-            if (ev.true_peak_before && ev.true_peak_after) ++tp_measured;
-            else if (ev.finite) ++tp_missing;
+            if (ev.true_peak_before && ev.true_peak_after) {
+                ++tp_measured;
+                if (ev.true_peak_db_after) {
+                    max_tp_db_a = std::max(max_tp_db_a, *ev.true_peak_db_after);
+                    if (*ev.true_peak_db_after > 0.0) ++tp_overshoot_cases;
+                }
+            } else if (ev.finite) ++tp_missing;
         }
-        js << "  \"clipping_audit\": {\"definition\": \"new nonzero flat-top equal-sample runs (>=25% channel peak) not contained in input flat runs; amplitude>1 restoration is not clipping\", "
+        js << "  \"clipping_audit\": {\"definition\": \"new nonzero finite flat-top equal-sample runs (len>=2) not matching constant input runs at same interval; no relative amplitude gate; preexisting and DC-shifted runs classified separately; amplitude>1 restoration is not clipping\", "
            << "\"cases_with_introduced_clipping\": " << intro_cases
            << ", \"introduced_clipping_samples\": " << intro_samples
            << ", \"introduced_clipping_runs\": " << intro_runs
+           << ", \"cases_with_preexisting_plateaus\": " << pre_cases
+           << ", \"preexisting_plateau_runs\": " << pre_runs
+           << ", \"cases_with_dc_shifted_plateaus\": " << dc_shift_cases
+           << ", \"dc_shifted_plateau_runs\": " << dc_shift_runs
+           << ", \"cases_with_background_reconstruction\": " << recon_cases
+           << ", \"background_reconstruction_runs\": " << recon_runs
            << ", \"cases_with_over_unity_added\": " << over_cases
            << ", \"over_unity_added_samples\": " << over_samples
            << ", \"true_peak_measured_cases\": " << tp_measured
            << ", \"true_peak_unavailable_cases\": " << tp_missing
-           << ", \"true_peak_note\": \"production M16 4x FIR measurement, unqualified Gate G; sample peak != true peak\"},\n";
+           << ", \"true_peak_after_db_max\": " << (std::isfinite(max_tp_db_a) ? format_num(max_tp_db_a, 6) : std::string("null"))
+           << ", \"true_peak_overshoot_cases\": " << tp_overshoot_cases
+           << ", \"true_peak_note\": \"production M16 4x FIR measurement, unqualified Gate G; sample peak != true peak; all overshoots preserved\"},\n";
         js << "  \"thresholds\": {\n";
         for (std::size_t i = 0; i < kCoreFamilies.size(); ++i) {
             const auto& f = kCoreFamilies[i];

@@ -161,6 +161,12 @@ struct AppliedInfo final {
 struct ClippingAuditMetrics final {
     long long introduced_samples = 0;
     long long introduced_runs = 0;
+    long long preexisting_samples = 0;
+    long long preexisting_runs = 0;
+    long long dc_shifted_samples = 0;
+    long long dc_shifted_runs = 0;
+    long long reconstruction_samples = 0;
+    long long reconstruction_runs = 0;
     long long over_unity_added_samples = 0;
 };
 
@@ -184,6 +190,9 @@ struct CaseEvaluation final {
     std::optional<double> true_peak_db_before, true_peak_db_after;
     long long clipping_introduced = 0; // samples in new flat-top runs, not amplitude>1
     long long clipping_runs_introduced = 0;
+    long long clipping_preexisting_runs = 0;
+    long long clipping_dc_shifted_runs = 0;
+    long long clipping_reconstruction_runs = 0;
     long long over_unity_added_samples = 0; // legacy diagnostic, never clipping by itself
     int event_expected = 0, event_matched = 0, event_fp = 0;
     double event_mean_error_ms = 0.0;

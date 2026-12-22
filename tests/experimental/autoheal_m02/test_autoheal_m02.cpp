@@ -362,6 +362,10 @@ struct CommonMetricValues {
     std::optional<double> peak_before;
     std::optional<double> peak_after;
     std::optional<long long> clipping_introduced;
+    std::optional<long long> legacy_over_unity_added_samples;
+    std::optional<long long> clipping_preexisting_runs;
+    std::optional<long long> clipping_dc_shifted_runs;
+    std::optional<long long> clipping_reconstruction_runs;
     std::optional<bool> bitexact_input;
     std::optional<bool> bitexact_outside;
     std::optional<double> outside_max_abs;
@@ -456,6 +460,10 @@ long long clipping_introduced_count(const Audio& before, const Audio& after)
     const auto result = rgsml::autoheal_experimental::clip_audit::evaluate(before.ch, after.ch);
     return result.introduced_samples;
 }
+auto clipping_audit_values(const Audio& before, const Audio& after)
+{
+    return rgsml::autoheal_experimental::clip_audit::evaluate(before.ch, after.ch);
+}
 
 void verify_clipping_metric_contract()
 {
@@ -478,6 +486,58 @@ void verify_clipping_metric_contract()
     const auto bad = rgsml::autoheal_experimental::clip_audit::evaluate(smooth, flat);
     require(bad.introduced_samples > 0 && bad.introduced_runs > 0,
         "M02 clipping metric masked new flat-top clipping");
+    // Independent low-amplitude plateau below the former 25% relative gate.
+    std::vector<std::vector<double>> low_smooth(1, std::vector<double>(512, 0.0));
+    std::vector<std::vector<double>> low_flat(1, std::vector<double>(512, 0.0));
+    for (std::size_t i = 0; i < 512U; ++i) {
+        low_smooth[0][i] = std::sin(2.0 * kTruePi * 211.0 * static_cast<double>(i) / 48000.0);
+        low_flat[0][i] = low_smooth[0][i];
+        if (low_smooth[0][i] > 0.10) low_flat[0][i] = 0.10;
+        else if (low_smooth[0][i] < -0.10) low_flat[0][i] = -0.10;
+    }
+    const auto low = rgsml::autoheal_experimental::clip_audit::evaluate(low_smooth, low_flat);
+    require(low.introduced_samples > 0 && low.introduced_runs > 0,
+        "M02 clipping metric hid low-amplitude plateau below relative gate");
+    // Preexisting plateau and vertically DC-shifted preexisting plateau.
+    std::vector<std::vector<double>> pre_b(1, std::vector<double>(64, 0.0));
+    std::vector<std::vector<double>> pre_a(1, std::vector<double>(64, 0.0));
+    for (std::size_t i = 0; i < 64U; ++i) {
+        pre_b[0][i] = i < 20 || i >= 28 ? 0.2 * std::sin(0.2 * static_cast<double>(i)) : 1.0;
+        pre_a[0][i] = pre_b[0][i];
+    }
+    const auto preexisting = rgsml::autoheal_experimental::clip_audit::evaluate(pre_b, pre_a);
+    require(preexisting.introduced_samples == 0 && preexisting.preexisting_runs >= 1,
+        "M02 preexisting plateau misclassified");
+    auto shifted_a = pre_b;
+    for (auto& plane : shifted_a) for (double& v : plane) v += 0.03;
+    const auto shifted = rgsml::autoheal_experimental::clip_audit::evaluate(pre_b, shifted_a);
+    require(shifted.introduced_samples == 0 && shifted.dc_shifted_runs >= 1,
+        "M02 DC-shifted preexisting plateau misclassified");
+    // Heterogeneous channel peaks: channel 1 has tiny peak 0.01 with a
+    // new 0.001 flat-top below 25% of that channel's own peak.
+    std::vector<std::vector<double>> het_b(2, std::vector<double>(512, 0.0));
+    std::vector<std::vector<double>> het_a(2, std::vector<double>(512, 0.0));
+    for (std::size_t i = 0; i < 512U; ++i) {
+        het_b[0][i] = std::sin(2.0 * kTruePi * 311.0 * static_cast<double>(i) / 48000.0);
+        het_b[1][i] = 0.01 * std::sin(2.0 * kTruePi * 419.0 * static_cast<double>(i) / 48000.0);
+        het_a[0][i] = het_b[0][i];
+        het_a[1][i] = het_b[1][i];
+        if (i >= 100 && i < 103) het_a[1][i] = 0.001;
+    }
+    const auto heterogeneous = rgsml::autoheal_experimental::clip_audit::evaluate(het_b, het_a);
+    require(heterogeneous.introduced_samples >= 3 && heterogeneous.introduced_runs >= 1,
+        "M02 heterogeneous channel low-amplitude plateau hidden");
+    // Legitimate short correction to an existing constant background is
+    // classified as reconstruction, not as a new clipping plateau.
+    std::vector<std::vector<double>> reb_b(1, std::vector<double>(64, 0.00020556347885604344));
+    std::vector<std::vector<double>> reb_a = reb_b;
+    reb_b[0][20] = 0.25; reb_b[0][21] = -0.12;
+    reb_a[0][20] = 0.00020556347874785616;
+    reb_a[0][21] = 0.00020556347874785616;
+    const auto reconstruction = rgsml::autoheal_experimental::clip_audit::evaluate(reb_b, reb_a);
+    require(reconstruction.introduced_samples == 0 &&
+        reconstruction.reconstruction_runs >= 1,
+        "M02 background reconstruction misclassified as clipping");
 }
 
 bool all_bits_equal(const Audio& a, const Audio& b)
@@ -974,7 +1034,12 @@ void finalize_row(Bench& bench, const CaseMeta& meta, const Audio& clean, const 
     }
     row.common.peak_before = peak_of(input);
     row.common.peak_after = peak_of(output);
-    row.common.clipping_introduced = clipping_introduced_count(input, output);
+    const auto clipping = clipping_audit_values(input, output);
+    row.common.clipping_introduced = clipping.introduced_samples;
+    row.common.legacy_over_unity_added_samples = clipping.over_unity_added_samples;
+    row.common.clipping_preexisting_runs = clipping.preexisting_runs;
+    row.common.clipping_dc_shifted_runs = clipping.dc_shifted_runs;
+    row.common.clipping_reconstruction_runs = clipping.reconstruction_runs;
     row.common.bitexact_input = all_bits_equal(input, output);
     if (!region.empty()) {
         row.common.bitexact_outside = bits_equal_outside_region(input, output, region);
@@ -3304,7 +3369,7 @@ void run_declip_cases(Bench& bench)
                 std::to_string(s.peak_ratio) + ",energy_ratio=" + std::to_string(s.energy_ratio) +
                 ",burg={ridge" + std::to_string(s.burg_ridge) +
                 ",energy_floor0,reflection1},fallback={2,4},cos64=bench_std_cos_wrapper"
-                "; clipping_introduced counts newly introduced flat-top equal-sample runs not contained in input flat runs (amplitude>1 restored peaks are not clipping)";
+                "; clipping_introduced counts new flat-top equal-sample runs (no relative amplitude gate) not matching input flat runs; preexisting/DC-shifted runs and legacy over-unity samples are separate; amplitude>1 restored peaks are not clipping";
             if (s.channels == 2 && s.left_only) {
                 notes += ",right_channel_bitexact=" + std::string(rightExact ? "1" : "0");
             }
@@ -3717,7 +3782,9 @@ int main(int argc, char** argv)
     }
     csv << "case_id,module,scenario,seed,sample_rate_hz,channels,frames,duration_s,test_path,coverage_class,"
            "decision,defect_params,confidence,rms_error_before,rms_error_after,error_reduction_db,"
-           "peak_before,peak_after,clipping_introduced,bitexact_vs_input,bitexact_outside_region,"
+           "peak_before,peak_after,clipping_introduced,legacy_over_unity_added_samples,"
+           "clipping_preexisting_runs,clipping_dc_shifted_runs,clipping_reconstruction_runs,"
+           "bitexact_vs_input,bitexact_outside_region,"
            "out_of_region_max_abs_error,spectral_log_error_db_before,spectral_log_error_db_after,"
            "spectral_log_error_db_improvement,module_metric_name,module_metric_unit,module_metric_before,"
            "module_metric_after,module_metric_improvement_db,evidence_metric_name,evidence_before,"
@@ -3732,7 +3799,12 @@ int main(int argc, char** argv)
             << csv_number(r.common.rms_before) << ',' << csv_number(r.common.rms_after) << ','
             << csv_number(r.common.rms_reduction_db) << ',' << csv_number(r.common.peak_before) << ','
             << csv_number(r.common.peak_after) << ','
-            << csv_int(r.common.clipping_introduced) << ',' << csv_bool(r.common.bitexact_input) << ','
+            << csv_int(r.common.clipping_introduced) << ','
+            << csv_int(r.common.legacy_over_unity_added_samples) << ','
+            << csv_int(r.common.clipping_preexisting_runs) << ','
+            << csv_int(r.common.clipping_dc_shifted_runs) << ','
+            << csv_int(r.common.clipping_reconstruction_runs) << ','
+            << csv_bool(r.common.bitexact_input) << ','
             << csv_bool(r.common.bitexact_outside) << ',' << csv_number(r.common.outside_max_abs) << ','
             << csv_number(r.common.spectral_before) << ',' << csv_number(r.common.spectral_after) << ','
             << csv_number(r.common.spectral_improvement_db) << ','

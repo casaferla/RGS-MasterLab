@@ -5,18 +5,25 @@ listening, no Overtone, no Product/Qt integration, no FQ and no main merge.
 
 ## Clipping and peak reporting (AH-01)
 
-`clipping_introduced` counts **new** nonzero flat-top equal-sample runs (length >= 2,
-at least 25% of the channel output peak) that are not contained in an input flat run at
-the same interval. Amplitude above 1.0 is not clipping by itself: declip restoration can
-legitimately reconstruct clean peaks above nominal full scale, and DC correction can move
-an existing clipped plateau across +/-1.0. Those raw amplitude counts are reported
-separately in `over_unity_added_samples` as a diagnostic and are never labelled clipping.
+`clipping_introduced` counts **new** nonzero finite flat-top equal-sample runs
+(length >= 2) that do not match a constant input run at the same interval. There is
+no relative-amplitude threshold, so low-amplitude plateaus and plateaus in a channel
+with a much lower peak than its companion are not hidden. Preexisting plateaus,
+vertically DC-shifted preexisting plateaus and legitimate constant-background
+reconstructions are classified separately (`clipping_preexisting_runs`,
+`clipping_dc_shifted_runs`, `clipping_reconstruction_runs`). Amplitude above 1.0 is
+not clipping by itself: declip restoration can legitimately reconstruct clean peaks
+above nominal full scale, and DC correction can move an existing clipped plateau
+across +/-1.0. Those raw amplitude counts are reported separately in
+`over_unity_added_samples` as a diagnostic and are never labelled clipping.
 
 Sample peak (`peak_before`, `peak_after`) and production M16 4x true peak
 (`true_peak_before_*`, `true_peak_after_*`, unqualified Gate G) are reported separately;
-they are not equated. The edge matrix includes seven clipping/true-peak regression checks
-(56 total, 49 prior + 7 new) covering six rates, mono/stereo, restoration, DC shift,
-new flat-top detection, plateau shortening, zero runs and nonfinite true-peak refusal.
+they are not equated. The edge matrix includes eleven clipping/true-peak regression checks
+(60 total, 49 prior + 11 new) covering six rates, mono/stereo, restoration, DC shift,
+new flat-top detection, low-amplitude and heterogeneous-channel plateaus, preexisting
+and background-reconstruction classification, plateau shortening, zero runs and
+nonfinite true-peak refusal.
 
 ## Purpose
 

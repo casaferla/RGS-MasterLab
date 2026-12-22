@@ -25,23 +25,32 @@ is delivered in `AH-01_DELIVERY.zip`.
 ## Correction (experimental paths only)
 
 - Shared `tests/experimental/autoheal_common/clip_audit.hpp` defines introduced
-  clipping as new nonzero flat-top equal-sample runs (length >=2, at least 25%
-  of channel output peak) not contained in an input flat run at the same
-  interval. Preexisting plateaus, DC-shifted plateaus and legitimately restored
-  peaks are not introduced clipping; a genuinely new flat-top run is still
-  detected.
+  clipping as new nonzero finite flat-top equal-sample runs (length >=2) that
+  do not match a constant input run at the same interval. No relative
+  amplitude threshold is used: low-amplitude plateaus and plateaus in a channel
+  with a lower peak than its companion are not hidden. Preexisting and
+  vertically DC-shifted preexisting plateaus, plus legitimate constant-background
+  reconstructions, are counted separately; a genuinely new flat-top run is
+  still detected.
 - M05 results CSV keeps `clipping_introduced` with the corrected definition,
-  adds `clipping_runs_introduced` and separates legacy raw amplitude crossings
-  into `over_unity_added_samples`. Sample peaks (`peak_before`/`peak_after`) are
+  adds `clipping_runs_introduced`, `clipping_preexisting_runs`,
+  `clipping_dc_shifted_runs`, `clipping_reconstruction_runs`, and separates
+  legacy raw amplitude crossings into
+  `over_unity_added_samples`. Sample peaks (`peak_before`/`peak_after`) are
   reported separately from production M16 4x true peak
   (`true_peak_before_linear/db`, `true_peak_after_linear/db`), without claiming
-  Gate G qualification.
-- M02 uses the same shared clipping audit definition.
-- Seven regression checks added (56 total edge checks: 49 prior + 7 new),
-  covering six rates, mono/stereo, declip restoration, DC-shift plateau,
-  genuinely new flat-top detection, shortened preexisting plateau, zero/silence
-  runs, true peak distinct from sample peak, and nonfinite refusal. PowerShell
-  cumulative QA expectation updated to 56.
+  Gate G qualification; every positive-dBTP overshoot is retained in the report.
+- M02 uses the same shared clipping audit definition and restores the legacy
+  `legacy_over_unity_added_samples` column plus preexisting/DC-shifted counters.
+- Eleven regression checks added (60 total edge checks: 49 prior + 11 new),
+  covering low-amplitude plateau below the former gate, heterogeneous channel
+  peaks, unchanged preexisting and background-reconstruction classification,
+  six rates, mono/stereo, declip
+  restoration, DC-shift plateau, genuinely new flat-top detection, shortened
+  preexisting plateau, zero/silence runs, true peak distinct from sample peak,
+  and nonfinite refusal. PowerShell cumulative QA expectation updated to 60.
+- Corrected clipping-count composition after CSV verification: 15 Declip +
+  4 Combined = 19 distinct cases (not 14+5).
 - No threshold, detector policy, repair kernel, limiter, normalization, case
   exclusion, REVIEW_ONLY reclassification or productive admission was changed.
 

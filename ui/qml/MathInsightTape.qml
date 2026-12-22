@@ -16,6 +16,69 @@ Item {
             withNavigationHeight: without-navBudget, navigationBudget: navBudget,
             metadataVisible: insightMeta.visible, metadataBudget: metaBudget })
     }
+    readonly property var schemaRules: ({
+        "DC-04": { state: "observation_ready", params: {"mean_fs": "FS", "sample_count": "count"} },
+        "DC-05": { state: "observation_ready", params: {"bias_lower": "FS", "bias_upper": "FS"} },
+        "DC-06": { state: "observation_ready", params: {"bias_lower": "FS", "bias_upper": "FS", "zero_compatible": "flag"} },
+        "DC-07": { state: "diagnostic_hypothesis", params: {"grid_plans": "count", "scope_samples": "count"} },
+        "DC-08": { state: "diagnostic_simulation", params: {"delta_lower": "2^-2148", "delta_upper": "2^-2148", "impact_pass": "flag"} },
+        "DC-09": { state: "diagnostic_simulation", params: {"edit_peak": "FS", "edit_mean_square": "2^-2148"} },
+        "DH-02": { state: "observation_ready", params: {"probe_frequency": "Hz", "probe_amplitude": "1"} },
+        "DH-03": { state: "diagnostic_hypothesis", params: {"interval_low_hz": "Hz", "interval_high_hz": "Hz"} },
+        "DH-04": { state: "diagnostic_simulation", params: {"center_hz": "Hz", "q_factor": "1", "depth_db": "dB"} },
+        "DH-05": { state: "diagnostic_simulation", params: {"section_count": "count", "plan_count": "count"} },
+        "DH-06": { state: "diagnostic_simulation", params: {"routing_code": "count", "channels": "count"} },
+        "DH-07": { state: "diagnostic_simulation", params: {"region_begin": "frames", "region_end": "frames", "ramp_frames": "frames"} },
+        "DH-08": { state: "diagnostic_hypothesis", params: {"epsilon_upper": "1", "score_lower": "1"} },
+        "DH-09": { state: "diagnostic_hypothesis", params: {"series_profiles": "count", "alternative_sets": "count"} },
+        "DH-10": { state: "observation_ready", params: {"transfer_energy": "2^-2148", "transfer_upper": "2^-2148"} },
+        "DH-11": { state: "diagnostic_hypothesis", params: {"band_low_hz": "Hz", "band_high_hz": "Hz", "alternative_sets": "count"} },
+        "DH-12": { state: "diagnostic_hypothesis", params: {"line_centre_hz": "Hz", "plan_count": "count"} },
+        "DH-13": { state: "observation_ready", params: {"window_peak": "FS", "window_mean_square": "2^-2148"} },
+        "DH-14": { state: "diagnostic_hypothesis", params: {"bank_count": "count", "ordinal_count": "count"} },
+        "DH-15": { state: "diagnostic_hypothesis", params: {"winner_upper": "1", "pruned_count": "count"} },
+        "DH-16": { state: "observation_ready", params: {"used_work_units": "count", "cap_work_units": "count"} },
+        "DH-17": { state: "diagnostic_simulation", params: {"kernel_output_peak": "FS", "kernel_sections": "count"} },
+        "DH-18": { state: "diagnostic_simulation", params: {"crop_frames": "frames", "full_origin_frames": "frames", "exact_match": "flag"} },
+        "CL-02": { state: "observation_ready", params: {"region_begin": "frames", "region_end": "frames", "context_frames": "frames"} },
+        "CL-03": { state: "diagnostic_hypothesis", params: {"coefficient_count": "count", "prediction_frames": "frames"} },
+        "CL-04": { state: "diagnostic_simulation", params: {"fusion_samples": "frames", "fusion_peak": "FS"} },
+        "CL-05": { state: "diagnostic_simulation", params: {"prediction_frames": "frames", "guard_peak_pass": "flag"} },
+        "CL-06": { state: "diagnostic_simulation", params: {"amount_percent": "%", "blended_peak": "FS"} },
+        "CL-07": { state: "observation_ready", params: {"envelope_low": "FS", "envelope_high": "FS"} },
+        "CL-09": { state: "diagnostic_simulation", params: {"actual_peak": "FS", "global_peak": "FS", "impact_pass": "flag"} },
+        "CL-10": { state: "diagnostic_hypothesis", params: {"centered_order": "count", "reflection_count": "count"} },
+        "CL-11": { state: "observation_ready", params: {"prediction_peak": "FS", "peak_bound": "FS", "peak_pass": "flag"} },
+        "CL-12": { state: "diagnostic_simulation", params: {"prediction_frames": "frames", "missing_endpoint": "flag"} },
+        "CL-13": { state: "observation_ready", params: {"hermite_peak": "FS", "energy_pass": "flag"} },
+        "CL-14": { state: "observation_ready", params: {"rail_lower": "FS", "rail_upper": "FS", "forced_samples": "count"} },
+        "CL-15": { state: "observation_ready", params: {"global_edit_peak": "FS", "component_count": "count"} },
+        "NO-01": { state: "observation_ready", params: {"window_frames": "frames", "hop_frames": "frames"} },
+        "NO-02": { state: "diagnostic_hypothesis", params: {"planned_profiles": "count", "planned_bins": "count"} },
+        "NO-03": { state: "observation_ready", params: {"profile_bins": "count", "profile_sum": "1"} },
+        "NO-04": { state: "diagnostic_simulation", params: {"amplitude_gain": "1", "bin_energy": "1"} },
+        "NO-05": { state: "diagnostic_simulation", params: {"cosine_weight": "1", "bin_hz": "Hz"} },
+        "NO-06": { state: "diagnostic_simulation", params: {"crop_samples": "frames", "changed_samples": "count"} },
+        "NO-07": { state: "observation_ready", params: {"energy_lower": "2^-2148", "energy_upper": "2^-2148"} },
+        "NO-08": { state: "observation_ready", params: {"transfer_lower": "2^-2148", "transfer_upper": "2^-2148"} },
+        "NO-09": { state: "diagnostic_hypothesis", params: {"candidate_count": "count", "alpha": "1"} },
+        "NO-10": { state: "observation_ready", params: {"score_lower": "2^-2148", "score_upper": "2^-2148"} },
+        "NO-11": { state: "diagnostic_hypothesis", params: {"selection_status": "count", "receipt_count": "count"} },
+        "NO-12": { state: "observation_ready", params: {"global_peak": "FS", "window_count": "count"} },
+        "NO-13": { state: "observation_ready", params: {"mid_energy": "2^-2148", "side_energy": "2^-2148"} },
+        "NO-14": { state: "observation_ready", params: {"canonical_hop": "frames", "last_grid_index": "count"} },
+        "NO-15": { state: "diagnostic_simulation", params: {"neutral_identity": "flag", "neutral_samples": "frames"} },
+        "IM-02": { state: "diagnostic_hypothesis", params: {"hypotheses": "count", "alternative_plans": "count"} },
+        "IM-03": { state: "observation_ready", params: {"protected_overlap": "count", "eligible_count": "count"} },
+        "IM-04": { state: "diagnostic_hypothesis", params: {"coefficient_count": "count", "rcond": "1"} },
+        "IM-05": { state: "observation_ready", params: {"component_count": "count", "component_span": "frames"} },
+        "IM-06": { state: "diagnostic_simulation", params: {"singleton_components": "count", "changed_samples": "count"} },
+        "IM-07": { state: "diagnostic_simulation", params: {"selected_samples": "count", "outside_preserved": "flag"} },
+        "IM-08": { state: "diagnostic_hypothesis", params: {"hypothesis_sets": "count", "expanded_plans": "count"} },
+        "IM-09": { state: "observation_ready", params: {"score_lower": "2^-2148", "score_upper": "2^-2148", "score_denominator": "count"} },
+        "IM-10": { state: "observation_ready", params: {"augmented_rows": "count", "coefficient_count": "count"} }
+    })
+
     property string primaryKey: ""
     property bool contextAvailable: false
     // Native-required mode never falls back to the legacy key-only diagrams.
@@ -64,10 +127,13 @@ Item {
         return ["unavailable", "observation_pending", "observation_ready",
             "detected", "proposed", "review_only", "applied", "verification",
             "bypassed", "historical", "review_vetoed", "review_restored",
-            "rejected", "abstained"].indexOf(state) >= 0
+            "rejected", "abstained", "diagnostic_hypothesis",
+            "diagnostic_simulation"].indexOf(state) >= 0
     }
     function stateAllowed(state, schema) {
         if (!knownState(state)) return false
+        if (schemaRules[schema] !== undefined)
+            return state === schemaRules[schema].state
         if (state === "applied") return schema === "DC-02"
         if (state === "observation_ready" || state === "detected" || state === "verification")
             return schema !== "DC-02"
@@ -79,6 +145,11 @@ Item {
         if (!row || typeof row.name !== "string" || typeof row.unit !== "string") return false
         const channelOk = row.channel === "C" || row.channel === "L" || row.channel === "R"
         if (!channelOk) return false
+        if (schemaRules[schema] !== undefined) {
+            const params = schemaRules[schema].params
+            return Object.prototype.hasOwnProperty.call(params, row.name)
+                && params[row.name] === row.unit
+        }
         if (schema === "DC-01") return row.name === "dc_mean" && row.unit === "FS"
         if (schema === "DC-02") return row.name === "stored_offset" && row.unit === "FS"
         if (schema === "DH-01") {
@@ -113,6 +184,11 @@ Item {
         if (projectedSchemaId === "DH-01")
             return names.indexOf("requested_hz") >= 0 && names.indexOf("measured_bin_hz") >= 0
                 && names.indexOf("one_sided_psd") >= 0
+        if (schemaRules[projectedSchemaId] !== undefined) {
+            const params = schemaRules[projectedSchemaId].params
+            for (const name in params)
+                if (names.indexOf(name) < 0) return false
+        }
         return true
     }
     function projectionIntervalValid() {
@@ -180,6 +256,10 @@ Item {
     function assetFor(schema) {
         if (schema === "DH-01") return "../resources/autoheal/v1.5/DH-01.svg"
         if (schema === "DC-01") return "../resources/autoheal/v1.5/DC-01.svg"
+        if (schemaRules[schema] !== undefined)
+            return useExtendedAsset
+                ? "qrc:/rgsml/autoheal/v2/" + schema + "_511x326.svg"
+                : "qrc:/rgsml/autoheal/v2/" + schema + "_413x168.svg"
         if (schema === "CL-01") return useExtendedAsset
             ? "qrc:/rgsml/autoheal/v2/CL-01_511x326.svg"
             : "qrc:/rgsml/autoheal/v2/CL-01_413x168.svg"
@@ -222,6 +302,8 @@ Item {
         case "rejected": return "REJECTED"
         case "abstained": return "SAFETY HOLD"
         case "unavailable": return "UNAVAILABLE"
+        case "diagnostic_hypothesis": return "DIAGNOSTIC HYPOTHESIS"
+        case "diagnostic_simulation": return "DIAGNOSTIC SIMULATION"
         default: return "UNAVAILABLE"
         }
     }

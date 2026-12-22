@@ -18,6 +18,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -37,7 +38,9 @@ enum class InsightState {
     review_vetoed,
     review_restored,
     rejected,
-    abstained
+    abstained,
+    diagnostic_hypothesis,
+    diagnostic_simulation
 };
 
 [[nodiscard]] inline const char* insight_state_name(InsightState state) noexcept {
@@ -56,6 +59,8 @@ enum class InsightState {
     case InsightState::review_restored: return "review_restored";
     case InsightState::rejected: return "rejected";
     case InsightState::abstained: return "abstained";
+    case InsightState::diagnostic_hypothesis: return "diagnostic_hypothesis";
+    case InsightState::diagnostic_simulation: return "diagnostic_simulation";
     }
     return "unavailable";
 }
@@ -70,7 +75,9 @@ enum class InsightState {
     return state == InsightState::observation_pending ||
         state == InsightState::observation_ready ||
         state == InsightState::detected ||
-        state == InsightState::verification;
+        state == InsightState::verification ||
+        state == InsightState::diagnostic_hypothesis ||
+        state == InsightState::diagnostic_simulation;
 }
 
 [[nodiscard]] inline constexpr bool is_diagnostic_or_pending(InsightState state) noexcept {
@@ -85,7 +92,11 @@ enum class ParameterUnit {
     frames,
     dimensionless,
     percent,
-    bits
+    bits,
+    decibel,
+    energy,
+    count,
+    flag
 };
 
 [[nodiscard]] inline const char* parameter_unit_name(ParameterUnit unit) noexcept {
@@ -98,6 +109,10 @@ enum class ParameterUnit {
     case ParameterUnit::dimensionless: return "1";
     case ParameterUnit::percent: return "%";
     case ParameterUnit::bits: return "bits";
+    case ParameterUnit::decibel: return "dB";
+    case ParameterUnit::energy: return "2^-2148";
+    case ParameterUnit::count: return "count";
+    case ParameterUnit::flag: return "flag";
     }
     return "none";
 }
@@ -149,6 +164,153 @@ struct InsightSnapshot final {
         p.unit != ParameterUnit::none;
 }
 
+struct DiagnosticParameterSpec final {
+    const char* name;
+    ParameterUnit unit;
+};
+struct DiagnosticBinding final {
+    const char* schema_id;
+    InsightState state;
+    const char* source_symbol;
+    std::array<DiagnosticParameterSpec, 4> parameters;
+    std::size_t parameter_count;
+};
+
+// All 60 AH-02 IMPLEMENTABLE schemas receive an explicit, typed native
+// diagnostic carrier (observation, diagnostic hypothesis or isolated
+// diagnostic simulation). None of them is a Product intervention or admits
+// applied/published PCM, repair consent, preview or Undo/Redo.
+inline constexpr std::array<DiagnosticBinding, 60> kDiagnosticBindings{{
+    {"DC-04", InsightState::observation_ready, "dsp::internal::dc_reference_measure",
+        {{{"mean_fs", ParameterUnit::normalized_fs}, {"sample_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DC-05", InsightState::observation_ready, "dsp::internal::dc_reference_bias_interval",
+        {{{"bias_lower", ParameterUnit::normalized_fs}, {"bias_upper", ParameterUnit::normalized_fs}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DC-06", InsightState::observation_ready, "dsp::internal::dc_reference_bias_interval(DcReferenceBiasState)",
+        {{{"bias_lower", ParameterUnit::normalized_fs}, {"bias_upper", ParameterUnit::normalized_fs}, {"zero_compatible", ParameterUnit::flag}, {"", ParameterUnit::none}}}, 3},
+    {"DC-07", InsightState::diagnostic_hypothesis, "dsp::internal::dc_ds1_grid",
+        {{{"grid_plans", ParameterUnit::count}, {"scope_samples", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DC-08", InsightState::diagnostic_simulation, "dsp::internal::dc_ds_reference",
+        {{{"delta_lower", ParameterUnit::energy}, {"delta_upper", ParameterUnit::energy}, {"impact_pass", ParameterUnit::flag}, {"", ParameterUnit::none}}}, 3},
+    {"DC-09", InsightState::diagnostic_simulation, "dsp::internal::dc_ds_reference(DcStudyImpactRow)",
+        {{{"edit_peak", ParameterUnit::normalized_fs}, {"edit_mean_square", ParameterUnit::energy}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-02", InsightState::observation_ready, "dsp::internal::dehum_reference_conditional_peaks",
+        {{{"probe_frequency", ParameterUnit::hertz}, {"probe_amplitude", ParameterUnit::dimensionless}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-03", InsightState::diagnostic_hypothesis, "dsp::internal::dehum_reference_harmonic_intersection",
+        {{{"interval_low_hz", ParameterUnit::hertz}, {"interval_high_hz", ParameterUnit::hertz}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-04", InsightState::diagnostic_simulation, "dsp::internal::dehum_reference_configuration_valid",
+        {{{"center_hz", ParameterUnit::hertz}, {"q_factor", ParameterUnit::dimensionless}, {"depth_db", ParameterUnit::decibel}, {"", ParameterUnit::none}}}, 3},
+    {"DH-05", InsightState::diagnostic_simulation, "dsp::internal::dehum_reference_materialize_group",
+        {{{"section_count", ParameterUnit::count}, {"plan_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-06", InsightState::diagnostic_simulation, "dsp::internal::dehum_reference_crop(EqRouting)",
+        {{{"routing_code", ParameterUnit::count}, {"channels", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-07", InsightState::diagnostic_simulation, "dsp::internal::dehum_reference_crop(DehumT1Geometry)",
+        {{{"region_begin", ParameterUnit::frames}, {"region_end", ParameterUnit::frames}, {"ramp_frames", ParameterUnit::frames}, {"", ParameterUnit::none}}}, 3},
+    {"DH-08", InsightState::diagnostic_hypothesis, "dsp::internal::dehum_qo_reference_epsilon/dehum_qo_reference_score_lower",
+        {{{"epsilon_upper", ParameterUnit::dimensionless}, {"score_lower", ParameterUnit::dimensionless}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-09", InsightState::diagnostic_hypothesis, "dsp::internal::dehum_reference_compose_he2",
+        {{{"series_profiles", ParameterUnit::count}, {"alternative_sets", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-10", InsightState::observation_ready, "dsp::internal::dehum_reference_transfer_bound",
+        {{{"transfer_energy", ParameterUnit::energy}, {"transfer_upper", ParameterUnit::energy}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-11", InsightState::diagnostic_hypothesis, "dsp::internal::dehum_reference_disjoint_sets",
+        {{{"band_low_hz", ParameterUnit::hertz}, {"band_high_hz", ParameterUnit::hertz}, {"alternative_sets", ParameterUnit::count}, {"", ParameterUnit::none}}}, 3},
+    {"DH-12", InsightState::diagnostic_hypothesis, "dsp::internal::dehum_reference_materialize_independent",
+        {{{"line_centre_hz", ParameterUnit::hertz}, {"plan_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-13", InsightState::observation_ready, "dsp::internal::dehum_reference_impact",
+        {{{"window_peak", ParameterUnit::normalized_fs}, {"window_mean_square", ParameterUnit::energy}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-14", InsightState::diagnostic_hypothesis, "dsp::internal::dehum_reference_bank_count/dehum_reference_bank_ordinals",
+        {{{"bank_count", ParameterUnit::count}, {"ordinal_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-15", InsightState::diagnostic_hypothesis, "dsp::internal::dehum_qo_reference_search",
+        {{{"winner_upper", ParameterUnit::dimensionless}, {"pruned_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-16", InsightState::observation_ready, "dsp::internal::dehum_reference_search_budget",
+        {{{"used_work_units", ParameterUnit::count}, {"cap_work_units", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-17", InsightState::diagnostic_simulation, "dsp::internal::dehum_reference_crop(DF2T)",
+        {{{"kernel_output_peak", ParameterUnit::normalized_fs}, {"kernel_sections", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"DH-18", InsightState::diagnostic_simulation, "dsp::internal::dehum_reference_crop(full-origin)",
+        {{{"crop_frames", ParameterUnit::frames}, {"full_origin_frames", ParameterUnit::frames}, {"exact_match", ParameterUnit::flag}, {"", ParameterUnit::none}}}, 3},
+    {"CL-02", InsightState::observation_ready, "rgsml::dsp::DeclipH10GeometryIndex::context",
+        {{{"region_begin", ParameterUnit::frames}, {"region_end", ParameterUnit::frames}, {"context_frames", ParameterUnit::frames}, {"", ParameterUnit::none}}}, 3},
+    {"CL-03", InsightState::diagnostic_hypothesis, "dsp::internal::declip_burg_side_reference/declip_burg_predict_reference",
+        {{{"coefficient_count", ParameterUnit::count}, {"prediction_frames", ParameterUnit::frames}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"CL-04", InsightState::diagnostic_simulation, "dsp::internal::declip_fusion_reference",
+        {{{"fusion_samples", ParameterUnit::frames}, {"fusion_peak", ParameterUnit::normalized_fs}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"CL-05", InsightState::diagnostic_simulation, "dsp::internal::declip_hermite_stage_reference",
+        {{{"prediction_frames", ParameterUnit::frames}, {"guard_peak_pass", ParameterUnit::flag}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"CL-06", InsightState::diagnostic_simulation, "dsp::internal::declip_positive_amount_reference",
+        {{{"amount_percent", ParameterUnit::percent}, {"blended_peak", ParameterUnit::normalized_fs}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"CL-07", InsightState::observation_ready, "dsp::internal::declip_cc1_reference",
+        {{{"envelope_low", ParameterUnit::normalized_fs}, {"envelope_high", ParameterUnit::normalized_fs}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"CL-09", InsightState::diagnostic_simulation, "dsp::internal::declip_cb1_cb2_reference",
+        {{{"actual_peak", ParameterUnit::normalized_fs}, {"global_peak", ParameterUnit::normalized_fs}, {"impact_pass", ParameterUnit::flag}, {"", ParameterUnit::none}}}, 3},
+    {"CL-10", InsightState::diagnostic_hypothesis, "dsp::internal::declip_burg_centered_reference/declip_burg_side_reference",
+        {{{"centered_order", ParameterUnit::count}, {"reflection_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"CL-11", InsightState::observation_ready, "dsp::internal::declip_lpc_raw_guard_reference",
+        {{{"prediction_peak", ParameterUnit::normalized_fs}, {"peak_bound", ParameterUnit::normalized_fs}, {"peak_pass", ParameterUnit::flag}, {"", ParameterUnit::none}}}, 3},
+    {"CL-12", InsightState::diagnostic_simulation, "dsp::internal::declip_hermite_prediction_reference/declip_hermite_stage_reference",
+        {{{"prediction_frames", ParameterUnit::frames}, {"missing_endpoint", ParameterUnit::flag}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"CL-13", InsightState::observation_ready, "dsp::internal::declip_hermite_raw_guard_reference",
+        {{{"hermite_peak", ParameterUnit::normalized_fs}, {"energy_pass", ParameterUnit::flag}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"CL-14", InsightState::observation_ready, "dsp::internal::declip_ce1_reference/declip_ce2_native_reference",
+        {{{"rail_lower", ParameterUnit::normalized_fs}, {"rail_upper", ParameterUnit::normalized_fs}, {"forced_samples", ParameterUnit::count}, {"", ParameterUnit::none}}}, 3},
+    {"CL-15", InsightState::observation_ready, "dsp::internal::declip_cb1_cb2_context_reference",
+        {{{"global_edit_peak", ParameterUnit::normalized_fs}, {"component_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-01", InsightState::observation_ready, "dsp::internal::NoiseReferenceGrid::create/noise_reference_profile",
+        {{{"window_frames", ParameterUnit::frames}, {"hop_frames", ParameterUnit::frames}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-02", InsightState::diagnostic_hypothesis, "dsp::internal::noise_nb1_plan",
+        {{{"planned_profiles", ParameterUnit::count}, {"planned_bins", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-03", InsightState::observation_ready, "dsp::internal::noise_nb1_reference",
+        {{{"profile_bins", ParameterUnit::count}, {"profile_sum", ParameterUnit::dimensionless}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-04", InsightState::diagnostic_simulation, "dsp::internal::noise_reference_gain",
+        {{{"amplitude_gain", ParameterUnit::dimensionless}, {"bin_energy", ParameterUnit::dimensionless}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-05", InsightState::diagnostic_simulation, "dsp::internal::dehiss_reference_weight",
+        {{{"cosine_weight", ParameterUnit::dimensionless}, {"bin_hz", ParameterUnit::hertz}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-06", InsightState::diagnostic_simulation, "dsp::internal::noise_reference_crop",
+        {{{"crop_samples", ParameterUnit::frames}, {"changed_samples", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-07", InsightState::observation_ready, "dsp::internal::noise_nb2_energy_reference",
+        {{{"energy_lower", ParameterUnit::energy}, {"energy_upper", ParameterUnit::energy}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-08", InsightState::observation_ready, "dsp::internal::noise_nt1_reference",
+        {{{"transfer_lower", ParameterUnit::energy}, {"transfer_upper", ParameterUnit::energy}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-09", InsightState::diagnostic_hypothesis, "dsp::internal::noise_nt2_plan",
+        {{{"candidate_count", ParameterUnit::count}, {"alpha", ParameterUnit::dimensionless}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-10", InsightState::observation_ready, "dsp::internal::noise_ns1_reference",
+        {{{"score_lower", ParameterUnit::energy}, {"score_upper", ParameterUnit::energy}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-11", InsightState::diagnostic_hypothesis, "dsp::internal::noise_ns2_reference",
+        {{{"selection_status", ParameterUnit::count}, {"receipt_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-12", InsightState::observation_ready, "dsp::internal::noise_nr1_reference",
+        {{{"global_peak", ParameterUnit::normalized_fs}, {"window_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-13", InsightState::observation_ready, "dsp::internal::noise_nr1_reference(M/S)",
+        {{{"mid_energy", ParameterUnit::energy}, {"side_energy", ParameterUnit::energy}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-14", InsightState::observation_ready, "dsp::internal::NoiseReferenceGrid::create(canonical jH)",
+        {{{"canonical_hop", ParameterUnit::frames}, {"last_grid_index", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"NO-15", InsightState::diagnostic_simulation, "dsp::internal::noise_reference_crop(neutral)",
+        {{{"neutral_identity", ParameterUnit::flag}, {"neutral_samples", ParameterUnit::frames}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"IM-02", InsightState::diagnostic_hypothesis, "dsp::internal::impulse_im1_reference/impulse_im2_reference",
+        {{{"hypotheses", ParameterUnit::count}, {"alternative_plans", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"IM-03", InsightState::observation_ready, "dsp::internal::impulse_ih2_reference",
+        {{{"protected_overlap", ParameterUnit::count}, {"eligible_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"IM-04", InsightState::diagnostic_hypothesis, "dsp::internal::impulse_reference_least_squares",
+        {{{"coefficient_count", ParameterUnit::count}, {"rcond", ParameterUnit::dimensionless}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"IM-05", InsightState::observation_ready, "dsp::internal::impulse_reference_components",
+        {{{"component_count", ParameterUnit::count}, {"component_span", ParameterUnit::frames}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"IM-06", InsightState::diagnostic_simulation, "dsp::internal::impulse_reference_crop(singleton)",
+        {{{"singleton_components", ParameterUnit::count}, {"changed_samples", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"IM-07", InsightState::diagnostic_simulation, "dsp::internal::impulse_reference_crop(joint)",
+        {{{"selected_samples", ParameterUnit::count}, {"outside_preserved", ParameterUnit::flag}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"IM-08", InsightState::diagnostic_hypothesis, "dsp::internal::impulse_im1_reference/impulse_im2_records",
+        {{{"hypothesis_sets", ParameterUnit::count}, {"expanded_plans", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2},
+    {"IM-09", InsightState::observation_ready, "dsp::internal::impulse_is1_reference",
+        {{{"score_lower", ParameterUnit::energy}, {"score_upper", ParameterUnit::energy}, {"score_denominator", ParameterUnit::count}}}, 3},
+    {"IM-10", InsightState::observation_ready, "dsp::internal::impulse_reference_least_squares(augmented)",
+        {{{"augmented_rows", ParameterUnit::count}, {"coefficient_count", ParameterUnit::count}, {"", ParameterUnit::none}, {"", ParameterUnit::none}}}, 2}
+}};
+
+[[nodiscard]] inline const DiagnosticBinding* diagnostic_binding(
+    std::string_view id) noexcept
+{
+    for (const auto& binding : kDiagnosticBindings)
+        if (binding.schema_id == id) return &binding;
+    return nullptr;
+}
+
 [[nodiscard]] inline bool parameter_matches_schema(
     std::string_view schema, const InsightParameter& p) noexcept
 {
@@ -168,6 +330,12 @@ struct InsightSnapshot final {
     }
     if (schema == "IM-01")
         return p.name == "curvature_peak" && p.unit == ParameterUnit::dimensionless;
+    if (const auto* diagnostic = diagnostic_binding(schema)) {
+        for (std::size_t i = 0; i < diagnostic->parameter_count; ++i)
+            if (p.name == diagnostic->parameters[i].name &&
+                p.unit == diagnostic->parameters[i].unit) return true;
+        return false;
+    }
     return false;
 }
 
@@ -218,10 +386,56 @@ inline constexpr std::array<VerifiedBinding, 5> kVerifiedBindings{{
         return {};
     }
     const auto* binding = verified_binding(snapshot.schema_id);
-    if (!binding || schema->classification != SchemaClassification::verified)
+    const auto* diagnostic = diagnostic_binding(snapshot.schema_id);
+    if (!binding && !diagnostic)
         return "unverified_schema";
-    if (snapshot.mapping != binding->mapping)
+    if ((binding && schema->classification != SchemaClassification::verified) ||
+        (diagnostic && schema->classification != SchemaClassification::implementable))
+        return "unverified_schema";
+    if (snapshot.mapping != Mapping{snapshot.schema_id.c_str(), ""} &&
+        !(binding && snapshot.mapping == binding->mapping))
         return "mapping_mismatch";
+    if (snapshot.repair_applied != is_repair_applied(snapshot.state))
+        return "repair_state_mismatch";
+    if (diagnostic) {
+        if (snapshot.state == InsightState::applied)
+            return "applied_requires_committed_receipt";
+        if (snapshot.state != diagnostic->state)
+            return "diagnostic_state_mismatch";
+        if (snapshot.repair_applied)
+            return "observation_cannot_be_applied";
+        if (snapshot.owner.generation == 0 || snapshot.owner.run == 0 ||
+            snapshot.instance == 0 || snapshot.revision == 0)
+            return "invalid_identity";
+        if (!snapshot.interval || !valid_interval(*snapshot.interval))
+            return "invalid_interval";
+        if (snapshot.parameters.empty()) return "missing_parameters";
+        std::array<bool, 4> seen{};
+        Id seen_channels = 0;
+        for (const auto& parameter : snapshot.parameters) {
+            if (!finite_parameter(parameter)) return "invalid_parameter";
+            if (parameter.channel != "C" && parameter.channel != "L" && parameter.channel != "R")
+                return "invalid_channel";
+            if (parameter.channel == "C" || parameter.channel == "L") seen_channels |= Id{1};
+            else seen_channels |= Id{2};
+            bool matched = false;
+            for (std::size_t i = 0; i < diagnostic->parameter_count; ++i) {
+                if (parameter.name == diagnostic->parameters[i].name) {
+                    if (parameter.unit != diagnostic->parameters[i].unit)
+                        return "parameter_unit_mismatch";
+                    seen[i] = true;
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) return "parameter_unit_mismatch";
+        }
+        if (seen_channels != snapshot.interval->channel_mask)
+            return "channel_mask_mismatch";
+        for (std::size_t i = 0; i < diagnostic->parameter_count; ++i)
+            if (!seen[i]) return "missing_parameters";
+        return {};
+    }
     if (snapshot.repair_applied != is_repair_applied(snapshot.state))
         return "repair_state_mismatch";
     if (snapshot.state == InsightState::observation_pending) {
@@ -536,6 +750,58 @@ struct ShapeCurvatureObservationInput final {
         ? std::optional<InsightSnapshot>{std::move(snapshot)} : std::nullopt;
 }
 
+// Common typed diagnostic carrier builder for the 60 IMPLEMENTABLE
+// schemas. It accepts only finite measured/computed parameters, a real
+// owner/instance/revision identity, half-open interval and channel mask;
+// it can never produce applied/repair state.
+struct DiagnosticSnapshotInput final {
+    std::string schema_id;
+    RunKey owner{};
+    Id instance{};
+    Id revision{};
+    std::size_t channel_count{};
+    std::size_t channel{};
+    Id first{};
+    Id end{};
+    std::vector<InsightParameter> parameters;
+    std::string status;
+    bool stale{};
+};
+[[nodiscard]] inline std::optional<InsightSnapshot> make_diagnostic_snapshot(
+    const DiagnosticSnapshotInput& input)
+{
+    const auto* binding = diagnostic_binding(input.schema_id);
+    if (!binding) return std::nullopt;
+    if (input.owner.generation == 0 || input.owner.run == 0 ||
+        input.instance == 0 || input.revision == 0)
+        return std::nullopt;
+    if ((input.channel_count != 1 && input.channel_count != 2) ||
+        input.channel >= input.channel_count || input.first >= input.end ||
+        input.parameters.empty())
+        return std::nullopt;
+    const auto label = channel_label(input.channel, input.channel_count);
+    if (label.empty()) return std::nullopt;
+    InsightSnapshot snapshot;
+    snapshot.schema_id = input.schema_id;
+    snapshot.mapping = {input.schema_id, ""};
+    snapshot.owner = input.owner;
+    snapshot.instance = input.instance;
+    snapshot.revision = input.revision;
+    snapshot.state = binding->state;
+    snapshot.repair_applied = false;
+    snapshot.stale = input.stale;
+    snapshot.interval = InsightInterval{input.first, input.end, Id{1} << input.channel};
+    snapshot.parameters = input.parameters;
+    for (auto& parameter : snapshot.parameters)
+        if (parameter.channel.empty()) parameter.channel = label;
+    snapshot.source_symbol = binding->source_symbol;
+    snapshot.status = input.status.empty()
+        ? "Native diagnostic carrier only - no Product admission, repair or publication"
+        : input.status;
+    return validate_snapshot(snapshot).empty()
+        ? std::optional<InsightSnapshot>{std::move(snapshot)} : std::nullopt;
+}
+
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dc_applied(
     const DcAppliedInput& input)
 {
@@ -680,9 +946,7 @@ struct DisplaySummary final {
     out.state = insight_state_name(snapshot.state);
     out.stale = snapshot.stale;
     out.repair_claimed = snapshot.repair_applied;
-    if (snapshot.schema_id == "DC-01" || snapshot.schema_id == "DC-02" ||
-        snapshot.schema_id == "DH-01" || snapshot.schema_id == "CL-01" ||
-        snapshot.schema_id == "IM-01")
+    if (verified_binding(snapshot.schema_id) || diagnostic_binding(snapshot.schema_id))
         out.diagram_asset = snapshot.schema_id; // exact identity, never DC-02 -> DC-01
     out.diagram_available = !out.diagram_asset.empty() && !snapshot.stale &&
         snapshot.state != InsightState::unavailable;
@@ -712,6 +976,8 @@ struct DisplaySummary final {
     case InsightState::detected: out.headline = "Detected"; break;
     case InsightState::proposed: out.headline = "Proposed"; break;
     case InsightState::verification: out.headline = "Verification"; break;
+    case InsightState::diagnostic_hypothesis: out.headline = "Diagnostic hypothesis"; break;
+    case InsightState::diagnostic_simulation: out.headline = "Diagnostic simulation"; break;
     default: out.headline = "Observation only"; break;
     }
     for (std::size_t i = 0; i < snapshot.parameters.size(); ++i) {

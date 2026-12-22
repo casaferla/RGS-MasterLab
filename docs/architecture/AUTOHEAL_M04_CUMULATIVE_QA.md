@@ -39,7 +39,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Run-AutoHeal-Cumulative-QA
 
 M02, M03, seven-family M04 Local Dry and M05 are required, not optional.
 M05 requires a complete detector/repair evidence matrix, valid holdout inventory,
-56 passing edge checks (49 prior + 7 AH-01 clipping/true-peak regressions) and exact
+60 passing edge checks (49 prior + 11 AH-01/AH-03 clipping/true-peak regressions) and exact
 expected case counts (426/558). A missing or invalid runner/report does not pass. All
 outputs live outside the artifact in the selected report directory; inspect ZIP for
 private paths before sharing.

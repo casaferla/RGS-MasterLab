@@ -77,6 +77,37 @@ add_test(NAME rgsml_ah02_math_insight_tests
 set_tests_properties(rgsml_ah02_math_insight_tests PROPERTIES
     LABELS "autoheal;ah02;math_insight;non_fq")
 
+# AH-03 native diagnostic carriers for all 60 IMPLEMENTABLE schemas.
+# Pure C++20, no Qt/PCM publication/DSP mutation or productive admission.
+add_executable(rgsml_ah03_math_insight_diagnostic_tests
+    unit/app/test_ah_math_insight_diagnostic.cpp
+    ${CMAKE_SOURCE_DIR}/dsp/src/internal/dehum_reference_kernel.cpp
+    ${CMAKE_SOURCE_DIR}/dsp/src/internal/declip_burg_reference.cpp
+    ${CMAKE_SOURCE_DIR}/dsp/src/internal/declip_checked_rn.cpp
+    ${CMAKE_SOURCE_DIR}/dsp/src/internal/noise_reference_kernel.cpp
+    ${CMAKE_SOURCE_DIR}/dsp/src/internal/noise_reference_gain.cpp
+    ${CMAKE_SOURCE_DIR}/dsp/src/internal/impulse_reference_kernel.cpp
+    ${CMAKE_SOURCE_DIR}/dsp/src/internal/impulse_reference_ls.cpp
+    ${CMAKE_SOURCE_DIR}/dsp/src/internal/parametric_eq_coefficients.cpp
+    ${CMAKE_SOURCE_DIR}/dsp/src/parametric_eq_parameters.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/error.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/checked_integer.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/uuid.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/rational.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/frame_time.cpp)
+target_include_directories(rgsml_ah03_math_insight_diagnostic_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/app/src
+    ${CMAKE_SOURCE_DIR}/dsp/include
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/audio/include
+    ${CMAKE_SOURCE_DIR}/analysis/include)
+rgsml_apply_project_warnings(rgsml_ah03_math_insight_diagnostic_tests)
+add_test(NAME rgsml_ah03_math_insight_diagnostic_tests
+    COMMAND rgsml_ah03_math_insight_diagnostic_tests)
+set_tests_properties(rgsml_ah03_math_insight_diagnostic_tests PROPERTIES
+    LABELS "autoheal;ah03;math_insight;diagnostic;non_fq")
+
 qt_add_executable(rgsml_m23_alpha_diagnostic_tests
     unit/app/test_m23_alpha_diagnostic_report.cpp)
 target_include_directories(rgsml_m23_alpha_diagnostic_tests PRIVATE

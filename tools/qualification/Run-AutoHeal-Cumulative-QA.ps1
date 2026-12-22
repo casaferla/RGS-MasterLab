@@ -514,9 +514,9 @@ try {
                 if ($cases.Count -ne $expectedCases -or @($cases.case_id | Sort-Object -Unique).Count -ne $expectedCases) { throw 'M05 case inventory invalid' }
                 if (@($rows | Where-Object record_type -cnotin @('case','edge','threshold','summary')).Count) { throw 'M05 unknown record type' }
                 $edges = @($rows | Where-Object record_type -ceq 'edge')
-                if ($edges.Count -ne 56 -or @($edges | Where-Object status -cne 'PASS').Count -or
-                    @($m05Summary.edge_checks).Count -ne 56 -or @($m05Summary.edge_checks | Where-Object status -cne 'PASS').Count -or
-                    @($m05Summary.edge_checks.name | Sort-Object -Unique).Count -ne 56) { throw 'M05 edge coverage invalid' }
+                if ($edges.Count -ne 60 -or @($edges | Where-Object status -cne 'PASS').Count -or
+                    @($m05Summary.edge_checks).Count -ne 60 -or @($m05Summary.edge_checks | Where-Object status -cne 'PASS').Count -or
+                    @($m05Summary.edge_checks.name | Sort-Object -Unique).Count -ne 60) { throw 'M05 edge coverage invalid' }
                 if (@($rows | Where-Object record_type -ceq 'threshold').Count -ne 7 -or @($m05Summary.thresholds.PSObject.Properties).Count -ne 7 -or
                     @($rows | Where-Object record_type -ceq 'summary').Count -ne 24 -or @($m05Summary.metrics).Count -ne 24) { throw 'M05 summaries incomplete' }
                 foreach ($r in $cases) {

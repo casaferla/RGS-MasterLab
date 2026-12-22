@@ -59,6 +59,22 @@ namespace rgsml::app::ah_insight {
     map.insert(QStringLiteral("headline"), QString::fromStdString(summary.headline));
     map.insert(QStringLiteral("parametersText"), QString::fromStdString(summary.parameters_text));
     map.insert(QStringLiteral("diagramAvailable"), summary.diagram_available);
+    const bool diagnostic = diagnostic_binding(snapshot.schema_id) != nullptr;
+    map.insert(QStringLiteral("diagnosticOnly"), diagnostic && snapshot.state != InsightState::applied);
+    const char* origin = "observation";
+    if (snapshot.state == InsightState::diagnostic_hypothesis) origin = "diagnostic_hypothesis";
+    else if (snapshot.state == InsightState::diagnostic_simulation) origin = "diagnostic_simulation";
+    else if (snapshot.state == InsightState::proposed) origin = "proposal";
+    else if (snapshot.state == InsightState::review_only) origin = "review";
+    else if (snapshot.state == InsightState::applied) origin = "committed_intervention";
+    map.insert(QStringLiteral("originKind"), QString::fromLatin1(origin));
+    if (verified_binding(snapshot.schema_id) || diagnostic_binding(snapshot.schema_id)) {
+        const auto id = QString::fromStdString(snapshot.schema_id);
+        map.insert(QStringLiteral("assetCompact"),
+            QStringLiteral("qrc:/rgsml/autoheal/v2/") + id + QStringLiteral("_413x168.svg"));
+        map.insert(QStringLiteral("assetExtended"),
+            QStringLiteral("qrc:/rgsml/autoheal/v2/") + id + QStringLiteral("_511x326.svg"));
+    }
     return map;
 }
 
