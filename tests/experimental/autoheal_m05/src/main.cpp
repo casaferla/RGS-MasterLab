@@ -245,6 +245,10 @@ std::vector<EdgeResult> run_policy_edge_tests(const std::map<std::string, Thresh
         bool hetero_ok = true;
         bool preexisting_ok = true;
         bool reconstruction_ok = true;
+        bool f3_reference_clipping_ok = true;
+        bool f3_suspicious_ok = true;
+        bool f3_partial_overlap_ok = true;
+        bool f3_ambiguous_ok = true;
         for (double rate : kRates) {
             for (int channels : {1, 2}) {
                 const std::size_t n = std::max<std::size_t>(1024U,
@@ -349,7 +353,9 @@ std::vector<EdgeResult> run_policy_edge_tests(const std::map<std::string, Thresh
                     reb_after[0][20] = 0.00020556347874785616;
                     reb_after[0][21] = 0.00020556347874785616;
                 }
-                const auto reb = evaluate_clipping_audit(reb_before, reb_after);
+                std::vector<std::vector<double>> reb_ref(static_cast<std::size_t>(channels),
+                    std::vector<double>(n, 0.00020556347885604344));
+                const auto reb = evaluate_clipping_audit(reb_before, reb_after, &reb_ref);
                 if (reb.introduced_samples != 0 || reb.introduced_runs != 0 ||
                     reb.reconstruction_runs <= 0)
                     reconstruction_ok = false;
@@ -383,6 +389,85 @@ std::vector<EdgeResult> run_policy_edge_tests(const std::map<std::string, Thresh
                     zero_ok = false;
             }
         }
+        // AH-03R F3 independent counterexample: reference has variable peaks
+        // beyond a rail, input is farther from the clean reference, output is
+        // a constant saturated rail. Improved distance to clean/background must
+        // never exonerate the new plateau as reconstruction.
+        for (double polarity : {1.0, -1.0}) {
+            for (double rail : {0.45, 1.0}) {
+                // Five samples: neighbours background, three-sample plateau.
+                std::vector<std::vector<double>> ref(1, std::vector<double>(5, 0.0));
+                std::vector<std::vector<double>> in(1, std::vector<double>(5, 0.0));
+                std::vector<std::vector<double>> out(1, std::vector<double>(5, 0.0));
+                ref[0] = {polarity * rail * 0.2, polarity * rail * 2.4,
+                    polarity * rail * 1.7, polarity * rail * 2.9, polarity * rail * 0.2};
+                in[0] = {polarity * rail * 0.2, polarity * rail * 4.0,
+                    polarity * rail * 5.0, polarity * rail * 4.5, polarity * rail * 0.2};
+                out[0] = {polarity * rail * 0.2, polarity * rail, polarity * rail,
+                    polarity * rail, polarity * rail * 0.2};
+                const auto without = evaluate_clipping_audit(in, out);
+                const auto with = evaluate_clipping_audit(in, out, &ref);
+                if (without.introduced_runs <= 0 || without.suspicious_runs <= 0 ||
+                    without.reconstruction_runs != 0)
+                    f3_suspicious_ok = false;
+                if (with.introduced_runs <= 0 || with.reference_clipping_runs <= 0 ||
+                    with.reconstruction_runs != 0)
+                    f3_reference_clipping_ok = false;
+            }
+        }
+        // Partially overlapping preexisting plateau: input constant at the
+        // output value only on part of the run -> suspicious, not preexisting.
+        {
+            std::vector<std::vector<double>> in(1, std::vector<double>(8, 0.0));
+            std::vector<std::vector<double>> out(1, std::vector<double>(8, 0.0));
+            in[0] = {0.1, 0.3, 1.0, 1.0, 0.3, 0.3, 0.1, 0.0};
+            out[0] = {0.1, 0.3, 1.0, 1.0, 1.0, 1.0, 0.1, 0.0};
+            const auto r = evaluate_clipping_audit(in, out);
+            if (r.introduced_runs <= 0 || r.suspicious_runs <= 0)
+                f3_partial_overlap_ok = false;
+        }
+        // Ambiguous reference (neither constant-match nor one-sided saturation)
+        // and tolerance: constant reference within tolerance is reconstruction.
+        {
+            std::vector<std::vector<double>> in(1, std::vector<double>(7, 0.2));
+            std::vector<std::vector<double>> out(1, std::vector<double>(7, 0.2));
+            std::vector<std::vector<double>> ref(1, std::vector<double>(7, 0.2));
+            in[0][2] = 0.9; in[0][3] = -0.4;
+            out[0][2] = 0.2; out[0][3] = 0.2;
+            const auto recon = evaluate_clipping_audit(in, out, &ref);
+            if (recon.introduced_runs != 0 || recon.reconstruction_runs <= 0)
+                f3_ambiguous_ok = false;
+            // Constant reference differing beyond tolerance: ambiguous/new.
+            ref[0][2] = 0.1; ref[0][3] = 0.1;
+            const auto diff = evaluate_clipping_audit(in, out, &ref);
+            if (diff.introduced_runs <= 0 || diff.ambiguous_runs <= 0)
+                f3_ambiguous_ok = false;
+            // Variable reference straddling the plateau: ambiguous.
+            for (std::size_t i = 2; i < 4; ++i) ref[0][i] = (i == 2 ? 0.3 : 0.1);
+            const auto straddle = evaluate_clipping_audit(in, out, &ref);
+            if (straddle.introduced_runs <= 0 || straddle.ambiguous_runs <= 0)
+                f3_ambiguous_ok = false;
+            // Near-equal but not bitwise constant is not a flat plateau.
+            std::vector<std::vector<double>> nearb(1, {0.1, 0.5, 0.4, 0.1});
+            std::vector<std::vector<double>> neara(1,
+                {0.1, 0.2, std::nextafter(0.2, 1.0), 0.1});
+            std::vector<std::vector<double>> nearr_ref(1, {0.1, 0.2, 0.2, 0.1});
+            const auto nearr = evaluate_clipping_audit(nearb, neara, &nearr_ref);
+            if (nearr.introduced_runs != 0)
+                f3_ambiguous_ok = false;
+        }
+        add("edge_clipping_f3_reference_clipping_not_exonerated", f3_reference_clipping_ok,
+            f3_reference_clipping_ok ? "variable clean beyond rail + saturated rail plateau is reference clipping"
+                                     : "F3 counterexample exonerated hard clipping");
+        add("edge_clipping_f3_no_reference_suspicious_not_reconstruction", f3_suspicious_ok,
+            f3_suspicious_ok ? "background-proximate new plateau is suspicious/introduced without reference"
+                             : "background proximity exonerated plateau");
+        add("edge_clipping_f3_partial_overlap_suspicious", f3_partial_overlap_ok,
+            f3_partial_overlap_ok ? "partially overlapping plateau classified suspicious"
+                                  : "partial overlap hidden");
+        add("edge_clipping_f3_ambiguous_tolerance", f3_ambiguous_ok,
+            f3_ambiguous_ok ? "reference-confirmed constant reconstruction/ambiguous/tolerance classified"
+                            : "ambiguous/tolerance classification failed");
         add("edge_clipping_declip_restoration_not_introduced", restoration_ok,
             restoration_ok ? "six rates mono/stereo restoration above +1 is not clipping (separate over-unity diagnostic)"
                            : "legitimate restoration misclassified");
@@ -665,6 +750,7 @@ std::string build_report(const Cli& cli, const std::map<std::string, Thresholds>
     long long intro_cases = 0, intro_samples = 0, intro_runs = 0;
     long long pre_cases = 0, pre_runs = 0, dc_shift_cases = 0, dc_shift_runs = 0;
     long long recon_cases = 0, recon_runs = 0;
+    long long susp_cases = 0, susp_runs = 0, amb_cases = 0, amb_runs = 0, refclip_cases = 0, refclip_runs = 0;
     long long over_cases = 0, over_samples = 0;
     long long tp_measured = 0, tp_missing = 0, tp_overshoot_cases = 0;
     double max_sample_b = 0.0, max_sample_a = 0.0, max_tp_b = 0.0, max_tp_a = 0.0;
@@ -686,6 +772,15 @@ std::string build_report(const Cli& cli, const std::map<std::string, Thresholds>
         if (ev.clipping_reconstruction_runs > 0) {
             ++recon_cases;
             recon_runs += ev.clipping_reconstruction_runs;
+        }
+        if (ev.clipping_suspicious_runs > 0) {
+            ++susp_cases; susp_runs += ev.clipping_suspicious_runs;
+        }
+        if (ev.clipping_ambiguous_runs > 0) {
+            ++amb_cases; amb_runs += ev.clipping_ambiguous_runs;
+        }
+        if (ev.clipping_reference_runs > 0) {
+            ++refclip_cases; refclip_runs += ev.clipping_reference_runs;
         }
         if (ev.over_unity_added_samples > 0) {
             ++over_cases;
@@ -720,8 +815,12 @@ std::string build_report(const Cli& cli, const std::map<std::string, Thresholds>
        << "Cases with preexisting plateaus: " << pre_cases << " (runs=" << pre_runs << ")\n"
        << "Cases with DC-shifted preexisting plateaus: " << dc_shift_cases
        << " (runs=" << dc_shift_runs << ")\n"
-       << "Cases with background reconstruction equal runs: " << recon_cases
+       << "Cases with reference-confirmed constant reconstruction: " << recon_cases
        << " (runs=" << recon_runs << ")\n"
+       << "Cases with suspicious new plateaus: " << susp_cases << " (runs=" << susp_runs << ")\n"
+       << "Cases with ambiguous new plateaus: " << amb_cases << " (runs=" << amb_runs << ")\n"
+       << "Cases with reference-consistent clipping plateaus: " << refclip_cases
+       << " (runs=" << refclip_runs << ")\n"
        << "Cases with over-unity added samples (diagnostic, not clipping): " << over_cases
        << " (samples=" << over_samples << ")\n"
        << "True peak measured (production M16 4x FIR, unqualified): " << tp_measured
@@ -736,7 +835,7 @@ std::string build_report(const Cli& cli, const std::map<std::string, Thresholds>
        << "Over-unity, overshoot or introduced-clipping rows (sample peak is not true peak):\n"
        << "case_id,decision,peak_sample_before,peak_sample_after,tp_before_linear,tp_after_linear,"
        << "tp_after_db,clipping_introduced,clipping_runs_introduced,preexisting_runs,"
-       << "dc_shifted_runs,reconstruction_runs,over_unity_added\n";
+       << "dc_shifted_runs,reconstruction_runs,suspicious_runs,ambiguous_runs,reference_clipping_runs,over_unity_added\n";
     for (const auto& ev : all_evals) {
         if (!ev.c || (ev.clipping_introduced == 0 && ev.over_unity_added_samples == 0 &&
             (!ev.true_peak_db_after || *ev.true_peak_db_after <= 0.0))) continue;
@@ -747,6 +846,8 @@ std::string build_report(const Cli& cli, const std::map<std::string, Thresholds>
            << ev.clipping_introduced << "," << ev.clipping_runs_introduced << ","
            << ev.clipping_preexisting_runs << "," << ev.clipping_dc_shifted_runs << ","
            << ev.clipping_reconstruction_runs << ","
+           << ev.clipping_suspicious_runs << "," << ev.clipping_ambiguous_runs << ","
+           << ev.clipping_reference_runs << ","
            << ev.over_unity_added_samples << "\n";
     }
 
@@ -917,7 +1018,8 @@ int main(int argc, char** argv) {
         "true_peak_before_linear","true_peak_after_linear",
         "true_peak_before_db","true_peak_after_db",
         "clipping_preexisting_runs","clipping_dc_shifted_runs",
-        "clipping_reconstruction_runs"};
+        "clipping_reconstruction_runs","clipping_suspicious_runs",
+        "clipping_ambiguous_runs","clipping_reference_clipping_runs"};
     write_row(csv, header);
     const auto blank = [](std::size_t n) { return std::vector<std::string>(n, ""); };
     for (const auto& family : kCoreFamilies) {
@@ -965,6 +1067,9 @@ int main(int argc, char** argv) {
         f[67] = std::to_string(ev.clipping_preexisting_runs);
         f[68] = std::to_string(ev.clipping_dc_shifted_runs);
         f[69] = std::to_string(ev.clipping_reconstruction_runs);
+        f[70] = std::to_string(ev.clipping_suspicious_runs);
+        f[71] = std::to_string(ev.clipping_ambiguous_runs);
+        f[72] = std::to_string(ev.clipping_reference_runs);
         write_row(csv, f);
     }
     for (const auto& m : metrics) {
@@ -1027,6 +1132,7 @@ int main(int argc, char** argv) {
         long long intro_cases = 0, intro_samples = 0, intro_runs = 0;
         long long pre_cases = 0, pre_runs = 0, dc_shift_cases = 0, dc_shift_runs = 0;
         long long recon_cases = 0, recon_runs = 0;
+        long long susp_cases = 0, susp_runs = 0, amb_cases = 0, amb_runs = 0, refclip_cases = 0, refclip_runs = 0;
         long long over_cases = 0, over_samples = 0;
         long long tp_measured = 0, tp_missing = 0, tp_overshoot_cases = 0;
         double max_tp_db_a = -std::numeric_limits<double>::infinity();
@@ -1048,6 +1154,9 @@ int main(int argc, char** argv) {
                 ++recon_cases;
                 recon_runs += ev.clipping_reconstruction_runs;
             }
+            if (ev.clipping_suspicious_runs > 0) { ++susp_cases; susp_runs += ev.clipping_suspicious_runs; }
+            if (ev.clipping_ambiguous_runs > 0) { ++amb_cases; amb_runs += ev.clipping_ambiguous_runs; }
+            if (ev.clipping_reference_runs > 0) { ++refclip_cases; refclip_runs += ev.clipping_reference_runs; }
             if (ev.over_unity_added_samples > 0) {
                 ++over_cases;
                 over_samples += ev.over_unity_added_samples;
@@ -1070,6 +1179,12 @@ int main(int argc, char** argv) {
            << ", \"dc_shifted_plateau_runs\": " << dc_shift_runs
            << ", \"cases_with_background_reconstruction\": " << recon_cases
            << ", \"background_reconstruction_runs\": " << recon_runs
+           << ", \"cases_with_suspicious_new_plateaus\": " << susp_cases
+           << ", \"suspicious_new_plateau_runs\": " << susp_runs
+           << ", \"cases_with_ambiguous_new_plateaus\": " << amb_cases
+           << ", \"ambiguous_new_plateau_runs\": " << amb_runs
+           << ", \"cases_with_reference_clipping_plateaus\": " << refclip_cases
+           << ", \"reference_clipping_plateau_runs\": " << refclip_runs
            << ", \"cases_with_over_unity_added\": " << over_cases
            << ", \"over_unity_added_samples\": " << over_samples
            << ", \"true_peak_measured_cases\": " << tp_measured

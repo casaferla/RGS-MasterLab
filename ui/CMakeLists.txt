@@ -231,6 +231,36 @@ set(rgsml_ui_ah_v2_insight_files
     resources/autoheal/v2/IM-09_511x326.svg
     resources/autoheal/v2/IM-10_413x168.svg
     resources/autoheal/v2/IM-10_511x326.svg
+    resources/autoheal/v2/DC-03_413x168.svg
+    resources/autoheal/v2/DC-03_511x326.svg
+    resources/autoheal/v2/DC-10_413x168.svg
+    resources/autoheal/v2/DC-10_511x326.svg
+    resources/autoheal/v2/DC-11_413x168.svg
+    resources/autoheal/v2/DC-11_511x326.svg
+    resources/autoheal/v2/CL-08_413x168.svg
+    resources/autoheal/v2/CL-08_511x326.svg
+    resources/autoheal/v2/CL-16_413x168.svg
+    resources/autoheal/v2/CL-16_511x326.svg
+    resources/autoheal/v2/CA-01_413x168.svg
+    resources/autoheal/v2/CA-01_511x326.svg
+    resources/autoheal/v2/CA-02_413x168.svg
+    resources/autoheal/v2/CA-02_511x326.svg
+    resources/autoheal/v2/CA-03_413x168.svg
+    resources/autoheal/v2/CA-03_511x326.svg
+    resources/autoheal/v2/CA-04_413x168.svg
+    resources/autoheal/v2/CA-04_511x326.svg
+    resources/autoheal/v2/CA-05_413x168.svg
+    resources/autoheal/v2/CA-05_511x326.svg
+    resources/autoheal/v2/CA-06_413x168.svg
+    resources/autoheal/v2/CA-06_511x326.svg
+    resources/autoheal/v2/CA-07_413x168.svg
+    resources/autoheal/v2/CA-07_511x326.svg
+    resources/autoheal/v2/CA-08_413x168.svg
+    resources/autoheal/v2/CA-08_511x326.svg
+    resources/autoheal/v2/CA-09_413x168.svg
+    resources/autoheal/v2/CA-09_511x326.svg
+    resources/autoheal/v2/CA-10_413x168.svg
+    resources/autoheal/v2/CA-10_511x326.svg
 )
 foreach(file IN LISTS rgsml_ui_ah_v2_insight_files)
     get_filename_component(name "${file}" NAME)

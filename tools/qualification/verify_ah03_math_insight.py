@@ -77,7 +77,7 @@ def main():
     for token in ('missing_parameters', 'parameter_unit_mismatch', 'invalid_parameter',
                   'invalid_channel', 'invalid_interval', 'invalid_owner',
                   'applied_requires_committed_receipt', 'revoked', 'stale not live',
-                  'AH03_DIAGNOSTIC_TESTS=PASS'):
+                  'AH03R_DIAGNOSTIC_TESTS=PASS'):
         require(token in test, 'diagnostic test token ' + token)
     counts = {}
     for r in matrix:

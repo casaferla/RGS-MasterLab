@@ -271,6 +271,7 @@ ApplicationWindow {
     readonly property var appRpDcModel: typeof rpDcAnalysisViewModel !== "undefined" ? rpDcAnalysisViewModel : null
     readonly property var appRpH1Readout: typeof rpDehumH1ReadoutViewModel !== "undefined" ? rpDehumH1ReadoutViewModel : null
     readonly property var appRpOfflineScan: typeof rpOfflineScanViewModel !== "undefined" ? rpOfflineScanViewModel : null
+    readonly property var appRpMathInsightDiagnostic: typeof rpMathInsightDiagnosticViewModel !== "undefined" ? rpMathInsightDiagnosticViewModel : null
     readonly property var appOvertoneModel: typeof overtoneDiagnosticViewModel !== "undefined" ? overtoneDiagnosticViewModel : null
     readonly property var appEqViewModel: typeof eqViewModel !== "undefined" ? eqViewModel : null
     readonly property var appTerminalLimiterViewModel: typeof terminalLimiterViewModel !== "undefined"
@@ -5080,6 +5081,7 @@ ApplicationWindow {
                         breath: root.autoHealBreath
                         dcModel: root.appRpDcModel
                         h1Model: root.appRpH1Readout
+                        diagnosticModel: root.appRpMathInsightDiagnostic
                         privateReviewModel: root.privateAutoHealReviewModel
                         privateOfflineRosterModel: root.privateAutoHealOfflineRosterReady
                             ? root.privateAutoHealOfflineRosterModel

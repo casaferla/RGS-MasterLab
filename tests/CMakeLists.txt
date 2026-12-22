@@ -108,6 +108,63 @@ add_test(NAME rgsml_ah03_math_insight_diagnostic_tests
 set_tests_properties(rgsml_ah03_math_insight_diagnostic_tests PROPERTIES
     LABELS "autoheal;ah03;math_insight;diagnostic;non_fq")
 
+# AH-03R native Product capture/build/job path (same builder used by the Qt
+# ViewModel; pure C++20, no Qt/Product admission/PCM mutation).
+add_executable(rgsml_ah03r_math_insight_product_path_tests
+    unit/app/test_ah_math_insight_product_path.cpp
+    ${CMAKE_SOURCE_DIR}/audio/src/audio_buffer.cpp
+    ${CMAKE_SOURCE_DIR}/audio/src/audio_format.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/resource_reference.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/error.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/checked_integer.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/uuid.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/rational.cpp
+    ${CMAKE_SOURCE_DIR}/core/src/frame_time.cpp)
+target_include_directories(rgsml_ah03r_math_insight_product_path_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/app/src
+    ${CMAKE_SOURCE_DIR}/dsp/include
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/audio/include
+    ${CMAKE_SOURCE_DIR}/analysis/include)
+rgsml_apply_project_warnings(rgsml_ah03r_math_insight_product_path_tests)
+add_test(NAME rgsml_ah03r_math_insight_product_path_tests
+    COMMAND rgsml_ah03r_math_insight_product_path_tests)
+set_tests_properties(rgsml_ah03r_math_insight_product_path_tests PROPERTIES
+    LABELS "autoheal;ah03r;math_insight;product;diagnostic;non_fq")
+
+# AH-03R F3 independent clipping-audit counterexample and classification test.
+add_executable(rgsml_ah03r_clip_audit_tests
+    unit/app/test_ah03r_clip_audit.cpp)
+target_include_directories(rgsml_ah03r_clip_audit_tests PRIVATE
+    ${CMAKE_SOURCE_DIR})
+rgsml_apply_project_warnings(rgsml_ah03r_clip_audit_tests)
+add_test(NAME rgsml_ah03r_clip_audit_tests
+    COMMAND rgsml_ah03r_clip_audit_tests)
+set_tests_properties(rgsml_ah03r_clip_audit_tests PROPERTIES
+    LABELS "autoheal;ah03r;clip_audit;non_fq")
+
+# AH-03R Qt/Windows real Product ViewModel path (CI714 only; Qt unavailable
+# in the local Linux audit environment). Uses real audio::AudioBuffer captures
+# and the actual RpMathInsightDiagnosticViewModel worker/provider boundary.
+qt_add_executable(rgsml_ah03r_math_insight_product_tests
+    integration/app/test_ah03r_math_insight_product_wiring.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/rp_math_insight_diagnostic_view_model.hpp)
+target_include_directories(rgsml_ah03r_math_insight_product_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src
+    ${CMAKE_SOURCE_DIR}/dsp/include
+    ${CMAKE_SOURCE_DIR}/core/include
+    ${CMAKE_SOURCE_DIR}/audio/include
+    ${CMAKE_SOURCE_DIR}/analysis/include)
+target_link_libraries(rgsml_ah03r_math_insight_product_tests PRIVATE
+    rgsml_core rgsml_audio Qt6::Core Qt6::Test)
+rgsml_apply_project_warnings(rgsml_ah03r_math_insight_product_tests)
+add_test(NAME rgsml_ah03r_math_insight_product_tests
+    COMMAND rgsml_ah03r_math_insight_product_tests)
+set_tests_properties(rgsml_ah03r_math_insight_product_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "autoheal;ah03r;math_insight;product;qt;non_fq")
+
 qt_add_executable(rgsml_m23_alpha_diagnostic_tests
     unit/app/test_m23_alpha_diagnostic_report.cpp)
 target_include_directories(rgsml_m23_alpha_diagnostic_tests PRIVATE

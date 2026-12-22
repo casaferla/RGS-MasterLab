@@ -76,7 +76,22 @@ Item {
         "IM-07": { state: "diagnostic_simulation", params: {"selected_samples": "count", "outside_preserved": "flag"} },
         "IM-08": { state: "diagnostic_hypothesis", params: {"hypothesis_sets": "count", "expanded_plans": "count"} },
         "IM-09": { state: "observation_ready", params: {"score_lower": "2^-2148", "score_upper": "2^-2148", "score_denominator": "count"} },
-        "IM-10": { state: "observation_ready", params: {"augmented_rows": "count", "coefficient_count": "count"} }
+        "IM-10": { state: "observation_ready", params: {"augmented_rows": "count", "coefficient_count": "count"} },
+        "DC-10": { state: "diagnostic_simulation", params: {"route_code": "count", "review_state_code": "count", "stage_predicate": "flag"} },
+        "DC-11": { state: "diagnostic_simulation", params: {"crop_frames": "frames", "common_gain": "1", "pair_peak": "FS"} },
+        "CL-08": { state: "diagnostic_simulation", params: {"context_status": "count", "blocked_stage": "count", "full_strict": "flag"} },
+        "CL-16": { state: "observation_ready", params: {"effective_frames": "frames", "materialized": "flag", "rational_floor": "flag"} },
+        "DC-03": { state: "contextual", params: {} },
+        "CA-01": { state: "contextual", params: {} },
+        "CA-02": { state: "contextual", params: {} },
+        "CA-03": { state: "contextual", params: {} },
+        "CA-04": { state: "contextual", params: {} },
+        "CA-05": { state: "contextual", params: {} },
+        "CA-06": { state: "contextual", params: {} },
+        "CA-07": { state: "contextual", params: {} },
+        "CA-08": { state: "contextual", params: {} },
+        "CA-09": { state: "contextual", params: {} },
+        "CA-10": { state: "contextual", params: {} }
     })
 
     property string primaryKey: ""
@@ -128,7 +143,7 @@ Item {
             "detected", "proposed", "review_only", "applied", "verification",
             "bypassed", "historical", "review_vetoed", "review_restored",
             "rejected", "abstained", "diagnostic_hypothesis",
-            "diagnostic_simulation"].indexOf(state) >= 0
+            "diagnostic_simulation", "contextual"].indexOf(state) >= 0
     }
     function stateAllowed(state, schema) {
         if (!knownState(state)) return false
@@ -168,7 +183,8 @@ Item {
         if (!hasProjection) return false
         const p = projection.parameters
         if (!Array.isArray(p)) return false
-        if (projectedState === "observation_pending" || projectedState === "unavailable")
+        if (projectedState === "observation_pending" || projectedState === "unavailable"
+            || projectedState === "contextual")
             return p.length === 0
         if (p.length === 0) return false
         const names = []
@@ -204,6 +220,9 @@ Item {
             || i.first < 0 || i.first >= i.end) return false
         if (typeof i.channelMask !== "number" || !Number.isInteger(i.channelMask)
             || i.channelMask <= 0 || i.channelMask > 3) return false
+        if (projection.parameters.length === 0)
+            return projectedState === "contextual"
+                && i.channelMask >= 1 && i.channelMask <= 3
         let seen = 0
         for (let k = 0; k < projection.parameters.length; ++k) {
             const channel = projection.parameters[k].channel
@@ -304,6 +323,7 @@ Item {
         case "unavailable": return "UNAVAILABLE"
         case "diagnostic_hypothesis": return "DIAGNOSTIC HYPOTHESIS"
         case "diagnostic_simulation": return "DIAGNOSTIC SIMULATION"
+        case "contextual": return "CONTEXT · NOT AN EVENT"
         default: return "UNAVAILABLE"
         }
     }
@@ -325,6 +345,7 @@ Item {
             return "Withheld"
         }
         if (projectedState === "observation_pending") return "No measured value"
+        if (projectedState === "contextual") return "Conceptual contract · not an executed event"
         if (!projectionReady) return "Unavailable"
         if (projection.parameters.length === 0) return ""
         const parts = []

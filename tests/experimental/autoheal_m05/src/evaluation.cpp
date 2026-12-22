@@ -21,11 +21,14 @@ namespace autoheal_m05 {
 
 ClippingAuditMetrics evaluate_clipping_audit(
     const std::vector<std::vector<double>>& before,
-    const std::vector<std::vector<double>>& after) {
-    const auto r = rgsml::autoheal_experimental::clip_audit::evaluate(before, after);
+    const std::vector<std::vector<double>>& after,
+    const std::vector<std::vector<double>>* reference) {
+    const auto r = rgsml::autoheal_experimental::clip_audit::evaluate(before, after, reference);
     return ClippingAuditMetrics{r.introduced_samples, r.introduced_runs,
         r.preexisting_samples, r.preexisting_runs, r.dc_shifted_samples,
         r.dc_shifted_runs, r.reconstruction_samples, r.reconstruction_runs,
+        r.suspicious_samples, r.suspicious_runs, r.ambiguous_samples, r.ambiguous_runs,
+        r.reference_clipping_samples, r.reference_clipping_runs,
         r.over_unity_added_samples};
 }
 
@@ -201,12 +204,15 @@ CaseEvaluation finalize_evaluation(const M05Case& c, const Detection& d, const T
         }
         ev.peak_before = pb;
         ev.peak_after = pa;
-        const auto clipAudit = evaluate_clipping_audit(c.input, ev.output.ch);
+        const auto clipAudit = evaluate_clipping_audit(c.input, ev.output.ch, &c.clean);
         ev.clipping_introduced = clipAudit.introduced_samples;
         ev.clipping_runs_introduced = clipAudit.introduced_runs;
         ev.clipping_preexisting_runs = clipAudit.preexisting_runs;
         ev.clipping_dc_shifted_runs = clipAudit.dc_shifted_runs;
         ev.clipping_reconstruction_runs = clipAudit.reconstruction_runs;
+        ev.clipping_suspicious_runs = clipAudit.suspicious_runs;
+        ev.clipping_ambiguous_runs = clipAudit.ambiguous_runs;
+        ev.clipping_reference_runs = clipAudit.reference_clipping_runs;
         ev.over_unity_added_samples = clipAudit.over_unity_added_samples;
         // True Peak is measured separately with the existing production
         // M16 4x FIR. It is not sample peak and is not Gate G qualified here.
@@ -229,6 +235,9 @@ CaseEvaluation finalize_evaluation(const M05Case& c, const Detection& d, const T
         ev.clipping_preexisting_runs = 0;
         ev.clipping_dc_shifted_runs = 0;
         ev.clipping_reconstruction_runs = 0;
+        ev.clipping_suspicious_runs = 0;
+        ev.clipping_ambiguous_runs = 0;
+        ev.clipping_reference_runs = 0;
         ev.over_unity_added_samples = 0;
     }
 

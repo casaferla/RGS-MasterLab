@@ -26,25 +26,85 @@ struct DehumDiagnosticInput final {
     RunKey owner{};
     Id instance{};
     Id revision{};
-    std::size_t channel_count{1};
-    std::size_t channel{0};
+    std::size_t channel_count{};
+    std::size_t channel{};
     Id first{};
     Id end{};
     Planes pcm;
     Planes after;
-    std::uint64_t fs{48000};
-    double frequency_hz{1000.0};
-    double q{20.0};
-    double depth_db{-12.0};
+    std::uint64_t fs{};
+    // Explicit shape parameters (no implicit preset/default).
+    double frequency_hz{};
+    double q{};
+    double depth_db{};
+    std::size_t section_cap{};
+    std::size_t plan_cap{};
     std::vector<double> probes;
     std::vector<double> amplitudes;
     std::vector<double> radii;
     std::vector<dspi::DehumReferenceFrequencyBand> bands;
     std::vector<std::uint64_t> assignment;
-    dspi::DehumReferenceFrequencyBand fundamental{{50, 1}, {60, 1}};
-    dspi::DehumReferenceFrequency nyquist{24000, 1};
+    dspi::DehumReferenceFrequencyBand fundamental{};
+    dspi::DehumReferenceFrequency nyquist{};
     std::vector<dspi::DehumReferenceSearchBand> search_bands;
     std::vector<std::size_t> weights;
+    // DH-06 explicit routing and DH-07 explicit T1 geometry.
+    rgsml::dsp::EqRouting routing{rgsml::dsp::EqRouting::STEREO};
+    std::int64_t region_begin{};
+    std::int64_t region_end{};
+    std::int64_t left_ramp{};
+    std::int64_t right_ramp{};
+    // DH-08/DH-15 explicit QO study inputs/premises (no hardcoded constants).
+    double qo_a{};
+    double qo_b{};
+    double qo_pivot{};
+    double qo_target_norm_upper{};
+    double qo_factor_sum_upper{};
+    bool qo_transfer_premises_ok{};
+    double shifted_norm_lower{};
+    double delta_norm_lower{};
+    double hum_norm_upper{};
+    double radius_lower{};
+    double epsilon_upper{};
+    bool qo_score_premises_ok{};
+    std::vector<double> candidate_scores; // explicit ordinal -> upper score
+    std::size_t search_count{};
+    std::size_t evaluation_cap{};
+    bool qo_search_premises_ok{};
+    // DH-09/DH-16 explicit series geometry and seven-counter budget.
+    std::size_t search_supports{};
+    std::size_t search_channels{};
+    std::size_t set_cardinality{};
+    dspi::DehumReferenceSearchBudget budget{};
+    // DH-10 explicit transfer parameters and premises.
+    double transfer_k{};
+    double transfer_rho{};
+    double transfer_eta{};
+    bool transfer_premises_ok{};
+    // DH-11 explicit caps.
+    std::size_t disjoint_cardinality_cap{};
+    std::size_t disjoint_cell_cap{};
+    std::size_t disjoint_set_cap{};
+    // DH-12 explicit independent-grid geometry/options/caps.
+    std::uint64_t divisions{};
+    std::vector<dspi::DehumReferenceShapeOption> shape_options;
+    std::vector<rgsml::dsp::EqRouting> routes;
+    std::vector<rgsml::dsp::DehumT1Geometry> scopes;
+    std::size_t band_cap{};
+    std::size_t grid_cap{};
+    // DH-13 explicit AP1 scales/limits/caps.
+    std::vector<dspi::DehumReferenceImpactScale> impact_scales;
+    double global_peak_limit{};
+    std::size_t window_cap{};
+    std::size_t sample_cap{};
+    // DH-14 explicit bank count parameters.
+    std::size_t bank_section_cap{};
+    std::size_t bank_routes{};
+    std::size_t bank_scopes{};
+    std::size_t bank_plan_cap{};
+    // DH-18 explicit crop bounds.
+    std::int64_t crop_begin{};
+    std::int64_t crop_end{};
     bool stale{};
 };
 
@@ -83,27 +143,28 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh02_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (in.probes.size() < 3 || in.probes.size() != in.amplitudes.size() ||
-        (in.radii.empty() && false)) return std::nullopt;
-    auto radii = in.radii;
-    if (radii.empty()) radii.assign(in.probes.size(), 0.0);
-    if (radii.size() != in.probes.size()) return std::nullopt;
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.fs == 0 || in.probes.size() < 3 || in.probes.size() != in.amplitudes.size() ||
+        in.radii.size() != in.probes.size()) return std::nullopt;
     const auto peaks = dspi::dehum_reference_conditional_peaks(in.probes, in.amplitudes,
-        radii, in.fs, in.probes.size(), cancel);
-    if (!peaks || peaks->empty()) return std::nullopt;
+        in.radii, in.fs, in.probes.size(), cancel);
+    if (!peaks) return std::nullopt;
     const auto it = std::find_if(peaks->begin(), peaks->end(), [](const auto& r) {
         return r.kind == dspi::DehumConditionalPeakKind::strict;});
-    const auto& row = it != peaks->end() ? *it : peaks->front();
+    // A strict sampled maximum is required; do not present an unassessed edge
+    // or unresolved row as a conditional peak.
+    if (it == peaks->end()) return std::nullopt;
     return build_single_channel("DH-02", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
-        {param("probe_frequency", row.frequency, ParameterUnit::hertz),
-         param("probe_amplitude", row.amplitude, ParameterUnit::dimensionless)},
+        {param("probe_frequency", it->frequency, ParameterUnit::hertz),
+         param("probe_amplitude", it->amplitude, ParameterUnit::dimensionless)},
         "HE1/HE2 sampled spectral observation only - no product policy", in.stale);
 }
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh03_diagnostic(
     const DehumDiagnosticInput& in) {
-    if (in.bands.empty() || in.bands.size() != in.assignment.size()) return std::nullopt;
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.bands.empty() || in.bands.size() != in.assignment.size()) return std::nullopt;
     const auto result = dspi::dehum_reference_harmonic_intersection(in.bands,
         in.assignment, in.fundamental, in.nyquist);
     if (!result || !result->compatible) return std::nullopt;
@@ -118,7 +179,11 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh04_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (!finite_planes(in.pcm) || in.fs == 0) return std::nullopt;
+    if (!finite_planes(in.pcm) || !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
+        in.fs == 0 || in.first >= in.end || in.end > in.pcm.front().size() ||
+        !std::isfinite(in.frequency_hz) || in.frequency_hz <= 0.0 ||
+        !std::isfinite(in.q) || in.q <= 0.0 || !std::isfinite(in.depth_db) ||
+        in.section_cap == 0 || in.plan_cap == 0) return std::nullopt;
     const auto shape = in.depth_db < 0.0 ? rgsml::dsp::EqFilterType::BELL
                                          : rgsml::dsp::EqFilterType::NOTCH;
     const dspi::DehumReferenceShapeOption option{shape, in.q,
@@ -129,14 +194,14 @@ namespace dehum_diag_detail {
     const std::array<rgsml::dsp::DehumT1Geometry, 1> scopes{{
         rgsml::dsp::DehumT1Geometry{frames, 0, frames, 0, 0}}};
     if (!dspi::dehum_reference_configuration_valid(in.fs, dehum_diag_detail::layout(in.channel_count),
-        frames, options, routes, scopes, 2, 4, cancel)) return std::nullopt;
+        frames, options, routes, scopes, in.section_cap, in.plan_cap, cancel)) return std::nullopt;
     const auto sections = rgsml::dsp::DehumSectionPreflight{shape, in.frequency_hz, in.q,
         option.depth_db, true};
     const std::array<rgsml::dsp::DehumSectionPreflight, 1> section_array{sections};
     const auto spans = const_spans(in.pcm);
     const auto out = dspi::dehum_reference_crop(span_of(spans), static_cast<double>(in.fs),
         rgsml::dsp::EqRouting::STEREO, section_array, scopes.front(), 0, frames, cancel);
-    if (!out) return std::nullopt;
+    if (!out || out->size() != in.pcm.size()) return std::nullopt;
     return build_single_channel("DH-04", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
         {param("center_hz", in.frequency_hz, ParameterUnit::hertz),
@@ -147,7 +212,11 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh05_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (!finite_planes(in.pcm)) return std::nullopt;
+    if (!finite_planes(in.pcm) || !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
+        in.fs == 0 || in.first >= in.end || in.end > in.pcm.front().size() ||
+        !std::isfinite(in.frequency_hz) || in.frequency_hz <= 0.0 ||
+        !std::isfinite(in.q) || in.q <= 0.0 || in.section_cap == 0 || in.plan_cap == 0)
+        return std::nullopt;
     const std::vector<std::vector<dspi::DehumReferenceFrequency>> lines{
         dehum_diag_detail::one_line(in.frequency_hz)};
     const std::array<dspi::DehumReferenceShapeOption, 1> options{{
@@ -157,7 +226,8 @@ namespace dehum_diag_detail {
     const std::array<rgsml::dsp::DehumT1Geometry, 1> scopes{{
         rgsml::dsp::DehumT1Geometry{frames, 0, frames, 0, 0}}};
     const auto plans = dspi::dehum_reference_materialize_group(lines, in.fs,
-        dehum_diag_detail::layout(in.channel_count), frames, options, routes, scopes, 2, 16, cancel);
+        dehum_diag_detail::layout(in.channel_count), frames, options, routes, scopes,
+        in.section_cap, in.plan_cap, cancel);
     if (!plans || plans->empty()) return std::nullopt;
     return build_single_channel("DH-05", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
@@ -168,21 +238,26 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh06_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (!finite_planes(in.pcm) || in.pcm.size() != 2) return std::nullopt;
+    if (!finite_planes(in.pcm) || !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
+        in.channel_count != 2 || in.pcm.size() != 2 || in.fs == 0 ||
+        in.first >= in.end || in.end > in.pcm.front().size() ||
+        !std::isfinite(in.frequency_hz) || in.frequency_hz <= 0.0 ||
+        !std::isfinite(in.q) || in.q <= 0.0 || !std::isfinite(in.depth_db) ||
+        (in.routing != rgsml::dsp::EqRouting::LEFT &&
+         in.routing != rgsml::dsp::EqRouting::RIGHT)) return std::nullopt;
     const auto sections = dehum_diag_detail::one_section(in.frequency_hz, in.q, in.depth_db);
     const auto spans = const_spans(in.pcm);
     const auto frames = static_cast<std::int64_t>(in.pcm.front().size());
     const rgsml::dsp::DehumT1Geometry region{frames, 0, frames, 0, 0};
     const auto out = dspi::dehum_reference_crop(span_of(spans), static_cast<double>(in.fs),
-        rgsml::dsp::EqRouting::LEFT, sections, region, 0, frames, cancel);
+        in.routing, sections, region, 0, frames, cancel);
     if (!out || out->size() != 2) return std::nullopt;
-    bool preserved = true;
-    for (std::size_t i = 0; i < in.pcm[1].size(); ++i)
-        preserved = preserved && in.pcm[1][i] == (*out)[1][i];
-    if (!preserved) return std::nullopt;
+    const std::size_t preserved_channel = in.routing == rgsml::dsp::EqRouting::LEFT ? 1U : 0U;
+    for (std::size_t i = 0; i < in.pcm[preserved_channel].size(); ++i)
+        if (in.pcm[preserved_channel][i] != (*out)[preserved_channel][i]) return std::nullopt;
     return build_single_channel("DH-06", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
-        {param("routing_code", static_cast<double>(static_cast<int>(rgsml::dsp::EqRouting::LEFT)),
+        {param("routing_code", static_cast<double>(static_cast<int>(in.routing)),
              ParameterUnit::count),
          param("channels", static_cast<double>(in.pcm.size()), ParameterUnit::count)},
         "Private explicit routing reference only - non-target channel bits preserved", in.stale);
@@ -190,32 +265,41 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh07_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (!finite_planes(in.pcm) || in.pcm.front().size() < 12) return std::nullopt;
+    if (!finite_planes(in.pcm) || !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
+        in.fs == 0 || in.first >= in.end || in.end > in.pcm.front().size() ||
+        !std::isfinite(in.frequency_hz) || in.frequency_hz <= 0.0 ||
+        !std::isfinite(in.q) || in.q <= 0.0 || !std::isfinite(in.depth_db) ||
+        in.region_begin < 0 || in.region_end <= in.region_begin ||
+        in.region_end > static_cast<std::int64_t>(in.pcm.front().size()) ||
+        in.left_ramp < 0 || in.right_ramp < 0) return std::nullopt;
     const auto frames = static_cast<std::int64_t>(in.pcm.front().size());
-    const std::int64_t begin = 4;
-    const std::int64_t end = frames - 4;
-    const rgsml::dsp::DehumT1Geometry region{frames, begin, end, 2, 2};
+    const rgsml::dsp::DehumT1Geometry region{frames, in.region_begin, in.region_end,
+        in.left_ramp, in.right_ramp};
     if (!rgsml::dsp::dehum_t1_geometry_valid(region)) return std::nullopt;
     const auto sections = dehum_diag_detail::one_section(in.frequency_hz, in.q, in.depth_db);
     const auto spans = const_spans(in.pcm);
     const auto out = dspi::dehum_reference_crop(span_of(spans), static_cast<double>(in.fs),
-        rgsml::dsp::EqRouting::STEREO, sections, region, begin, end, cancel);
-    if (!out) return std::nullopt;
+        rgsml::dsp::EqRouting::STEREO, sections, region, in.region_begin, in.region_end, cancel);
+    if (!out || out->size() != in.pcm.size()) return std::nullopt;
     return build_single_channel("DH-07", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
-        {param("region_begin", static_cast<double>(begin), ParameterUnit::frames),
-         param("region_end", static_cast<double>(end), ParameterUnit::frames),
-         param("ramp_frames", static_cast<double>(region.left_ramp + region.right_ramp),
+        {param("region_begin", static_cast<double>(in.region_begin), ParameterUnit::frames),
+         param("region_end", static_cast<double>(in.region_end), ParameterUnit::frames),
+         param("ramp_frames", static_cast<double>(in.left_ramp + in.right_ramp),
              ParameterUnit::frames)},
         "Private T1 full-origin raised-cosine scope geometry only", in.stale);
 }
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh08_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        !in.qo_transfer_premises_ok || !in.qo_score_premises_ok) return std::nullopt;
     const dspi::DehumQOTransferPremises tp{true, true, true, true, true};
-    const auto epsilon = dspi::dehum_qo_reference_epsilon(10.0, 40.0, 20.0, 1.0, 1.0, tp);
+    const auto epsilon = dspi::dehum_qo_reference_epsilon(in.qo_a, in.qo_b, in.qo_pivot,
+        in.qo_target_norm_upper, in.qo_factor_sum_upper, tp);
     const dspi::DehumQOScorePremises sp{true, true, true, true, true};
-    const auto lower = dspi::dehum_qo_reference_score_lower(1.0, 1.0, 0.1, 1.0, 0.1, sp);
+    const auto lower = dspi::dehum_qo_reference_score_lower(in.shifted_norm_lower,
+        in.delta_norm_lower, in.hum_norm_upper, in.radius_lower, in.epsilon_upper, sp);
     if (!epsilon || !lower) return std::nullopt;
     (void)cancel;
     return build_single_channel("DH-08", in.owner, in.instance, in.revision,
@@ -227,17 +311,18 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh09_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (in.probes.size() < 3 || in.amplitudes.size() < in.probes.size() ||
-        in.radii.size() != in.amplitudes.size()) return std::nullopt;
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.fs == 0 || in.probes.size() < 3 || in.amplitudes.size() != in.probes.size() ||
+        in.radii.size() != in.probes.size() || in.search_supports == 0 ||
+        in.search_channels == 0 || in.set_cardinality == 0) return std::nullopt;
     std::vector<std::span<const double>> amps;
     std::vector<std::span<const double>> radii;
     amps.emplace_back(in.amplitudes.data(), in.probes.size());
     radii.emplace_back(in.radii.data(), in.probes.size());
     const std::array<dspi::DehumReferenceSeriesInput, 1> series{{
         {amps.front(), radii.front()}}};
-    const dspi::DehumReferenceSearchBudget budget{{16, 100000, 100000, 100, 100, 100, 100}, {}};
-    const auto search = dspi::dehum_reference_compose_he2(in.probes, series, 1, 1,
-        in.fs, 2, budget, cancel);
+    const auto search = dspi::dehum_reference_compose_he2(in.probes, series,
+        in.search_supports, in.search_channels, in.fs, in.set_cardinality, in.budget, cancel);
     if (!search) return std::nullopt;
     std::size_t sets = 0;
     for (const auto& row : search->series) sets += row.sets.size();
@@ -250,22 +335,28 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh10_diagnostic(
     const DehumDiagnosticInput& in) {
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        !in.transfer_premises_ok) return std::nullopt;
     const dspi::DehumReferenceTransferPremises premises{true, true, true, true, true};
-    const auto bound = dspi::dehum_reference_transfer_bound(0.1, 0.2, 0.3, premises);
-    if (!bound) return std::nullopt;
-    const auto exact = units32_to_double(bound->exact_units, false, -2148);
-    const auto upper = bound->finite_upper.value_or(0.0);
+    const auto bound = dspi::dehum_reference_transfer_bound(in.transfer_k,
+        in.transfer_rho, in.transfer_eta, premises);
+    if (!bound || !bound->finite_upper) return std::nullopt;
+    const auto exact = exact_ratio_units_to_double(bound->exact_units, false, 1, -2148);
+    if (!exact) return std::nullopt;
     return build_single_channel("DH-10", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
-        {param("transfer_energy", exact, ParameterUnit::energy),
-         param("transfer_upper", upper, ParameterUnit::energy)},
+        {param("transfer_energy", *exact, ParameterUnit::energy),
+         param("transfer_upper", *bound->finite_upper, ParameterUnit::energy)},
         "TR1 conditional transferred disturbance bound only - schematic L2 ball", in.stale);
 }
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh11_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (in.search_bands.empty()) return std::nullopt;
-    const auto sets = dspi::dehum_reference_disjoint_sets(in.search_bands, 2, 512, 128, cancel);
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.search_bands.empty() || in.disjoint_cardinality_cap == 0 ||
+        in.disjoint_cell_cap == 0 || in.disjoint_set_cap == 0) return std::nullopt;
+    const auto sets = dspi::dehum_reference_disjoint_sets(in.search_bands,
+        in.disjoint_cardinality_cap, in.disjoint_cell_cap, in.disjoint_set_cap, cancel);
     if (!sets) return std::nullopt;
     const auto& b = in.search_bands.front();
     return build_single_channel("DH-11", in.owner, in.instance, in.revision,
@@ -278,19 +369,23 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh12_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (in.bands.empty() || !finite_planes(in.pcm)) return std::nullopt;
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.fs == 0 || !finite_planes(in.pcm) || in.pcm.size() != in.channel_count ||
+        in.channel >= in.pcm.size() || in.bands.empty() || in.shape_options.empty() ||
+        in.routes.empty() || in.scopes.empty() || in.section_cap == 0 ||
+        in.band_cap == 0 || in.grid_cap == 0 || in.plan_cap == 0 || in.divisions == 0)
+        return std::nullopt;
     const auto frames = static_cast<std::int64_t>(in.pcm.front().size());
-    std::vector<dspi::DehumReferenceShapeOption> options{{
-        {rgsml::dsp::EqFilterType::NOTCH, 20.0, std::nullopt}}};
-    const std::vector<rgsml::dsp::EqRouting> routes{rgsml::dsp::EqRouting::STEREO};
-    const std::vector<rgsml::dsp::DehumT1Geometry> scopes{
-        {frames, 0, frames, 0, 0}};
     const auto result = dspi::dehum_reference_materialize_independent(in.bands,
-        in.fs, dehum_diag_detail::layout(in.channel_count), frames, 1, options,
-        routes, scopes, 2, 8, 64, 64, cancel);
-    if (!result) return std::nullopt;
-    const auto centre = dehum_diag_detail::freq_double(
-        in.bands.front().low);
+        in.fs, dehum_diag_detail::layout(in.channel_count), frames, in.divisions,
+        in.shape_options, in.routes, in.scopes, in.section_cap, in.band_cap,
+        in.grid_cap, in.plan_cap, cancel);
+    if (!result || result->plans.empty()) return std::nullopt;
+    // Report an actually materialized section centre/frequency from the first
+    // plan rather than substituting the input band lower endpoint.
+    const auto& first_plan = result->plans.front();
+    if (first_plan.sections.empty()) return std::nullopt;
+    const double centre = first_plan.sections.front().frequency_hz;
     return build_single_channel("DH-12", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
         {param("line_centre_hz", centre, ParameterUnit::hertz),
@@ -301,32 +396,55 @@ namespace dehum_diag_detail {
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh13_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
     if (!finite_planes(in.pcm) || !finite_planes(in.after) ||
-        in.pcm.size() != in.after.size() || in.pcm.size() != in.channel_count)
+        !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
+        in.pcm.size() != in.after.size() || in.after.front().size() != in.pcm.front().size() ||
+        in.first >= in.end || in.end > in.pcm.front().size() ||
+        in.impact_scales.empty() || in.window_cap == 0 || in.sample_cap == 0 ||
+        !std::isfinite(in.global_peak_limit) || in.global_peak_limit < 0.0)
         return std::nullopt;
-    const auto xs = const_spans(in.pcm);
-    const auto ys = const_spans(in.after);
-    const std::array<dspi::DehumReferenceImpactScale, 1> scales{{
-        {static_cast<std::size_t>(in.pcm.front().size()),
-         static_cast<std::size_t>(in.pcm.front().size()), 1.0, 1.0}}};
+    // Impact is evaluated on the explicit [first,end) support by passing
+    // private local copies; no hidden default scale is introduced.
+    Planes x, y;
+    for (std::size_t c = 0; c < in.pcm.size(); ++c) {
+        x.emplace_back(in.pcm[c].begin() + static_cast<std::ptrdiff_t>(in.first),
+            in.pcm[c].begin() + static_cast<std::ptrdiff_t>(in.end));
+        y.emplace_back(in.after[c].begin() + static_cast<std::ptrdiff_t>(in.first),
+            in.after[c].begin() + static_cast<std::ptrdiff_t>(in.end));
+    }
+    const auto xs = const_spans(x);
+    const auto ys = const_spans(y);
     const auto result = dspi::dehum_reference_impact(span_of(xs), span_of(ys),
-        scales, 1.0, 8, 100000, cancel);
-    if (!result || result->rows.size() <= in.channel) return std::nullopt;
-    const auto& row = result->rows[in.channel];
+        in.impact_scales, in.global_peak_limit, in.window_cap, in.sample_cap, cancel);
+    if (!result || result->rows.empty()) return std::nullopt;
+    const auto row_it = std::find_if(result->rows.begin(), result->rows.end(),
+        [&](const auto& row) { return row.channel == in.channel; });
+    if (row_it == result->rows.end()) return std::nullopt;
+    const auto& row = *row_it;
+    const auto length = row.window.end - row.window.begin;
+    if (length == 0) return std::nullopt;
+    const auto peak = exact_ratio_units_to_double(row.peak_units, false, 1, -1074);
+    // square_sum_units is a SUM in units 2^-2148; divide by the actual window
+    // length to report the documented mean-square.
+    const auto mean_square = exact_ratio_units_to_double(row.square_sum_units, false,
+        static_cast<std::uint64_t>(length), -2148);
+    if (!peak || !mean_square) return std::nullopt;
     return build_single_channel("DH-13", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
-        {param("window_peak", units32_to_double(row.peak_units, false, -1074),
-             ParameterUnit::normalized_fs),
-         param("window_mean_square", units32_to_double(row.square_sum_units, false, -2148),
-             ParameterUnit::energy)},
+        {param("window_peak", *peak, ParameterUnit::normalized_fs),
+         param("window_mean_square", *mean_square, ParameterUnit::energy)},
         "AP1 private multiscale window impact diagnostic only - no production limit", in.stale);
 }
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh14_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (in.weights.empty()) return std::nullopt;
-    const auto count = dspi::dehum_reference_bank_count(in.weights, 2, 1, 1, 1024);
-    const auto ordinals = dspi::dehum_reference_bank_ordinals(in.weights, 2, 1, 1, 1024, cancel);
-    if (!count || !ordinals) return std::nullopt;
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.weights.empty() || in.bank_section_cap == 0 || in.bank_routes == 0 ||
+        in.bank_scopes == 0 || in.bank_plan_cap == 0) return std::nullopt;
+    const auto count = dspi::dehum_reference_bank_count(in.weights, in.bank_section_cap,
+        in.bank_routes, in.bank_scopes, in.bank_plan_cap);
+    const auto ordinals = dspi::dehum_reference_bank_ordinals(in.weights,
+        in.bank_section_cap, in.bank_routes, in.bank_scopes, in.bank_plan_cap, cancel);
+    if (!count || !ordinals || ordinals->size() != *count) return std::nullopt;
     return build_single_channel("DH-14", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
         {param("bank_count", static_cast<double>(*count), ParameterUnit::count),
@@ -336,14 +454,22 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh15_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        !in.qo_search_premises_ok || in.search_count == 0 || in.evaluation_cap == 0 ||
+        in.candidate_scores.size() != in.search_count) return std::nullopt;
     const dspi::DehumQOReferencePremises premises{true, true, true, true, true, true};
-    const auto evaluate = [](std::size_t ordinal) -> std::optional<double> {
-        return -1.0 * static_cast<double>(ordinal + 1);
+    const auto evaluate = [&in](std::size_t ordinal) -> std::optional<double> {
+        if (ordinal >= in.candidate_scores.size()) return std::nullopt;
+        const double score = in.candidate_scores[ordinal];
+        return std::isfinite(score) ? std::optional<double>{score} : std::nullopt;
     };
+    // No lower-bound callback is supplied in this isolated carrier: every
+    // pivot is evaluated unless the explicit evaluation cap is reached.
     const auto lower = [](std::size_t, std::size_t) -> std::optional<dspi::DehumQOReferenceBound> {
         return std::nullopt;
     };
-    const auto study = dspi::dehum_qo_reference_search(4, 8, premises, evaluate, lower, cancel);
+    const auto study = dspi::dehum_qo_reference_search(in.search_count,
+        in.evaluation_cap, premises, evaluate, lower, cancel);
     if (!study || !study->winner || !study->winner_upper) return std::nullopt;
     return build_single_channel("DH-15", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
@@ -354,17 +480,18 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh16_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (in.probes.size() < 3 || in.amplitudes.size() < in.probes.size() ||
-        in.radii.size() != in.amplitudes.size()) return std::nullopt;
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.fs == 0 || in.probes.size() < 3 || in.amplitudes.size() != in.probes.size() ||
+        in.radii.size() != in.probes.size() || in.search_supports == 0 ||
+        in.search_channels == 0 || in.set_cardinality == 0) return std::nullopt;
     std::vector<std::span<const double>> amps;
     std::vector<std::span<const double>> radii;
     amps.emplace_back(in.amplitudes.data(), in.probes.size());
     radii.emplace_back(in.radii.data(), in.probes.size());
     const std::array<dspi::DehumReferenceSeriesInput, 1> series{{
         {amps.front(), radii.front()}}};
-    const dspi::DehumReferenceSearchBudget budget{{16, 100000, 100000, 100, 100, 100, 100}, {}};
-    const auto search = dspi::dehum_reference_compose_he2(in.probes, series, 1, 1,
-        in.fs, 2, budget, cancel);
+    const auto search = dspi::dehum_reference_compose_he2(in.probes, series,
+        in.search_supports, in.search_channels, in.fs, in.set_cardinality, in.budget, cancel);
     if (!search) return std::nullopt;
     std::size_t used_sum = 0, cap_sum = 0;
     for (std::size_t i = 0; i < search->budget.used.size(); ++i) {
@@ -380,7 +507,11 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh17_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (!finite_planes(in.pcm)) return std::nullopt;
+    if (!finite_planes(in.pcm) || !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
+        in.fs == 0 || in.first >= in.end || in.end > in.pcm.front().size() ||
+        !std::isfinite(in.frequency_hz) || in.frequency_hz <= 0.0 ||
+        !std::isfinite(in.q) || in.q <= 0.0 || !std::isfinite(in.depth_db))
+        return std::nullopt;
     const auto sections = dehum_diag_detail::one_section(in.frequency_hz, in.q, in.depth_db);
     const auto out = dehum_diag_detail::run_crop(in, sections, cancel);
     if (!out) return std::nullopt;
@@ -394,7 +525,12 @@ namespace dehum_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dh18_diagnostic(
     const DehumDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (!finite_planes(in.pcm) || in.pcm.front().size() < 32) return std::nullopt;
+    if (!finite_planes(in.pcm) || !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
+        in.fs == 0 || in.first >= in.end || in.end > in.pcm.front().size() ||
+        !std::isfinite(in.frequency_hz) || in.frequency_hz <= 0.0 ||
+        !std::isfinite(in.q) || in.q <= 0.0 || !std::isfinite(in.depth_db) ||
+        in.crop_begin < 0 || in.crop_end <= in.crop_begin ||
+        in.crop_end > static_cast<std::int64_t>(in.pcm.front().size())) return std::nullopt;
     const auto sections = dehum_diag_detail::one_section(in.frequency_hz, in.q, in.depth_db);
     const auto full = dehum_diag_detail::run_crop(in, sections, cancel);
     if (!full) return std::nullopt;
@@ -402,18 +538,24 @@ namespace dehum_diag_detail {
     const auto frames = static_cast<std::int64_t>(in.pcm.front().size());
     const rgsml::dsp::DehumT1Geometry region{frames, 0, frames, 0, 0};
     const auto crop = dspi::dehum_reference_crop(span_of(spans), static_cast<double>(in.fs),
-        rgsml::dsp::EqRouting::STEREO, sections, region, 4, 20, cancel);
+        rgsml::dsp::EqRouting::STEREO, sections, region, in.crop_begin, in.crop_end, cancel);
     if (!crop) return std::nullopt;
     bool exact = true;
+    const auto crop_len = static_cast<std::size_t>(in.crop_end - in.crop_begin);
     for (std::size_t c = 0; c < full->size(); ++c) {
-        if ((*crop)[c].size() != 16) { exact = false; break; }
-        for (std::size_t i = 0; i < 16; ++i)
-            exact = exact && ((*crop)[c][i] == (*full)[c][i + 4]);
+        if (crop_len > (*full)[c].size() ||
+            (*crop)[c].size() != crop_len ||
+            static_cast<std::size_t>(in.crop_begin) > (*full)[c].size() - crop_len) {
+            exact = false; break;
+        }
+        for (std::size_t i = 0; i < crop_len; ++i)
+            exact = exact && ((*crop)[c][i] ==
+                (*full)[c][static_cast<std::size_t>(in.crop_begin) + i]);
     }
     if (!exact) return std::nullopt;
     return build_single_channel("DH-18", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
-        {param("crop_frames", 16.0, ParameterUnit::frames),
+        {param("crop_frames", static_cast<double>(crop_len), ParameterUnit::frames),
          param("full_origin_frames", static_cast<double>(frames), ParameterUnit::frames),
          param("exact_match", 1.0, ParameterUnit::flag)},
         "Private full-origin checkpoint compatibility simulation only", in.stale);

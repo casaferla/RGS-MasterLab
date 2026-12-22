@@ -45,10 +45,19 @@ Rectangle {
     signal auditionAutomaticRequested(string ownerKey,string sessionKey,bool automatic)
     property var dcModel: null
     property var h1Model: null
-    // Optional AH-03 read-only diagnostic model. Null in ordinary Product;
-    // diagnostic snapshots never carry repair/applied authority for the 60
-    // IMPLEMENTABLE schemas and never alter PCM or project state.
+    // AH-03R read-only diagnostic/context model wired to the ordinary Product
+    // by Main.qml. No repair/applied authority; no PCM or project mutation.
     property var diagnosticModel: null
+    readonly property var diagnosticSchemaIds: {
+        if (!diagnosticModel || !Array.isArray(diagnosticModel.diagnosticCatalog))
+            return []
+        const ids = []
+        for (let i = 0; i < diagnosticModel.diagnosticCatalog.length; ++i) {
+            const row = diagnosticModel.diagnosticCatalog[i]
+            if (row && typeof row.schemaId === "string") ids.push(row.schemaId)
+        }
+        return ids
+    }
     property color accent: "#F4A340"
     property color foreground: "#E6EEF0"
     property color secondary: "#8A97A3"
@@ -116,7 +125,8 @@ Rectangle {
             return false
         if (map.state !== "observation_ready"
                 && map.state !== "diagnostic_hypothesis"
-                && map.state !== "diagnostic_simulation")
+                && map.state !== "diagnostic_simulation"
+                && map.state !== "contextual")
             return false
         if (map.diagnosticOnly !== true || map.originKind === "committed_intervention")
             return false
@@ -386,15 +396,67 @@ Rectangle {
                         font.pixelSize: 10
                         elide: Text.ElideRight
                     }
+                    RowLayout {
+                        id: diagnosticControls
+                        objectName: "autoHealDiagnosticControls"
+                        visible: !!editor.diagnosticModel && !nativeRibbon.visible
+                            && !editor.offlineRosterVisible
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: visible ? 24 : 0
+                        spacing: 4
+                        ComboBox {
+                            id: diagnosticSchemaSelector
+                            objectName: "autoHealDiagnosticSchemaSelector"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 24
+                            model: editor.diagnosticSchemaIds
+                            currentIndex: {
+                                const ids = editor.diagnosticSchemaIds
+                                const selected = editor.diagnosticModel
+                                    && editor.diagnosticModel.diagnosticSchemaId
+                                    ? editor.diagnosticModel.diagnosticSchemaId : ""
+                                const idx = ids.indexOf(selected)
+                                return idx >= 0 ? idx : 0
+                            }
+                            onActivated: function(index) {
+                                if (editor.diagnosticModel && index >= 0
+                                        && index < editor.diagnosticSchemaIds.length)
+                                    editor.diagnosticModel.selectSchema(
+                                        editor.diagnosticSchemaIds[index])
+                            }
+                            Accessible.name: "Math Insight diagnostic schema"
+                        }
+                        StudioButton {
+                            objectName: "autoHealDiagnosticRun"
+                            Layout.preferredHeight: 24
+                            Layout.preferredWidth: 54
+                            text: editor.diagnosticModel && editor.diagnosticModel.busy
+                                ? "Cancel" : "Run"
+                            enabled: !!editor.diagnosticModel
+                                && (editor.diagnosticModel.busy
+                                    ? editor.diagnosticModel.canCancel
+                                    : editor.diagnosticSchemaIds.length > 0)
+                            onClicked: {
+                                if (!editor.diagnosticModel) return
+                                if (editor.diagnosticModel.busy) editor.diagnosticModel.cancel()
+                                else editor.diagnosticModel.runSelected()
+                            }
+                            Accessible.name: "Run selected read-only Math Insight diagnostic"
+                        }
+                    }
                     Label {
                         objectName: "autoHealMathInsightStatus"
                         Layout.fillWidth: true
                         visible: !nativeRibbon.visible && !editor.offlineRosterVisible
-                        text: editor.insightKey === "DH-01"
-                            ? (editor.insightState === 1 ? "HUM · ANALYSIS" : "HUM · OBSERVATION")
-                            : editor.insightKey === "DC-01"
-                                ? (editor.insightState === 1 ? "DC · ANALYSIS" : "DC · OBSERVATION")
-                                : "Unavailable"
+                        text: editor.diagnosticModel
+                            && typeof editor.diagnosticModel.statusText === "string"
+                            && editor.diagnosticModel.statusText.length > 0
+                            ? editor.diagnosticModel.statusText
+                            : (editor.insightKey === "DH-01"
+                                ? (editor.insightState === 1 ? "HUM · ANALYSIS" : "HUM · OBSERVATION")
+                                : editor.insightKey === "DC-01"
+                                    ? (editor.insightState === 1 ? "DC · ANALYSIS" : "DC · OBSERVATION")
+                                    : "Unavailable")
                         color: editor.insightState === 1 ? editor.accent : editor.secondary
                         font.pixelSize: 10
                         elide: Text.ElideRight

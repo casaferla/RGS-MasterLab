@@ -40,7 +40,8 @@ enum class InsightState {
     rejected,
     abstained,
     diagnostic_hypothesis,
-    diagnostic_simulation
+    diagnostic_simulation,
+    contextual
 };
 
 [[nodiscard]] inline const char* insight_state_name(InsightState state) noexcept {
@@ -61,6 +62,7 @@ enum class InsightState {
     case InsightState::abstained: return "abstained";
     case InsightState::diagnostic_hypothesis: return "diagnostic_hypothesis";
     case InsightState::diagnostic_simulation: return "diagnostic_simulation";
+    case InsightState::contextual: return "contextual";
     }
     return "unavailable";
 }
@@ -77,7 +79,8 @@ enum class InsightState {
         state == InsightState::detected ||
         state == InsightState::verification ||
         state == InsightState::diagnostic_hypothesis ||
-        state == InsightState::diagnostic_simulation;
+        state == InsightState::diagnostic_simulation ||
+        state == InsightState::contextual;
 }
 
 [[nodiscard]] inline constexpr bool is_diagnostic_or_pending(InsightState state) noexcept {
@@ -311,6 +314,56 @@ inline constexpr std::array<DiagnosticBinding, 60> kDiagnosticBindings{{
     return nullptr;
 }
 
+// AH-03R isolated diagnostic carriers for the four previously BLOCKED
+// schemas. They exercise only private reference predicates on explicit
+// premises and never activate O2-P1, production consent, playback or a
+// productive receipt.
+inline constexpr std::array<DiagnosticBinding, 4> kRecoveryDiagnosticBindings{{
+    {"DC-10", InsightState::diagnostic_simulation, "dsp::internal::dc_dr1_classify/dc_dr1_stage",
+        {{{"route_code", ParameterUnit::count}, {"review_state_code", ParameterUnit::count},
+          {"stage_predicate", ParameterUnit::flag}, {"", ParameterUnit::none}}}, 3},
+    {"DC-11", InsightState::diagnostic_simulation, "dsp::internal::dc_dr1_pair",
+        {{{"crop_frames", ParameterUnit::frames}, {"common_gain", ParameterUnit::dimensionless},
+          {"pair_peak", ParameterUnit::normalized_fs}, {"", ParameterUnit::none}}}, 3},
+    {"CL-08", InsightState::diagnostic_simulation, "dsp::internal::declip_cc2_prerequisites",
+        {{{"context_status", ParameterUnit::count}, {"blocked_stage", ParameterUnit::count},
+          {"full_strict", ParameterUnit::flag}, {"", ParameterUnit::none}}}, 3},
+    {"CL-16", InsightState::observation_ready, "rgsml::app::ah_insight::diagnostic::declip_frame_budget_reference",
+        {{{"effective_frames", ParameterUnit::frames}, {"materialized", ParameterUnit::flag},
+          {"rational_floor", ParameterUnit::flag}, {"", ParameterUnit::none}}}, 3}
+}};
+
+[[nodiscard]] inline const DiagnosticBinding* recovery_binding(
+    std::string_view id) noexcept
+{
+    for (const auto& binding : kRecoveryDiagnosticBindings)
+        if (binding.schema_id == id) return &binding;
+    return nullptr;
+}
+
+[[nodiscard]] inline const DiagnosticBinding* any_diagnostic_binding(
+    std::string_view id) noexcept
+{
+    if (const auto* b = diagnostic_binding(id)) return b;
+    return recovery_binding(id);
+}
+
+// AH-03R explicit contextual carriers for DC-03 and CA-01..CA-10. These
+// are explanatory contracts (never events, detectors or repairs), carry
+// no invented numeric parameters, and are visually available as context
+// tied to a real selected owner/interval.
+inline constexpr std::array<const char*, 11> kContextualBindingIds{{
+    "DC-03", "CA-01", "CA-02", "CA-03", "CA-04", "CA-05",
+    "CA-06", "CA-07", "CA-08", "CA-09", "CA-10"
+}};
+
+[[nodiscard]] inline bool contextual_binding(std::string_view id) noexcept
+{
+    for (const auto& candidate : kContextualBindingIds)
+        if (std::string_view(candidate) == id) return true;
+    return false;
+}
+
 [[nodiscard]] inline bool parameter_matches_schema(
     std::string_view schema, const InsightParameter& p) noexcept
 {
@@ -330,7 +383,7 @@ inline constexpr std::array<DiagnosticBinding, 60> kDiagnosticBindings{{
     }
     if (schema == "IM-01")
         return p.name == "curvature_peak" && p.unit == ParameterUnit::dimensionless;
-    if (const auto* diagnostic = diagnostic_binding(schema)) {
+    if (const auto* diagnostic = any_diagnostic_binding(schema)) {
         for (std::size_t i = 0; i < diagnostic->parameter_count; ++i)
             if (p.name == diagnostic->parameters[i].name &&
                 p.unit == diagnostic->parameters[i].unit) return true;
@@ -386,17 +439,39 @@ inline constexpr std::array<VerifiedBinding, 5> kVerifiedBindings{{
         return {};
     }
     const auto* binding = verified_binding(snapshot.schema_id);
-    const auto* diagnostic = diagnostic_binding(snapshot.schema_id);
-    if (!binding && !diagnostic)
+    const auto* diagnostic = any_diagnostic_binding(snapshot.schema_id);
+    const bool contextual = contextual_binding(snapshot.schema_id);
+    if (!binding && !diagnostic && !contextual)
         return "unverified_schema";
     if ((binding && schema->classification != SchemaClassification::verified) ||
-        (diagnostic && schema->classification != SchemaClassification::implementable))
+        (diagnostic && recovery_binding(snapshot.schema_id) != nullptr
+            ? schema->classification != SchemaClassification::blocked
+            : diagnostic && schema->classification != SchemaClassification::implementable) ||
+        (contextual && schema->classification != SchemaClassification::not_applicable))
+        return "unverified_schema";
+    if (recovery_binding(snapshot.schema_id) && !binding &&
+        snapshot.mapping != Mapping{snapshot.schema_id.c_str(), ""})
+        return "unverified_schema";
+    if (contextual && snapshot.mapping != Mapping{snapshot.schema_id.c_str(), ""})
         return "unverified_schema";
     if (snapshot.mapping != Mapping{snapshot.schema_id.c_str(), ""} &&
         !(binding && snapshot.mapping == binding->mapping))
         return "mapping_mismatch";
     if (snapshot.repair_applied != is_repair_applied(snapshot.state))
         return "repair_state_mismatch";
+    if (contextual) {
+        if (snapshot.state != InsightState::contextual)
+            return "contextual_state_mismatch";
+        if (snapshot.repair_applied)
+            return "observation_cannot_be_applied";
+        if (snapshot.owner.generation == 0 || snapshot.owner.run == 0 ||
+            snapshot.instance == 0 || snapshot.revision == 0)
+            return "invalid_identity";
+        if (!snapshot.parameters.empty()) return "context_parameters_not_applicable";
+        if (snapshot.interval && !valid_interval(*snapshot.interval))
+            return "invalid_interval";
+        return {};
+    }
     if (diagnostic) {
         if (snapshot.state == InsightState::applied)
             return "applied_requires_committed_receipt";
@@ -770,7 +845,7 @@ struct DiagnosticSnapshotInput final {
 [[nodiscard]] inline std::optional<InsightSnapshot> make_diagnostic_snapshot(
     const DiagnosticSnapshotInput& input)
 {
-    const auto* binding = diagnostic_binding(input.schema_id);
+    const auto* binding = any_diagnostic_binding(input.schema_id);
     if (!binding) return std::nullopt;
     if (input.owner.generation == 0 || input.owner.run == 0 ||
         input.instance == 0 || input.revision == 0)
@@ -798,6 +873,30 @@ struct DiagnosticSnapshotInput final {
     snapshot.status = input.status.empty()
         ? "Native diagnostic carrier only - no Product admission, repair or publication"
         : input.status;
+    return validate_snapshot(snapshot).empty()
+        ? std::optional<InsightSnapshot>{std::move(snapshot)} : std::nullopt;
+}
+
+[[nodiscard]] inline std::optional<InsightSnapshot> make_contextual_snapshot(
+    std::string schema_id, RunKey owner, Id instance, Id revision,
+    Id first, Id end, Id channel_mask, std::string status, bool stale = false) {
+    if (!contextual_binding(schema_id) || owner.generation == 0 || owner.run == 0 ||
+        instance == 0 || revision == 0) return std::nullopt;
+    InsightSnapshot snapshot;
+    snapshot.schema_id = std::move(schema_id);
+    snapshot.mapping = {snapshot.schema_id, ""};
+    snapshot.owner = owner;
+    snapshot.instance = instance;
+    snapshot.revision = revision;
+    snapshot.state = InsightState::contextual;
+    snapshot.repair_applied = false;
+    snapshot.stale = stale;
+    if (first < end && channel_mask != 0)
+        snapshot.interval = InsightInterval{first, end, channel_mask};
+    snapshot.source_symbol = "AH-03R explicit contextual contract (no event/detector/repair)";
+    snapshot.status = status.empty()
+        ? "Context only - conceptual cross-module contract, not an executed event"
+        : std::move(status);
     return validate_snapshot(snapshot).empty()
         ? std::optional<InsightSnapshot>{std::move(snapshot)} : std::nullopt;
 }
@@ -946,7 +1045,8 @@ struct DisplaySummary final {
     out.state = insight_state_name(snapshot.state);
     out.stale = snapshot.stale;
     out.repair_claimed = snapshot.repair_applied;
-    if (verified_binding(snapshot.schema_id) || diagnostic_binding(snapshot.schema_id))
+    if (verified_binding(snapshot.schema_id) || any_diagnostic_binding(snapshot.schema_id) ||
+        contextual_binding(snapshot.schema_id))
         out.diagram_asset = snapshot.schema_id; // exact identity, never DC-02 -> DC-01
     out.diagram_available = !out.diagram_asset.empty() && !snapshot.stale &&
         snapshot.state != InsightState::unavailable;
@@ -978,6 +1078,7 @@ struct DisplaySummary final {
     case InsightState::verification: out.headline = "Verification"; break;
     case InsightState::diagnostic_hypothesis: out.headline = "Diagnostic hypothesis"; break;
     case InsightState::diagnostic_simulation: out.headline = "Diagnostic simulation"; break;
+    case InsightState::contextual: out.headline = "Context only · not an event"; break;
     default: out.headline = "Observation only"; break;
     }
     for (std::size_t i = 0; i < snapshot.parameters.size(); ++i) {

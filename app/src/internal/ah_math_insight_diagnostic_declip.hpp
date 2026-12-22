@@ -22,27 +22,39 @@ struct DeclipDiagnosticInput final {
     RunKey owner{};
     Id instance{};
     Id revision{};
-    std::size_t channel_count{1};
-    std::size_t channel{0};
+    std::size_t channel_count{};
+    std::size_t channel{};
     Id first{};
     Id end{};
     Planes pcm;
     Planes after;
-    std::uint64_t fs{48000};
+    std::uint64_t fs{};
     std::vector<double> left_context;
     std::vector<double> right_context;
-    std::size_t repair_length{4};
-    double amount_percent{50.0};
-    double peak_ratio{2.0};
-    double energy_ratio{4.0};
-    double ridge_relative{1.0e-4};
-    double energy_floor{0.0};
-    double reflection_limit{0.99};
-    std::size_t order{2};
-    std::size_t support_ratio{2};
-    double left_radius{0.0};
-    double right_radius{0.0};
-    dspi::DeclipEvidenceInterval curvature{-0.001, 0.001};
+    std::size_t repair_length{};
+    double amount_percent{};
+    double peak_ratio{};
+    double energy_ratio{};
+    double ridge_relative{};
+    double energy_floor{};
+    double reflection_limit{};
+    std::size_t order{};
+    std::size_t support_ratio{};
+    // CL-07/CL-15 explicit CC1 anchors and curvature (no implicit intervals).
+    dspi::DeclipEvidenceInterval left_interval{};
+    dspi::DeclipEvidenceInterval right_interval{};
+    dspi::DeclipEvidenceInterval curvature{};
+    // CL-09 explicit per-sample latent intervals, scope and postfit limits.
+    std::vector<dspi::DeclipEvidenceInterval> latent_bounds;
+    std::vector<dspi::DeclipReferenceInterval> postfit_scope;
+    dspi::DeclipPostfitImpactLimits postfit_limits{};
+    std::size_t region_cap{};
+    std::size_t tap_sample_cap{};
+    std::size_t component_cap{};
+    // CL-14 explicit CE1 evidence rows and rail (no x+/-constant synthesis).
+    std::vector<dspi::DeclipEvidenceSample> evidence_rows;
+    dspi::DeclipEvidenceInterval rail{};
+    std::int64_t context_cap{};
     bool stale{};
 };
 
@@ -86,42 +98,40 @@ namespace declip_diag_detail {
     const DeclipDiagnosticInput& in, std::vector<double>& z,
     dspi::DeclipContextEnvelope* envelope = nullptr) {
     if (!finite_planes(in.pcm) || !finite_planes(in.after) ||
+        !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
         in.after.size() != in.pcm.size() || in.channel >= in.pcm.size() ||
-        in.first >= in.end || in.end > in.pcm.front().size()) return std::nullopt;
+        in.first >= in.end || in.end > in.pcm.front().size() ||
+        in.fs == 0 || in.region_cap == 0 || in.tap_sample_cap == 0 ||
+        in.component_cap == 0 || in.postfit_scope.empty()) return std::nullopt;
     const auto reg = region(in);
     z.assign(in.after[in.channel].begin() + static_cast<std::ptrdiff_t>(in.first),
         in.after[in.channel].begin() + static_cast<std::ptrdiff_t>(in.end));
     const auto xs = const_spans(in.pcm);
     const auto ys = const_spans(in.after);
-    const std::array<dspi::DeclipReferenceInterval, 1> scope{{static_cast<std::size_t>(in.first),
-        static_cast<std::size_t>(in.end)}};
-    const dspi::DeclipPostfitImpactLimits limits{4.0, 4.0, 4.0};
+    const auto& scope = in.postfit_scope;
     if (envelope) {
         return dspi::declip_cb1_cb2_context_reference(span_of(xs), span_of(ys),
-            in.fs, reg, z, *envelope, scope, limits, 4096, 100000, 8);
+            in.fs, reg, z, *envelope, scope, in.postfit_limits,
+            in.region_cap, in.tap_sample_cap, in.component_cap);
     }
-    std::vector<dspi::DeclipEvidenceInterval> latent;
-    latent.reserve(z.size());
-    for (std::size_t i = 0; i < z.size(); ++i) {
-        const double a = in.pcm[in.channel][in.first + i];
-        const double b = z[i];
-        latent.push_back({std::min(a, b) - 0.01, std::max(a, b) + 0.01});
-    }
+    if (in.latent_bounds.size() != z.size()) return std::nullopt;
     return dspi::declip_cb1_cb2_reference(span_of(xs), span_of(ys),
-        in.fs, reg, z, latent, scope, limits, 4096, 100000, 8);
+        in.fs, reg, z, in.latent_bounds, scope, in.postfit_limits,
+        in.region_cap, in.tap_sample_cap, in.component_cap);
 }
 } // namespace declip_diag_detail
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl02_diagnostic(
     const DeclipDiagnosticInput& in) {
-    if (in.first >= in.end || in.channel >= in.channel_count) return std::nullopt;
+    if (!finite_planes(in.pcm) || !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
+        in.first >= in.end || in.end > in.pcm.front().size() || in.context_cap <= 0)
+        return std::nullopt;
     const auto reg = declip_diag_detail::region(in);
     const std::array<rgsml::dsp::DeclipH10Region, 1> records{reg};
     const auto index = rgsml::dsp::DeclipH10GeometryIndex::build(
-        static_cast<std::int64_t>(in.pcm.empty() ? in.end : in.pcm.front().size()),
-        in.channel_count, records);
+        static_cast<std::int64_t>(in.pcm.front().size()), in.channel_count, records);
     if (!index) return std::nullopt;
-    const auto context = index->context(0, 64);
+    const auto context = index->context(0, in.context_cap);
     if (!context) return std::nullopt;
     const auto context_frames = static_cast<double>(
         (static_cast<std::int64_t>(in.first) - context->left_begin) +
@@ -136,16 +146,19 @@ namespace declip_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl03_diagnostic(
     const DeclipDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    const auto left = in.left_context.empty()
-        ? declip_diag_detail::make_wave(32, 0.1, 0.01) : in.left_context;
-    const auto right = in.right_context.empty()
-        ? declip_diag_detail::make_wave(32, 0.2, -0.01) : in.right_context;
-    const auto lm = dspi::declip_burg_side_reference(left, in.order, in.support_ratio,
-        in.ridge_relative, in.energy_floor, in.reflection_limit, false, cancel);
-    const auto rm = dspi::declip_burg_side_reference(right, in.order, in.support_ratio,
-        in.ridge_relative, in.energy_floor, in.reflection_limit, true, cancel);
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.first >= in.end || in.left_context.empty() || in.right_context.empty() ||
+        in.order == 0 || in.support_ratio == 0 || !std::isfinite(in.ridge_relative) ||
+        in.ridge_relative < 0.0 || !std::isfinite(in.energy_floor) || in.energy_floor < 0.0 ||
+        !std::isfinite(in.reflection_limit) || in.reflection_limit <= 0.0 ||
+        in.reflection_limit >= 1.0 || in.repair_length == 0) return std::nullopt;
+    const auto lm = dspi::declip_burg_side_reference(in.left_context, in.order,
+        in.support_ratio, in.ridge_relative, in.energy_floor, in.reflection_limit, false, cancel);
+    const auto rm = dspi::declip_burg_side_reference(in.right_context, in.order,
+        in.support_ratio, in.ridge_relative, in.energy_floor, in.reflection_limit, true, cancel);
     if (!lm || !rm) return std::nullopt;
-    const auto pred = dspi::declip_burg_predict_reference(left, *lm, in.repair_length, cancel);
+    const auto pred = dspi::declip_burg_predict_reference(in.left_context, *lm,
+        in.repair_length, cancel);
     if (!pred) return std::nullopt;
     return build_single_channel("CL-03", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
@@ -156,12 +169,10 @@ namespace declip_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl04_diagnostic(
     const DeclipDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    auto forward = in.left_context.empty()
-        ? declip_diag_detail::make_wave(8, 0.1, 0.02) : in.left_context;
-    auto backward = in.right_context.empty()
-        ? declip_diag_detail::make_wave(8, 0.2, -0.02) : in.right_context;
-    if (forward.size() != backward.size() || forward.empty()) return std::nullopt;
-    const auto fused = dspi::declip_fusion_reference(forward, backward,
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.first >= in.end || in.left_context.empty() || in.right_context.empty() ||
+        in.left_context.size() != in.right_context.size()) return std::nullopt;
+    const auto fused = dspi::declip_fusion_reference(in.left_context, in.right_context,
         &declip_diag_detail::cos64, cancel);
     if (!fused) return std::nullopt;
     Planes peak_source{*fused};
@@ -174,29 +185,38 @@ namespace declip_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl05_diagnostic(
     const DeclipDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    const auto left = in.left_context.empty()
-        ? declip_diag_detail::make_wave(8, 0.1, 0.01) : in.left_context;
-    const auto right = in.right_context.empty()
-        ? declip_diag_detail::make_wave(8, 0.2, -0.01) : in.right_context;
-    const auto stage = dspi::declip_hermite_stage_reference(left, right,
-        in.repair_length, in.peak_ratio, in.energy_ratio, cancel);
-    if (!stage || !stage->prediction_evaluated || !stage->safe_prediction) return std::nullopt;
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.first >= in.end || in.left_context.empty() || in.right_context.empty() ||
+        in.repair_length == 0 || !std::isfinite(in.peak_ratio) || in.peak_ratio < 0.0 ||
+        !std::isfinite(in.energy_ratio) || in.energy_ratio < 0.0) return std::nullopt;
+    const auto stage = dspi::declip_hermite_stage_reference(in.left_context,
+        in.right_context, in.repair_length, in.peak_ratio, in.energy_ratio, cancel);
+    // Missing endpoints or failed/unevaluable guards withhold the fallback
+    // carrier; only an actually evaluated safe prediction is published.
+    if (!stage || !stage->prediction_evaluated || !stage->guard || !stage->safe_prediction)
+        return std::nullopt;
     return build_single_channel("CL-05", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
         {param("prediction_frames", static_cast<double>(stage->safe_prediction->size()),
              ParameterUnit::frames),
-         param("guard_peak_pass", stage->guard && stage->guard->peak_pass ? 1.0 : 0.0,
+         param("guard_peak_pass", stage->guard->peak_pass ? 1.0 : 0.0,
              ParameterUnit::flag)},
         "O09 private Hermite fallback stage only - frozen guards independently established", in.stale);
 }
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl06_diagnostic(
     const DeclipDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (in.pcm.empty() || in.after.empty() || in.after[0].size() < in.end) return std::nullopt;
-    std::vector<double> original(in.pcm[0].begin() + static_cast<std::ptrdiff_t>(in.first),
-        in.pcm[0].begin() + static_cast<std::ptrdiff_t>(in.end));
-    std::vector<double> repair(in.after[0].begin() + static_cast<std::ptrdiff_t>(in.first),
-        in.after[0].begin() + static_cast<std::ptrdiff_t>(in.end));
+    if (!finite_planes(in.pcm) || !finite_planes(in.after) ||
+        !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
+        in.after.size() != in.pcm.size() || in.channel >= in.pcm.size() ||
+        in.first >= in.end || in.end > in.pcm.front().size() ||
+        in.after.front().size() != in.pcm.front().size() ||
+        !std::isfinite(in.amount_percent) || in.amount_percent <= 0.0 ||
+        in.amount_percent > 100.0) return std::nullopt;
+    std::vector<double> original(in.pcm[in.channel].begin() + static_cast<std::ptrdiff_t>(in.first),
+        in.pcm[in.channel].begin() + static_cast<std::ptrdiff_t>(in.end));
+    std::vector<double> repair(in.after[in.channel].begin() + static_cast<std::ptrdiff_t>(in.first),
+        in.after[in.channel].begin() + static_cast<std::ptrdiff_t>(in.end));
     if (original.size() != repair.size() || original.empty()) return std::nullopt;
     const auto blended = dspi::declip_positive_amount_reference(original, repair,
         in.amount_percent, cancel);
@@ -211,10 +231,14 @@ namespace declip_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl07_diagnostic(
     const DeclipDiagnosticInput& in) {
-    if (!(in.first < in.end)) return std::nullopt;
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        !(in.first < in.end) || in.region_cap == 0 ||
+        !std::isfinite(in.left_interval.lower) || !std::isfinite(in.left_interval.upper) ||
+        !std::isfinite(in.right_interval.lower) || !std::isfinite(in.right_interval.upper) ||
+        !std::isfinite(in.curvature.lower) || !std::isfinite(in.curvature.upper))
+        return std::nullopt;
     const auto envelope = dspi::declip_cc1_reference(static_cast<std::size_t>(in.end - in.first),
-        dspi::DeclipEvidenceInterval{0.1, 0.2}, dspi::DeclipEvidenceInterval{0.2, 0.3},
-        in.curvature, 4096);
+        in.left_interval, in.right_interval, in.curvature, in.region_cap);
     if (!envelope || envelope->bounds.empty()) return std::nullopt;
     const auto low = signed_units_to_double(envelope->bounds.front().first.magnitude.data(),
         envelope->bounds.front().first.magnitude.size(),
@@ -231,21 +255,25 @@ namespace declip_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl09_diagnostic(
     const DeclipDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
+    (void)cancel;
     std::vector<double> z;
     const auto result = declip_diag_detail::run_postfit(in, z);
     if (!result || result->components.empty()) return std::nullopt;
-    (void)cancel;
     return declip_diag_detail::postfit_build(in, "CL-09", z, *result);
 }
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl10_diagnostic(
     const DeclipDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    const auto context = in.left_context.empty()
-        ? declip_diag_detail::make_wave(32, 0.1, 0.01) : in.left_context;
-    const auto centered = dspi::declip_burg_centered_reference(context, in.order,
-        1.0e-4, in.reflection_limit, cancel);
-    const auto side = dspi::declip_burg_side_reference(context, in.order, in.support_ratio,
-        in.ridge_relative, in.energy_floor, in.reflection_limit, true, cancel);
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.first >= in.end || in.left_context.empty() || in.order == 0 ||
+        in.support_ratio == 0 || !std::isfinite(in.ridge_relative) ||
+        in.ridge_relative < 0.0 || !std::isfinite(in.energy_floor) || in.energy_floor < 0.0 ||
+        !std::isfinite(in.reflection_limit) || in.reflection_limit <= 0.0 ||
+        in.reflection_limit >= 1.0) return std::nullopt;
+    const auto centered = dspi::declip_burg_centered_reference(in.left_context, in.order,
+        in.ridge_relative, in.reflection_limit, cancel);
+    const auto side = dspi::declip_burg_side_reference(in.left_context, in.order,
+        in.support_ratio, in.ridge_relative, in.energy_floor, in.reflection_limit, true, cancel);
     if (!centered || !side) return std::nullopt;
     return build_single_channel("CL-10", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
@@ -256,12 +284,12 @@ namespace declip_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl11_diagnostic(
     const DeclipDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    const auto side = in.left_context.empty()
-        ? declip_diag_detail::make_wave(16, 0.1, 0.01) : in.left_context;
-    const auto pred = in.right_context.empty()
-        ? declip_diag_detail::make_wave(4, 0.12, 0.01) : in.right_context;
-    const auto guard = dspi::declip_lpc_raw_guard_reference(side, pred,
-        in.peak_ratio, in.energy_ratio, cancel);
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.first >= in.end || in.left_context.empty() || in.right_context.empty() ||
+        !std::isfinite(in.peak_ratio) || in.peak_ratio < 0.0 ||
+        !std::isfinite(in.energy_ratio) || in.energy_ratio < 0.0) return std::nullopt;
+    const auto guard = dspi::declip_lpc_raw_guard_reference(in.left_context,
+        in.right_context, in.peak_ratio, in.energy_ratio, cancel);
     if (!guard) return std::nullopt;
     return build_single_channel("CL-11", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
@@ -273,15 +301,24 @@ namespace declip_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl12_diagnostic(
     const DeclipDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    const auto left = in.left_context.empty()
-        ? declip_diag_detail::make_wave(8, 0.1, 0.01) : in.left_context;
-    const auto right = in.right_context.empty()
-        ? declip_diag_detail::make_wave(8, 0.2, -0.01) : in.right_context;
-    const auto pred = dspi::declip_hermite_prediction_reference(left, right,
-        in.repair_length, cancel);
-    const auto stage = dspi::declip_hermite_stage_reference(left, right,
-        in.repair_length, in.peak_ratio, in.energy_ratio, cancel);
-    if (!pred || !stage) return std::nullopt;
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.first >= in.end || in.repair_length == 0 ||
+        !std::isfinite(in.peak_ratio) || in.peak_ratio < 0.0 ||
+        !std::isfinite(in.energy_ratio) || in.energy_ratio < 0.0) return std::nullopt;
+    const auto stage = dspi::declip_hermite_stage_reference(in.left_context,
+        in.right_context, in.repair_length, in.peak_ratio, in.energy_ratio, cancel);
+    if (!stage) return std::nullopt;
+    if (stage->missing_endpoint) {
+        return build_single_channel("CL-12", in.owner, in.instance, in.revision,
+            in.channel_count, in.channel, in.first, in.end,
+            {param("prediction_frames", 0.0, ParameterUnit::frames),
+             param("missing_endpoint", 1.0, ParameterUnit::flag)},
+            "O09 private Hermite 3/2/1-point slope hierarchy: missing endpoint refuses", in.stale);
+    }
+    if (in.left_context.empty() || in.right_context.empty()) return std::nullopt;
+    const auto pred = dspi::declip_hermite_prediction_reference(in.left_context,
+        in.right_context, in.repair_length, cancel);
+    if (!pred) return std::nullopt;
     return build_single_channel("CL-12", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
         {param("prediction_frames", static_cast<double>(pred->size()), ParameterUnit::frames),
@@ -291,15 +328,15 @@ namespace declip_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl13_diagnostic(
     const DeclipDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    const auto left = in.left_context.empty()
-        ? declip_diag_detail::make_wave(8, 0.1, 0.01) : in.left_context;
-    const auto right = in.right_context.empty()
-        ? declip_diag_detail::make_wave(8, 0.2, -0.01) : in.right_context;
-    const auto prediction = dspi::declip_hermite_prediction_reference(left, right,
-        in.repair_length, cancel);
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.first >= in.end || in.left_context.empty() || in.right_context.empty() ||
+        in.repair_length == 0 || !std::isfinite(in.peak_ratio) || in.peak_ratio < 0.0 ||
+        !std::isfinite(in.energy_ratio) || in.energy_ratio < 0.0) return std::nullopt;
+    const auto prediction = dspi::declip_hermite_prediction_reference(in.left_context,
+        in.right_context, in.repair_length, cancel);
     if (!prediction) return std::nullopt;
-    const auto guard = dspi::declip_hermite_raw_guard_reference(left, right,
-        *prediction, in.peak_ratio, in.energy_ratio, cancel);
+    const auto guard = dspi::declip_hermite_raw_guard_reference(in.left_context,
+        in.right_context, *prediction, in.peak_ratio, in.energy_ratio, cancel);
     if (!guard) return std::nullopt;
     return build_single_channel("CL-13", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
@@ -310,19 +347,14 @@ namespace declip_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl14_diagnostic(
     const DeclipDiagnosticInput& in) {
-    if (!finite_planes(in.pcm) || in.channel >= in.pcm.size() ||
-        in.first >= in.end || in.end > in.pcm.front().size()) return std::nullopt;
-    std::vector<dspi::DeclipEvidenceSample> rows;
-    rows.reserve(static_cast<std::size_t>(in.end - in.first));
-    for (std::size_t i = static_cast<std::size_t>(in.first);
-         i < static_cast<std::size_t>(in.end); ++i) {
-        const double x = in.pcm[in.channel][i];
-        rows.push_back({dspi::DeclipEvidenceInterval{x - 0.05, x + 0.05},
-            dspi::DeclipEvidenceInterval{std::max(0.001, x - 0.02), x + 0.02}});
-    }
-    const auto result = dspi::declip_ce1_reference(rows,
-        dspi::DeclipEvidenceInterval{0.1, 4.0}, 4096);
-    if (!result.common_rail) return std::nullopt;
+    if (!finite_planes(in.pcm) || !valid_channel_planes(in.channel_count, in.channel, in.pcm) ||
+        in.first >= in.end || in.end > in.pcm.front().size() || in.region_cap == 0 ||
+        in.evidence_rows.size() != static_cast<std::size_t>(in.end - in.first) ||
+        !std::isfinite(in.rail.lower) || !std::isfinite(in.rail.upper) ||
+        !(in.rail.lower < in.rail.upper)) return std::nullopt;
+    const auto result = dspi::declip_ce1_reference(in.evidence_rows, in.rail, in.region_cap);
+    if (result.status != dspi::DeclipEvidenceStatus::conditional || !result.common_rail)
+        return std::nullopt;
     const auto& rail = *result.common_rail;
     const auto lower = signed_units_to_double(rail.first.magnitude.data(),
         rail.first.magnitude.size(), rail.first.negative);
@@ -341,15 +373,19 @@ namespace declip_diag_detail {
 
 [[nodiscard]] inline std::optional<InsightSnapshot> make_cl15_diagnostic(
     const DeclipDiagnosticInput& in, const std::atomic<bool>* cancel = nullptr) {
-    if (in.first >= in.end) return std::nullopt;
+    (void)cancel;
+    if ((in.channel_count != 1 && in.channel_count != 2) || in.channel >= in.channel_count ||
+        in.first >= in.end || in.region_cap == 0 ||
+        !std::isfinite(in.left_interval.lower) || !std::isfinite(in.left_interval.upper) ||
+        !std::isfinite(in.right_interval.lower) || !std::isfinite(in.right_interval.upper) ||
+        !std::isfinite(in.curvature.lower) || !std::isfinite(in.curvature.upper))
+        return std::nullopt;
     auto envelope = dspi::declip_cc1_reference(static_cast<std::size_t>(in.end - in.first),
-        dspi::DeclipEvidenceInterval{0.1, 0.2}, dspi::DeclipEvidenceInterval{0.2, 0.3},
-        in.curvature, 4096);
+        in.left_interval, in.right_interval, in.curvature, in.region_cap);
     if (!envelope) return std::nullopt;
     std::vector<double> z;
     const auto result = declip_diag_detail::run_postfit(in, z, &*envelope);
     if (!result || result->components.empty()) return std::nullopt;
-    (void)cancel;
     return declip_diag_detail::postfit_build(in, "CL-15", z, *result);
 }
 

@@ -167,6 +167,12 @@ struct ClippingAuditMetrics final {
     long long dc_shifted_runs = 0;
     long long reconstruction_samples = 0;
     long long reconstruction_runs = 0;
+    long long suspicious_samples = 0;
+    long long suspicious_runs = 0;
+    long long ambiguous_samples = 0;
+    long long ambiguous_runs = 0;
+    long long reference_clipping_samples = 0;
+    long long reference_clipping_runs = 0;
     long long over_unity_added_samples = 0;
 };
 
@@ -193,6 +199,9 @@ struct CaseEvaluation final {
     long long clipping_preexisting_runs = 0;
     long long clipping_dc_shifted_runs = 0;
     long long clipping_reconstruction_runs = 0;
+    long long clipping_suspicious_runs = 0;
+    long long clipping_ambiguous_runs = 0;
+    long long clipping_reference_runs = 0;
     long long over_unity_added_samples = 0; // legacy diagnostic, never clipping by itself
     int event_expected = 0, event_matched = 0, event_fp = 0;
     double event_mean_error_ms = 0.0;
@@ -223,7 +232,8 @@ Decision decide_with_thresholds(const Detection& d, const Thresholds& t);
 // amplitude>1 restoration and sample/true peak reporting.
 ClippingAuditMetrics evaluate_clipping_audit(
     const std::vector<std::vector<double>>& before,
-    const std::vector<std::vector<double>>& after);
+    const std::vector<std::vector<double>>& after,
+    const std::vector<std::vector<double>>* reference = nullptr);
 
 // evaluation.cpp
 CaseEvaluation evaluate_case(const M05Case& c, const Detection& d, const Thresholds& t);

@@ -366,6 +366,9 @@ struct CommonMetricValues {
     std::optional<long long> clipping_preexisting_runs;
     std::optional<long long> clipping_dc_shifted_runs;
     std::optional<long long> clipping_reconstruction_runs;
+    std::optional<long long> clipping_suspicious_runs;
+    std::optional<long long> clipping_ambiguous_runs;
+    std::optional<long long> clipping_reference_clipping_runs;
     std::optional<bool> bitexact_input;
     std::optional<bool> bitexact_outside;
     std::optional<double> outside_max_abs;
@@ -460,9 +463,11 @@ long long clipping_introduced_count(const Audio& before, const Audio& after)
     const auto result = rgsml::autoheal_experimental::clip_audit::evaluate(before.ch, after.ch);
     return result.introduced_samples;
 }
-auto clipping_audit_values(const Audio& before, const Audio& after)
+auto clipping_audit_values(const Audio& before, const Audio& after,
+    const Audio* reference = nullptr)
 {
-    return rgsml::autoheal_experimental::clip_audit::evaluate(before.ch, after.ch);
+    return rgsml::autoheal_experimental::clip_audit::evaluate(before.ch, after.ch,
+        reference ? &reference->ch : nullptr);
 }
 
 void verify_clipping_metric_contract()
@@ -534,10 +539,29 @@ void verify_clipping_metric_contract()
     reb_b[0][20] = 0.25; reb_b[0][21] = -0.12;
     reb_a[0][20] = 0.00020556347874785616;
     reb_a[0][21] = 0.00020556347874785616;
-    const auto reconstruction = rgsml::autoheal_experimental::clip_audit::evaluate(reb_b, reb_a);
+    Audio reb_ref;
+    reb_ref.fs = 48000.0;
+    reb_ref.ch.assign(1, std::vector<double>(64, 0.00020556347885604344));
+    const auto reconstruction = rgsml::autoheal_experimental::clip_audit::evaluate(reb_b, reb_a,
+        &reb_ref.ch);
     require(reconstruction.introduced_samples == 0 &&
         reconstruction.reconstruction_runs >= 1,
-        "M02 background reconstruction misclassified as clipping");
+        "M02 reference-confirmed reconstruction misclassified as clipping");
+    // AH-03R F3: without reference the same background-proximate plateau is
+    // suspicious and counted as introduced, never exonerated as reconstruction.
+    const auto no_ref = rgsml::autoheal_experimental::clip_audit::evaluate(reb_b, reb_a);
+    require(no_ref.introduced_samples > 0 && no_ref.suspicious_runs >= 1 &&
+        no_ref.reconstruction_runs == 0,
+        "M02 F3 background-proximate plateau exonerated without reference");
+    // Reference variable beyond rail, input farther, output saturated rail:
+    // reference clipping must remain introduced.
+    std::vector<std::vector<double>> in(1, {0.2, 4.0, 5.0, 4.5, 0.2});
+    std::vector<std::vector<double>> out(1, {0.2, 1.0, 1.0, 1.0, 0.2});
+    std::vector<std::vector<double>> ref(1, {0.2, 2.4, 1.7, 2.9, 0.2});
+    const auto f3 = rgsml::autoheal_experimental::clip_audit::evaluate(in, out, &ref);
+    require(f3.introduced_samples > 0 && f3.reference_clipping_runs >= 1 &&
+        f3.reconstruction_runs == 0,
+        "M02 F3 hard-clipping counterexample exonerated");
 }
 
 bool all_bits_equal(const Audio& a, const Audio& b)
@@ -1034,12 +1058,15 @@ void finalize_row(Bench& bench, const CaseMeta& meta, const Audio& clean, const 
     }
     row.common.peak_before = peak_of(input);
     row.common.peak_after = peak_of(output);
-    const auto clipping = clipping_audit_values(input, output);
+    const auto clipping = clipping_audit_values(input, output, &clean);
     row.common.clipping_introduced = clipping.introduced_samples;
     row.common.legacy_over_unity_added_samples = clipping.over_unity_added_samples;
     row.common.clipping_preexisting_runs = clipping.preexisting_runs;
     row.common.clipping_dc_shifted_runs = clipping.dc_shifted_runs;
     row.common.clipping_reconstruction_runs = clipping.reconstruction_runs;
+    row.common.clipping_suspicious_runs = clipping.suspicious_runs;
+    row.common.clipping_ambiguous_runs = clipping.ambiguous_runs;
+    row.common.clipping_reference_clipping_runs = clipping.reference_clipping_runs;
     row.common.bitexact_input = all_bits_equal(input, output);
     if (!region.empty()) {
         row.common.bitexact_outside = bits_equal_outside_region(input, output, region);
@@ -3784,6 +3811,7 @@ int main(int argc, char** argv)
            "decision,defect_params,confidence,rms_error_before,rms_error_after,error_reduction_db,"
            "peak_before,peak_after,clipping_introduced,legacy_over_unity_added_samples,"
            "clipping_preexisting_runs,clipping_dc_shifted_runs,clipping_reconstruction_runs,"
+           "clipping_suspicious_runs,clipping_ambiguous_runs,clipping_reference_clipping_runs,"
            "bitexact_vs_input,bitexact_outside_region,"
            "out_of_region_max_abs_error,spectral_log_error_db_before,spectral_log_error_db_after,"
            "spectral_log_error_db_improvement,module_metric_name,module_metric_unit,module_metric_before,"
@@ -3804,6 +3832,9 @@ int main(int argc, char** argv)
             << csv_int(r.common.clipping_preexisting_runs) << ','
             << csv_int(r.common.clipping_dc_shifted_runs) << ','
             << csv_int(r.common.clipping_reconstruction_runs) << ','
+            << csv_int(r.common.clipping_suspicious_runs) << ','
+            << csv_int(r.common.clipping_ambiguous_runs) << ','
+            << csv_int(r.common.clipping_reference_clipping_runs) << ','
             << csv_bool(r.common.bitexact_input) << ','
             << csv_bool(r.common.bitexact_outside) << ',' << csv_number(r.common.outside_max_abs) << ','
             << csv_number(r.common.spectral_before) << ',' << csv_number(r.common.spectral_after) << ','

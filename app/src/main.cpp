@@ -49,6 +49,7 @@
 #include "internal/rp_dehum_h1_projection.hpp"
 #include "rp_dehum_h1_readout_view_model.hpp"
 #include "rp_offline_scan_view_model.hpp"
+#include "rp_math_insight_diagnostic_view_model.hpp"
 #include "overtone_diagnostic_view_model.hpp"
 #include "internal/offline_process_memory.hpp"
 #include "internal/offline_playback_admission.hpp"
@@ -1664,6 +1665,68 @@ int main(int argc, char* argv[])
     QObject::connect(&rpOfflineScanTimer,&QTimer::timeout,&rpOfflineScanViewModel,
         &rgsml::app::RpOfflineScanViewModel::refresh);
     if(rpRawPreview&&!rpRawEvidence)rpOfflineScanTimer.start();
+    // AH-03R ordinary Product wiring: read-only Math Insight diagnostic/
+    // contextual carrier ViewModel. The provider captures the current
+    // authenticated RAW snapshot on the owner thread; the worker copies
+    // samples privately and never mutates PCM/project/repair authority.
+    rgsml::app::RpMathInsightDiagnosticViewModel rpMathInsightDiagnosticViewModel;
+    rpMathInsightDiagnosticViewModel.set_product_source(
+        [&auditionSelector,&sourceSelection,&m18Fanout](const QString&,
+            rgsml::app::ah_insight::Id revision, QString& reason)
+            -> std::optional<rgsml::app::ah_insight::diagnostic::ProductDiagnosticCapture> {
+            const auto raw=auditionSelector.raw_source_snapshot();
+            if(!raw||!raw->pcm){
+                reason=QStringLiteral("RAW source snapshot not retained/current");
+                return std::nullopt;
+            }
+            const auto request=rgsml::app::internal::capture_raw_dc_product_request(
+                sourceSelection,m18Fanout,revision);
+            if(!request){
+                reason=QStringLiteral("SOURCE/M18 owner request unavailable");
+                return std::nullopt;
+            }
+            const auto& req=*request.value();
+            if(!raw->resource.same_resource_identity(req.resource)||
+               raw->pcm->view().format()!=req.native_format||
+               raw->pcm->view().absolute_range()!=req.source_range){
+                reason=QStringLiteral("RAW snapshot no longer matches SOURCE identity");
+                return std::nullopt;
+            }
+            return rgsml::app::ah_insight::diagnostic::ProductDiagnosticCapture{
+                raw->pcm,raw->pcm->view(),raw->resource,raw->selector_source_epoch,
+                req.owner_epoch,req.source_generation,req.request_revision,
+                req.source_range,req.analysis_range};
+        },
+        [&auditionSelector,&sourceSelection,&m18Fanout](
+            const rgsml::app::ah_insight::diagnostic::ProductDiagnosticCapture& capture){
+            if(QThread::currentThread()!=auditionSelector.thread()||
+               QThread::currentThread()!=sourceSelection.thread())return false;
+            const auto raw=auditionSelector.raw_source_snapshot();
+            if(!raw||!raw->pcm||raw->pcm.get()!=capture.owner.get()||
+               raw->selector_source_epoch!=capture.selector_source_epoch)return false;
+            const auto request=rgsml::app::internal::capture_raw_dc_product_request(
+                sourceSelection,m18Fanout,capture.request_revision);
+            if(!request)return false;
+            const auto& req=*request.value();
+            return req.owner_epoch==capture.owner_epoch&&
+                req.source_generation==capture.source_generation&&
+                req.request_revision==capture.request_revision&&
+                req.native_format==capture.view.format()&&
+                req.source_range==capture.source_range&&
+                req.analysis_range==capture.analysis_range;
+        });
+    QTimer rpMathInsightOwnerTimer;
+    rpMathInsightOwnerTimer.setInterval(250);
+    QObject::connect(&rpMathInsightOwnerTimer,&QTimer::timeout,
+        &rpMathInsightDiagnosticViewModel,
+        &rgsml::app::RpMathInsightDiagnosticViewModel::refreshOwner);
+    rpMathInsightOwnerTimer.start();
+    QObject::connect(&sourceSelection,&rgsml::app::SourceSelectionViewModel::sourceChanged,
+        &rpMathInsightDiagnosticViewModel,
+        [&rpMathInsightDiagnosticViewModel]{rpMathInsightDiagnosticViewModel.invalidateProject();});
+    QObject::connect(&auditionSelector,&rgsml::app::AuditionSourceSelector::changed,
+        &rpMathInsightDiagnosticViewModel,
+        [&rpMathInsightDiagnosticViewModel]{rpMathInsightDiagnosticViewModel.refreshOwner();});
     QTimer m21AnalysisPollTimer;
     m21AnalysisPollTimer.setInterval(250);
     QObject::connect(&m21AnalysisPollTimer,&QTimer::timeout,
@@ -1864,6 +1927,9 @@ int main(int argc, char* argv[])
     engine.rootContext()->setContextProperty(
         QStringLiteral("rpDehumH1ReadoutViewModel"),
         static_cast<QObject*>(rpRawPreview?&rpH1Readout:nullptr));
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("rpMathInsightDiagnosticViewModel"),
+        &rpMathInsightDiagnosticViewModel);
     engine.rootContext()->setContextProperty(
         QStringLiteral("m18ProductExportViewModel"),&m18ExportViewModel);
     engine.rootContext()->setContextProperty(
