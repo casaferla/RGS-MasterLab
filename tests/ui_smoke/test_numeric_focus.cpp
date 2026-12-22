@@ -3121,11 +3121,13 @@ Window {
     if(!ribbon) ribbon=ribbonWindow->findChild<QQuickItem*>();
     QVERIFY(ribbon);
     ribbonWindow->show();
+    auto* ribbonContent=ribbonWindow->contentItem();
+    QVERIFY(ribbonContent);
     QVariant ribbonResult;
     QVERIFY(QMetaObject::invokeMethod(ribbonWindow,"seed",Q_RETURN_ARG(QVariant,ribbonResult))
         &&ribbonResult.toBool());
-    QTRY_VERIFY(findItem(findItem,ribbonWindow,QStringLiteral("autoHealDiagramV2Scene"))!=nullptr);
-    auto* ribbonScene=findItem(findItem,ribbonWindow,QStringLiteral("autoHealDiagramV2Scene"));
+    QTRY_VERIFY(findItem(findItem,ribbonContent,QStringLiteral("autoHealDiagramV2Scene"))!=nullptr);
+    auto* ribbonScene=findItem(findItem,ribbonContent,QStringLiteral("autoHealDiagramV2Scene"));
     QVERIFY(ribbonScene);
     QCOMPARE(ribbonScene->property("schemaId").toString(),QStringLiteral("DC-09"));
     QTRY_VERIFY(ribbonScene->property("active").toBool());
@@ -3136,7 +3138,7 @@ Window {
     QTRY_VERIFY(ribbonScene->property("weakVisible").toBool());
     QVERIFY(QMetaObject::invokeMethod(ribbonWindow,"expel",Q_RETURN_ARG(QVariant,ribbonResult))
         &&ribbonResult.toBool());
-    QTRY_VERIFY(findItem(findItem,ribbonWindow,QStringLiteral("autoHealV2Weak"))==nullptr);
+    QTRY_VERIFY(findItem(findItem,ribbonContent,QStringLiteral("autoHealV2Weak"))==nullptr);
     ribbonWindow->close();
 
     QQmlComponent tapeComponent{&engine};
@@ -3183,7 +3185,9 @@ Window {
     auto* tapeWindow=qobject_cast<QQuickWindow*>(tapeOwner.data());
     QVERIFY(tapeWindow);
     tapeWindow->show();
-    QTRY_VERIFY(findItem(findItem,tapeWindow,QStringLiteral("autoHealMathInsightDiagram"))!=nullptr);
+    auto* tapeContent=tapeWindow->contentItem();
+    QVERIFY(tapeContent);
+    QTRY_VERIFY(findItem(findItem,tapeContent,QStringLiteral("autoHealMathInsightDiagram"))!=nullptr);
     auto* primary=tapeWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
     QVERIFY(primary);
     QTRY_VERIFY(primary->isVisible());

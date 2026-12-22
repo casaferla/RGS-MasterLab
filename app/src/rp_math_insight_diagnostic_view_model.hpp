@@ -148,12 +148,12 @@ public:
     [[nodiscard]] QString status_text() const {
         if (QThread::currentThread() != thread()) return {};
         if (selected_.isEmpty()) return QStringLiteral("Diagnostic: no schema selected");
+        if (!message_.isEmpty()) return message_;
         if (!owner_key_) return QStringLiteral("Diagnostic: owner/project identity required");
         if (cancelled_) return QStringLiteral("Diagnostic: cancelled/stale");
         if (busy_) return QStringLiteral("Diagnostic: worker running");
         if (revision_) return QStringLiteral("Diagnostic %1: %2").arg(selected_,
             QString::fromLatin1(ah_insight::insight_state_name(state_)));
-        if (!message_.isEmpty()) return message_;
         return QStringLiteral("Diagnostic %1: no published result").arg(selected_);
     }
     [[nodiscard]] QVariantMap diagnostic_projection() const {
