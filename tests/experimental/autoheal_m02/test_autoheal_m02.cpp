@@ -11,6 +11,7 @@
 #include <rgsml/dsp/dehum_t1_geometry.hpp>
 #include <rgsml/dsp/declip_h10_geometry.hpp>
 #include <rgsml/dsp/parametric_eq_parameters.hpp>
+#include "../autoheal_common/clip_audit.hpp"
 
 #include "dsp/src/internal/dehum_reference_kernel.hpp"
 #include "dsp/src/internal/noise_reference_kernel.hpp"
@@ -452,17 +453,31 @@ std::optional<double> peak_of(const Audio& a)
 
 long long clipping_introduced_count(const Audio& before, const Audio& after)
 {
-    long long count = 0;
-    for (std::size_t c = 0; c < before.channels() && c < after.channels(); ++c) {
-        for (std::size_t i = 0; i < before.frames() && i < after.frames(); ++i) {
-            const double x = before.ch[c][i];
-            const double y = after.ch[c][i];
-            if (std::abs(y) > 1.0 && !(std::abs(x) > 1.0)) {
-                ++count;
-            }
-        }
+    const auto result = rgsml::autoheal_experimental::clip_audit::evaluate(before.ch, after.ch);
+    return result.introduced_samples;
+}
+
+void verify_clipping_metric_contract()
+{
+    // Restored declip peaks above +1.0 are not clipping; a new flat-top run is.
+    std::vector<std::vector<double>> clipped(1, std::vector<double>(512, 0.0));
+    std::vector<std::vector<double>> restored(1, std::vector<double>(512, 0.0));
+    for (std::size_t i = 0; i < 512U; ++i) {
+        restored[0][i] = 1.25 * std::sin(2.0 * kTruePi * 440.0 * static_cast<double>(i) / 48000.0 + 0.13);
+        clipped[0][i] = std::max(-1.0, std::min(1.0, restored[0][i]));
     }
-    return count;
+    const auto okRestored = rgsml::autoheal_experimental::clip_audit::evaluate(clipped, restored);
+    require(okRestored.introduced_samples == 0 && okRestored.introduced_runs == 0 &&
+        okRestored.over_unity_added_samples > 0, "M02 clipping metric misclassified restoration");
+    std::vector<std::vector<double>> smooth(1, std::vector<double>(512, 0.0));
+    std::vector<std::vector<double>> flat(1, std::vector<double>(512, 0.0));
+    for (std::size_t i = 0; i < 512U; ++i) {
+        smooth[0][i] = 0.6 * std::sin(2.0 * kTruePi * 437.0 * static_cast<double>(i) / 48000.0 + 0.2);
+        flat[0][i] = std::max(-0.45, std::min(0.45, smooth[0][i]));
+    }
+    const auto bad = rgsml::autoheal_experimental::clip_audit::evaluate(smooth, flat);
+    require(bad.introduced_samples > 0 && bad.introduced_runs > 0,
+        "M02 clipping metric masked new flat-top clipping");
 }
 
 bool all_bits_equal(const Audio& a, const Audio& b)
@@ -3289,7 +3304,7 @@ void run_declip_cases(Bench& bench)
                 std::to_string(s.peak_ratio) + ",energy_ratio=" + std::to_string(s.energy_ratio) +
                 ",burg={ridge" + std::to_string(s.burg_ridge) +
                 ",energy_floor0,reflection1},fallback={2,4},cos64=bench_std_cos_wrapper"
-                "; clipping_introduced counts float output>1.0 not present in input (declip restores peaks)";
+                "; clipping_introduced counts newly introduced flat-top equal-sample runs not contained in input flat runs (amplitude>1 restored peaks are not clipping)";
             if (s.channels == 2 && s.left_only) {
                 notes += ",right_channel_bitexact=" + std::string(rightExact ? "1" : "0");
             }
@@ -3685,6 +3700,7 @@ int main(int argc, char** argv)
     if (ec) { std::cerr << ec.message() << "\n"; return 2; }
 
     Bench bench;
+    verify_clipping_metric_contract();
     run_dc_cases(bench);
     run_dehum_cases(bench);
     run_noise_cases(bench);

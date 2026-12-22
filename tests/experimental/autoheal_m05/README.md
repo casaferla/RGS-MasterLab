@@ -3,6 +3,21 @@
 Status: **NON-FQ experimental validation only**. No production admission, no physical
 listening, no Overtone, no Product/Qt integration, no FQ and no main merge.
 
+## Clipping and peak reporting (AH-01)
+
+`clipping_introduced` counts **new** nonzero flat-top equal-sample runs (length >= 2,
+at least 25% of the channel output peak) that are not contained in an input flat run at
+the same interval. Amplitude above 1.0 is not clipping by itself: declip restoration can
+legitimately reconstruct clean peaks above nominal full scale, and DC correction can move
+an existing clipped plateau across +/-1.0. Those raw amplitude counts are reported
+separately in `over_unity_added_samples` as a diagnostic and are never labelled clipping.
+
+Sample peak (`peak_before`, `peak_after`) and production M16 4x true peak
+(`true_peak_before_*`, `true_peak_after_*`, unqualified Gate G) are reported separately;
+they are not equated. The edge matrix includes seven clipping/true-peak regression checks
+(56 total, 49 prior + 7 new) covering six rates, mono/stereo, restoration, DC shift,
+new flat-top detection, plateau shortening, zero runs and nonfinite true-peak refusal.
+
 ## Purpose
 
 M05 validates the seven AutoHeal families (Dehum, DC Offset, Declip, Declick,

@@ -1,6 +1,7 @@
 #include "bridge.hpp"
 
 #include <rgsml/analysis/dehum_h1.hpp>
+#include <rgsml/analysis/true_peak_measurement.hpp>
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/audio/audio_format.hpp>
 #include <rgsml/core/frame_time.hpp>
@@ -217,6 +218,26 @@ PcmResult bridge_materialize_dc(const Pcm& input, std::size_t scope_begin, std::
     out.pcm = from_view(result.value()->view(), input.fs);
     out.ok = out.pcm.ch.size() == input.ch.size() && out.pcm.frames() == input.frames();
     if (!out.ok) out.error = "M05_DC_OUTPUT_SHAPE";
+    return out;
+}
+
+TruePeakResult bridge_true_peak(const Pcm& pcm) {
+    TruePeakResult out;
+    if (!finite_all(pcm) || !supported_rate(pcm.fs) ||
+        (pcm.ch.size() != 1 && pcm.ch.size() != 2)) {
+        out.error = "M05_TRUE_PEAK_INVALID_INPUT";
+        return out;
+    }
+    auto buffer = make_buffer(pcm);
+    if (!buffer) { out.error = buffer.error()->message(); return out; }
+    const auto measured = an::measure_true_peak_full_resource(*buffer.value());
+    if (!measured) { out.error = measured.error()->message(); return out; }
+    out.ok = true;
+    out.linear_peak = measured.value()->global_linear_peak();
+    if (measured.value()->global_db_tp()) {
+        out.has_db = true;
+        out.db_tp = *measured.value()->global_db_tp();
+    }
     return out;
 }
 

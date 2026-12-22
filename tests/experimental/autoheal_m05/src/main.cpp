@@ -230,6 +230,151 @@ std::vector<EdgeResult> run_policy_edge_tests(const std::map<std::string, Thresh
         } catch (...) { silence_ok = false; }
     }
     add("edge_silence_bypass_all_families", silence_ok, silence_ok ? "all seven detectors BYPASS silence" : "silence not bypassed");
+
+    // Clipping/peak regression checks: restoration above +1.0 and DC-shifted
+    // preexisting plateaus are not introduced clipping; a genuinely new
+    // flat-top run must still be detected; true peak is reported separately
+    // from sample peak with the existing production M16 4x measurement.
+    {
+        bool restoration_ok = true;
+        bool dc_shift_ok = true;
+        bool new_plateau_ok = true;
+        bool retained_ok = true;
+        bool zero_ok = true;
+        for (double rate : kRates) {
+            for (int channels : {1, 2}) {
+                const std::size_t n = std::max<std::size_t>(1024U,
+                    static_cast<std::size_t>(std::llround(rate * 0.02)));
+                const double two_pi = 6.283185307179586476925286766559;
+                std::vector<std::vector<double>> clean(static_cast<std::size_t>(channels),
+                    std::vector<double>(n, 0.0));
+                for (int ch = 0; ch < channels; ++ch)
+                    for (std::size_t i = 0; i < n; ++i)
+                        clean[static_cast<std::size_t>(ch)][i] =
+                            std::sin(two_pi * (440.0 + 37.0 * ch) * static_cast<double>(i) / rate +
+                                     0.13 * static_cast<double>(ch));
+                double peak = 0.0;
+                for (const auto& p : clean) for (double v : p) peak = std::max(peak, std::abs(v));
+                for (auto& p : clean) for (double& v : p) if (peak > 0.0) v *= 1.25 / peak;
+                std::vector<std::vector<double>> clipped = clean;
+                for (auto& p : clipped)
+                    for (double& v : p) {
+                        if (v > 1.0) v = 1.0;
+                        else if (v < -1.0) v = -1.0;
+                    }
+                // Legitimate declip restoration above +1.0 is not clipping.
+                const auto restoration = evaluate_clipping_audit(clipped, clean);
+                if (restoration.introduced_samples != 0 ||
+                    restoration.introduced_runs != 0 ||
+                    restoration.over_unity_added_samples <= 0)
+                    restoration_ok = false;
+                // A global DC shift moves an existing clipped plateau slightly
+                // across +/-1.0 but creates no new flat-top run.
+                std::vector<std::vector<double>> shifted = clipped;
+                std::vector<std::vector<double>> dc_out = clipped;
+                for (auto& p : shifted) for (double& v : p) v += 0.03;
+                for (auto& p : dc_out)
+                    for (double& v : p) v = (v + 0.03) - 0.03032;
+                const auto dc = evaluate_clipping_audit(shifted, dc_out);
+                if (dc.introduced_samples != 0 || dc.introduced_runs != 0 ||
+                    dc.over_unity_added_samples <= 0)
+                    dc_shift_ok = false;
+                // A new flat-top plateau at a rail that was not clipped in
+                // input must still be detected (not masked by the fix).
+                std::vector<std::vector<double>> smooth(static_cast<std::size_t>(channels),
+                    std::vector<double>(n, 0.0));
+                std::vector<std::vector<double>> flat = smooth;
+                for (int ch = 0; ch < channels; ++ch) {
+                    for (std::size_t i = 0; i < n; ++i)
+                        smooth[static_cast<std::size_t>(ch)][i] =
+                            0.6 * std::sin(two_pi * 437.0 * static_cast<double>(i) / rate +
+                                           0.21 * static_cast<double>(ch));
+                    flat[static_cast<std::size_t>(ch)] = smooth[static_cast<std::size_t>(ch)];
+                    for (double& v : flat[static_cast<std::size_t>(ch)]) {
+                        if (v > 0.45) v = 0.45;
+                        else if (v < -0.45) v = -0.45;
+                    }
+                }
+                const auto introduced = evaluate_clipping_audit(smooth, flat);
+                if (introduced.introduced_samples <= 0 || introduced.introduced_runs <= 0 ||
+                    introduced.over_unity_added_samples != 0)
+                    new_plateau_ok = false;
+                // Shortening/splitting an existing clipped plateau does not
+                // create introduced clipping.
+                auto partial = clipped;
+                for (int ch = 0; ch < channels && retained_ok; ++ch) {
+                    const auto& x = clipped[static_cast<std::size_t>(ch)];
+                    auto& y = partial[static_cast<std::size_t>(ch)];
+                    std::size_t pos = 0;
+                    while (pos < n) {
+                        const double v = x[pos];
+                        std::size_t end = pos + 1;
+                        while (end < n && x[end] == v) ++end;
+                        if (end - pos >= 3U && std::abs(v) >= 1.0) {
+                            y[(pos + end) / 2U] = 0.5 * v;
+                            break;
+                        }
+                        pos = end;
+                    }
+                    const auto shortened = evaluate_clipping_audit(clipped, partial);
+                    if (shortened.introduced_samples != 0 || shortened.introduced_runs != 0)
+                        retained_ok = false;
+                }
+                // Zero/silence plateaus are not clipping.
+                std::vector<std::vector<double>> zeros(static_cast<std::size_t>(channels),
+                    std::vector<double>(n, 0.0));
+                const auto zero = evaluate_clipping_audit(zeros, zeros);
+                if (zero.introduced_samples != 0 || zero.introduced_runs != 0 ||
+                    zero.over_unity_added_samples != 0)
+                    zero_ok = false;
+            }
+        }
+        add("edge_clipping_declip_restoration_not_introduced", restoration_ok,
+            restoration_ok ? "six rates mono/stereo restoration above +1 is not clipping (separate over-unity diagnostic)"
+                           : "legitimate restoration misclassified");
+        add("edge_clipping_dc_shift_plateau_not_introduced", dc_shift_ok,
+            dc_shift_ok ? "DC shift of existing clipped plateau creates no new flat-top run"
+                        : "DC shift misclassified as introduced clipping");
+        add("edge_clipping_new_flat_plateau_detected", new_plateau_ok,
+            new_plateau_ok ? "new flat-top equal-sample runs detected at all rates/channels"
+                           : "new clipping was masked");
+        add("edge_clipping_preexisting_plateau_shortening_not_introduced", retained_ok,
+            retained_ok ? "shortened preexisting plateau not counted as introduced" : "preexisting plateau misclassified");
+        add("edge_clipping_zero_plateau_not_clipping", zero_ok,
+            zero_ok ? "zero/silence equal runs are not clipping" : "zero plateau misclassified");
+    }
+    {
+        bool tp_ok = true;
+        bool tp_refusal_ok = true;
+        for (double rate : kRates) {
+            for (int channels : {1, 2}) {
+                const std::size_t n = 4096U;
+                Pcm pcm; pcm.fs = rate;
+                pcm.ch.assign(static_cast<std::size_t>(channels), std::vector<double>(n, 0.0));
+                const double two_pi = 6.283185307179586476925286766559;
+                for (int ch = 0; ch < channels; ++ch)
+                    for (std::size_t i = 0; i < n; ++i)
+                        pcm.ch[static_cast<std::size_t>(ch)][i] =
+                            0.5 * std::sin(two_pi * (rate / 4.0) * static_cast<double>(i) / rate +
+                                           0.78539816339744830962);
+                double sample_peak = 0.0;
+                for (const auto& p : pcm.ch) for (double v : p) sample_peak = std::max(sample_peak, std::abs(v));
+                const auto tp = bridge_true_peak(pcm);
+                if (!tp.ok || !(tp.linear_peak > sample_peak * 1.20) ||
+                    !std::isfinite(tp.linear_peak) || !tp.has_db || !std::isfinite(tp.db_tp))
+                    tp_ok = false;
+            }
+        }
+        Pcm nan; nan.fs = 48000.0;
+        nan.ch.assign(1, std::vector<double>(256, 0.0));
+        nan.ch[0][17] = std::numeric_limits<double>::quiet_NaN();
+        tp_refusal_ok = !bridge_true_peak(nan).ok;
+        add("edge_true_peak_distinct_from_sample_peak_six_rates", tp_ok,
+            tp_ok ? "M16 4x true peak measured separately (sample peak != true peak) at six rates mono/stereo"
+                  : "true peak unavailable or confused with sample peak");
+        add("edge_true_peak_nonfinite_refused", tp_refusal_ok,
+            tp_refusal_ok ? "nonfinite PCM refused" : "nonfinite PCM accepted");
+    }
     return out;
 }
 
@@ -451,11 +596,64 @@ std::string build_report(const Cli& cli, const std::map<std::string, Thresholds>
         }
     }
 
+    long long intro_cases = 0, intro_samples = 0, intro_runs = 0;
+    long long over_cases = 0, over_samples = 0;
+    long long tp_measured = 0, tp_missing = 0;
+    double max_sample_b = 0.0, max_sample_a = 0.0, max_tp_b = 0.0, max_tp_a = 0.0;
+    for (const auto& ev : all_evals) {
+        if (ev.clipping_introduced > 0) {
+            ++intro_cases;
+            intro_samples += ev.clipping_introduced;
+            intro_runs += ev.clipping_runs_introduced;
+        }
+        if (ev.over_unity_added_samples > 0) {
+            ++over_cases;
+            over_samples += ev.over_unity_added_samples;
+        }
+        if (ev.peak_before) max_sample_b = std::max(max_sample_b, *ev.peak_before);
+        if (ev.peak_after) max_sample_a = std::max(max_sample_a, *ev.peak_after);
+        if (ev.true_peak_before && ev.true_peak_after) {
+            ++tp_measured;
+            max_tp_b = std::max(max_tp_b, *ev.true_peak_before);
+            max_tp_a = std::max(max_tp_a, *ev.true_peak_after);
+        } else if (ev.finite) {
+            ++tp_missing;
+        }
+    }
+    os << "\n6b. Clipping audit and sample/true peak separation\n"
+       << "---------------------------------------------------\n"
+       << "Introduced clipping = new nonzero flat-top equal-sample runs (len>=2, >=25% channel\n"
+       << "peak) in output not contained in an input flat run. Sample amplitude >1.0 used\n"
+       << "to label declip restoration or DC-shifted preexisting plateaus is NOT clipping;\n"
+       << "the legacy over-unity added-sample count is reported separately for traceability.\n"
+       << "Cases with introduced clipping: " << intro_cases << " (samples=" << intro_samples
+       << ", runs=" << intro_runs << ")\n"
+       << "Cases with over-unity added samples (diagnostic, not clipping): " << over_cases
+       << " (samples=" << over_samples << ")\n"
+       << "True peak measured (production M16 4x FIR, unqualified): " << tp_measured
+       << " cases; unavailable: " << tp_missing << "\n"
+       << "Max sample peak before/after: " << format_num(max_sample_b, 9) << "/"
+       << format_num(max_sample_a, 9) << "\n"
+       << "Max true peak before/after (linear): " << format_num(max_tp_b, 9) << "/"
+       << format_num(max_tp_a, 9) << "\n"
+       << "Over-unity or introduced-clipping rows (sample peak is not true peak):\n"
+       << "case_id,decision,peak_sample_before,peak_sample_after,tp_before_linear,tp_after_linear,"
+       << "clipping_introduced,clipping_runs_introduced,over_unity_added\n";
+    for (const auto& ev : all_evals) {
+        if (!ev.c || (ev.clipping_introduced == 0 && ev.over_unity_added_samples == 0)) continue;
+        os << ev.c->id << "," << decision_name(ev.decision) << ","
+           << format_num(ev.peak_before, 9) << "," << format_num(ev.peak_after, 9) << ","
+           << format_num(ev.true_peak_before, 9) << "," << format_num(ev.true_peak_after, 9) << ","
+           << ev.clipping_introduced << "," << ev.clipping_runs_introduced << ","
+           << ev.over_unity_added_samples << "\n";
+    }
+
     os << "\n7. Verifications executed vs merely prepared\n"
        << "---------------------------------------------\n"
-       << "Executed here (ARM64 Linux): standalone CMake configure/build, standard and extended real runs,\n"
-       << "controlled exit-code checks, patch application check on clean baseline copy, before/after baseline\n"
-       << "M02/M03 log capture. Prepared only (NOT executed / declared): Windows MSVC x64 compile and run,\n"
+       << "Executed here (ARM64 Linux): standalone CMake configure/build with Clang, standard and extended\n"
+       << "real runs, controlled exit-code checks, patch application check on clean baseline copy, before/after\n"
+       << "baseline M02/M03 log capture and M02 metric-definition correction.\n"
+       << "Prepared only (NOT executed / declared): Windows MSVC x64 compile and run,\n"
        << "Qt/Product owner integration, productive admission, real-music corpus qualification, physical\n"
        << "listening, cold Windows FQ, CI/promotion/main merge. ARM64 does not certify Windows; synthetic\n"
        << "corpus does not qualify real music. All HOLDs/O2-P1/V2/main/FQ remain unchanged.\n";
@@ -612,7 +810,10 @@ int main(int argc, char** argv) {
         "event_expected","event_matched","event_fp","event_recall","event_mean_error_ms",
         "rms_error_before","rms_error_after","rms_improvement_db","peak_before","peak_after","clipping_introduced",
         "finite","bit_exact_input","bit_exact_outside","outside_max_abs","changed_samples",
-        "method","params","reason","feature_summary","failure_reason","notes"};
+        "method","params","reason","feature_summary","failure_reason","notes",
+        "clipping_runs_introduced","over_unity_added_samples",
+        "true_peak_before_linear","true_peak_after_linear",
+        "true_peak_before_db","true_peak_after_db"};
     write_row(csv, header);
     const auto blank = [](std::size_t n) { return std::vector<std::string>(n, ""); };
     for (const auto& family : kCoreFamilies) {
@@ -651,6 +852,12 @@ int main(int argc, char** argv) {
         f[54] = std::to_string(ev.changed_samples);
         f[55] = ev.applied.method; f[56] = ev.applied.params; f[57] = ev.detection.reason;
         f[58] = ev.detection.feature_summary; f[59] = ev.failure_reason; f[60] = ev.notes;
+        f[61] = std::to_string(ev.clipping_runs_introduced);
+        f[62] = std::to_string(ev.over_unity_added_samples);
+        f[63] = format_num(ev.true_peak_before, 12);
+        f[64] = format_num(ev.true_peak_after, 12);
+        f[65] = format_num(ev.true_peak_db_before, 9);
+        f[66] = format_num(ev.true_peak_db_after, 9);
         write_row(csv, f);
     }
     for (const auto& m : metrics) {
@@ -710,6 +917,31 @@ int main(int argc, char** argv) {
         js << "  \"exit_code\": " << exit_code << ",\n";
         js << "  \"mandatory_coverage_satisfied\": " << (mandatory_ok ? "true" : "false") << ",\n";
         js << "  \"holdout_manifest_sha256\": \"" << holdout_sha << "\",\n";
+        long long intro_cases = 0, intro_samples = 0, intro_runs = 0;
+        long long over_cases = 0, over_samples = 0;
+        long long tp_measured = 0, tp_missing = 0;
+        for (const auto& ev : all_evals) {
+            if (ev.clipping_introduced > 0) {
+                ++intro_cases;
+                intro_samples += ev.clipping_introduced;
+                intro_runs += ev.clipping_runs_introduced;
+            }
+            if (ev.over_unity_added_samples > 0) {
+                ++over_cases;
+                over_samples += ev.over_unity_added_samples;
+            }
+            if (ev.true_peak_before && ev.true_peak_after) ++tp_measured;
+            else if (ev.finite) ++tp_missing;
+        }
+        js << "  \"clipping_audit\": {\"definition\": \"new nonzero flat-top equal-sample runs (>=25% channel peak) not contained in input flat runs; amplitude>1 restoration is not clipping\", "
+           << "\"cases_with_introduced_clipping\": " << intro_cases
+           << ", \"introduced_clipping_samples\": " << intro_samples
+           << ", \"introduced_clipping_runs\": " << intro_runs
+           << ", \"cases_with_over_unity_added\": " << over_cases
+           << ", \"over_unity_added_samples\": " << over_samples
+           << ", \"true_peak_measured_cases\": " << tp_measured
+           << ", \"true_peak_unavailable_cases\": " << tp_missing
+           << ", \"true_peak_note\": \"production M16 4x FIR measurement, unqualified Gate G; sample peak != true peak\"},\n";
         js << "  \"thresholds\": {\n";
         for (std::size_t i = 0; i < kCoreFamilies.size(); ++i) {
             const auto& f = kCoreFamilies[i];

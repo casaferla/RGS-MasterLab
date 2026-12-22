@@ -514,9 +514,9 @@ try {
                 if ($cases.Count -ne $expectedCases -or @($cases.case_id | Sort-Object -Unique).Count -ne $expectedCases) { throw 'M05 case inventory invalid' }
                 if (@($rows | Where-Object record_type -cnotin @('case','edge','threshold','summary')).Count) { throw 'M05 unknown record type' }
                 $edges = @($rows | Where-Object record_type -ceq 'edge')
-                if ($edges.Count -ne 49 -or @($edges | Where-Object status -cne 'PASS').Count -or
-                    @($m05Summary.edge_checks).Count -ne 49 -or @($m05Summary.edge_checks | Where-Object status -cne 'PASS').Count -or
-                    @($m05Summary.edge_checks.name | Sort-Object -Unique).Count -ne 49) { throw 'M05 edge coverage invalid' }
+                if ($edges.Count -ne 56 -or @($edges | Where-Object status -cne 'PASS').Count -or
+                    @($m05Summary.edge_checks).Count -ne 56 -or @($m05Summary.edge_checks | Where-Object status -cne 'PASS').Count -or
+                    @($m05Summary.edge_checks.name | Sort-Object -Unique).Count -ne 56) { throw 'M05 edge coverage invalid' }
                 if (@($rows | Where-Object record_type -ceq 'threshold').Count -ne 7 -or @($m05Summary.thresholds.PSObject.Properties).Count -ne 7 -or
                     @($rows | Where-Object record_type -ceq 'summary').Count -ne 24 -or @($m05Summary.metrics).Count -ne 24) { throw 'M05 summaries incomplete' }
                 foreach ($r in $cases) {
@@ -544,7 +544,7 @@ try {
                 $manifestIds = @($holdout | Select-Object -Skip 1 | ForEach-Object {($_ -split '\|')[0]} | Sort-Object)
                 if ($holdout[0] -cne 'M05_HOLDOUT_V1' -or ($ids -join '|') -cne ($manifestIds -join '|')) { throw 'M05 holdout inventory mismatch' }
                 # These are descriptive evidence, not proof of Product efficacy or true peak.
-                $null = $findings.Add([pscustomobject][ordered]@{source='m05';module='ALL';kind='experimental_outcomes';count=$cases.Count;detail=("repair candidates="+@($cases | Where-Object decision -ceq 'REPAIR_CANDIDATE').Count+"; review only="+@($cases | Where-Object decision -ceq 'REVIEW_ONLY').Count+"; missed expected repairs="+@($cases | Where-Object {$_.repair_expected -ceq '1' -and $_.changed_samples -ceq '0'}).Count+"; sample clipping introduced="+@($cases | Where-Object {[long]$_.clipping_introduced -gt 0}).Count+"; no production admission")})
+                $null = $findings.Add([pscustomobject][ordered]@{source='m05';module='ALL';kind='experimental_outcomes';count=$cases.Count;detail=("repair candidates="+@($cases | Where-Object decision -ceq 'REPAIR_CANDIDATE').Count+"; review only="+@($cases | Where-Object decision -ceq 'REVIEW_ONLY').Count+"; missed expected repairs="+@($cases | Where-Object {$_.repair_expected -ceq '1' -and $_.changed_samples -ceq '0'}).Count+"; introduced flat-top clipping cases="+@($cases | Where-Object {[long]$_.clipping_introduced -gt 0}).Count+"; over-unity diagnostic cases="+@($cases | Where-Object {[long]$_.over_unity_added_samples -gt 0}).Count+"; no production admission")})
 
             } catch { $summaryOk = $false; $summaryDetail = $_.Exception.Message }
         }

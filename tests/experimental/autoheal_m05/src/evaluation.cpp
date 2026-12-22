@@ -1,4 +1,7 @@
+// Clipping metrics and the sample/true peak distinction are documented in
+// the shared non-FQ audit header used by both M02 and M05.
 #include "m05.hpp"
+#include "../../autoheal_common/clip_audit.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,6 +16,18 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace autoheal_m05 {
+
+ClippingAuditMetrics evaluate_clipping_audit(
+    const std::vector<std::vector<double>>& before,
+    const std::vector<std::vector<double>>& after) {
+    const auto r = rgsml::autoheal_experimental::clip_audit::evaluate(before, after);
+    return ClippingAuditMetrics{r.introduced_samples, r.introduced_runs,
+        r.over_unity_added_samples};
+}
+
+} // namespace autoheal_m05
 
 namespace autoheal_m05 {
 namespace {
@@ -184,17 +199,29 @@ CaseEvaluation finalize_evaluation(const M05Case& c, const Detection& d, const T
         }
         ev.peak_before = pb;
         ev.peak_after = pa;
-        long long clip = 0;
-        for (std::size_t ch = 0; ch < chn; ++ch) {
-            for (std::size_t i = 0; i < n; ++i) {
-                const double x = c.input[ch][i];
-                const double y = ev.output.ch[ch][i];
-                if (std::abs(y) > 1.0 && !(std::abs(x) > 1.0)) ++clip;
-            }
+        const auto clipAudit = evaluate_clipping_audit(c.input, ev.output.ch);
+        ev.clipping_introduced = clipAudit.introduced_samples;
+        ev.clipping_runs_introduced = clipAudit.introduced_runs;
+        ev.over_unity_added_samples = clipAudit.over_unity_added_samples;
+        // True Peak is measured separately with the existing production
+        // M16 4x FIR. It is not sample peak and is not Gate G qualified here.
+        Pcm beforePcm;
+        beforePcm.fs = c.fs;
+        beforePcm.ch = c.input;
+        const auto tpBefore = bridge_true_peak(beforePcm);
+        if (tpBefore.ok) {
+            ev.true_peak_before = tpBefore.linear_peak;
+            if (tpBefore.has_db) ev.true_peak_db_before = tpBefore.db_tp;
         }
-        ev.clipping_introduced = clip;
+        const auto tpAfter = bridge_true_peak(ev.output);
+        if (tpAfter.ok) {
+            ev.true_peak_after = tpAfter.linear_peak;
+            if (tpAfter.has_db) ev.true_peak_db_after = tpAfter.db_tp;
+        }
     } else {
         ev.clipping_introduced = 0;
+        ev.clipping_runs_introduced = 0;
+        ev.over_unity_added_samples = 0;
     }
 
     // Event-level metrics (Declick / Decrackle).

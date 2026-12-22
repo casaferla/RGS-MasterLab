@@ -158,6 +158,12 @@ struct AppliedInfo final {
     bool impulse_rejected = false;
 };
 
+struct ClippingAuditMetrics final {
+    long long introduced_samples = 0;
+    long long introduced_runs = 0;
+    long long over_unity_added_samples = 0;
+};
+
 struct CaseEvaluation final {
     const M05Case* c = nullptr;
     Decision expected_max_decision = Decision::Bypass;
@@ -173,8 +179,12 @@ struct CaseEvaluation final {
     double outside_max_abs = 0.0;
     std::size_t changed_samples = 0;
     std::optional<double> rms_before, rms_after, rms_improvement_db;
-    std::optional<double> peak_before, peak_after;
-    long long clipping_introduced = 0;
+    std::optional<double> peak_before, peak_after; // sample peaks, not true peak
+    std::optional<double> true_peak_before, true_peak_after; // linear 4x TP
+    std::optional<double> true_peak_db_before, true_peak_db_after;
+    long long clipping_introduced = 0; // samples in new flat-top runs, not amplitude>1
+    long long clipping_runs_introduced = 0;
+    long long over_unity_added_samples = 0; // legacy diagnostic, never clipping by itself
     int event_expected = 0, event_matched = 0, event_fp = 0;
     double event_mean_error_ms = 0.0;
     double event_recall = 0.0;
@@ -199,6 +209,12 @@ inline void apply_repair(const M05Case& c, const Detection& d, AppliedInfo& info
 Thresholds calibrate_thresholds(const std::string& family,
     const std::vector<CalibrationSample>& scored);
 Decision decide_with_thresholds(const Detection& d, const Thresholds& t);
+
+// Shared clipping audit: introduced flat-top clipping only, separate from
+// amplitude>1 restoration and sample/true peak reporting.
+ClippingAuditMetrics evaluate_clipping_audit(
+    const std::vector<std::vector<double>>& before,
+    const std::vector<std::vector<double>>& after);
 
 // evaluation.cpp
 CaseEvaluation evaluate_case(const M05Case& c, const Detection& d, const Thresholds& t);

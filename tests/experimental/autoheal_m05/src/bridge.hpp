@@ -28,6 +28,14 @@ struct DcObs final {
     std::vector<double> means; // one per channel
 };
 
+struct TruePeakResult final {
+    bool ok = false;
+    std::string error;
+    double linear_peak = 0.0;
+    bool has_db = false;
+    double db_tp = 0.0;
+};
+
 struct H1Bin final { double requested_hz = 0.0, measured_hz = 0.0, psd = 0.0; };
 struct H1Obs final {
     bool ok = false;
@@ -89,6 +97,7 @@ struct DeclipRenderResult final {
 struct SelfTestResult final { std::string name; bool pass = false; std::string detail; };
 
 DcObs bridge_observe_dc_mean(const Pcm& pcm, std::size_t begin, std::size_t end);
+TruePeakResult bridge_true_peak(const Pcm& pcm);
 PcmResult bridge_materialize_dc(const Pcm& input, std::size_t scope_begin, std::size_t scope_end,
     const std::vector<double>& offsets);
 H1Obs bridge_observe_h1(const std::vector<double>& channel, std::size_t absolute_begin,
