@@ -128,6 +128,12 @@ Item {
         : legacyAllowed ? primaryKey : (withheld ? "UNAVAILABLE" : "")
     readonly property string projectedState: hasProjection
         && typeof projection.state === "string" ? projection.state : ""
+    function isArrayLike(value) {
+        return value !== null && value !== undefined
+            && typeof value === "object"
+            && typeof value.length === "number"
+            && Number.isInteger(value.length) && value.length >= 0
+    }
     function isPositiveDecimal(value) {
         if (typeof value !== "string" || value.length === 0) return false
         let nonzero = false
@@ -187,7 +193,7 @@ Item {
     function projectionParametersValid() {
         if (!hasProjection) return false
         const p = projection.parameters
-        if (!Array.isArray(p)) return false
+        if (!isArrayLike(p)) return false
         if (projectedState === "observation_pending" || projectedState === "unavailable"
             || projectedState === "contextual")
             return p.length === 0

@@ -51,9 +51,15 @@ Rectangle {
     property var diagnosticModel: null
     readonly property var diagnosticProjection: diagnosticModel
         && diagnosticModel.diagnosticProjection ? diagnosticModel.diagnosticProjection : null
+    function isArrayLike(value) {
+        return value !== null && value !== undefined
+            && typeof value === "object"
+            && typeof value.length === "number"
+            && Number.isInteger(value.length) && value.length >= 0
+    }
     readonly property bool diagnosticProjectionLive: {
         const p = diagnosticProjection
-        if (!p || p.live !== true || !Array.isArray(p.entries)) return false
+        if (!p || p.live !== true || !isArrayLike(p.entries)) return false
         for (let i = 0; i < p.entries.length; ++i) {
             const row = p.entries[i]
             if (row && row.schemaId === editor.selectedInsightKey
@@ -62,7 +68,7 @@ Rectangle {
         return false
     }
     readonly property var diagnosticSchemaIds: {
-        if (!diagnosticModel || !Array.isArray(diagnosticModel.diagnosticCatalog))
+        if (!diagnosticModel || !isArrayLike(diagnosticModel.diagnosticCatalog))
             return []
         const ids = []
         for (let i = 0; i < diagnosticModel.diagnosticCatalog.length; ++i) {
@@ -128,7 +134,7 @@ Rectangle {
         if (reviewOwnerKey.length > 0 && map.ownerKey !== reviewOwnerKey) return false
         if (!validProjectionOwner(map.ownerKey) || !positiveDecimalText(map.instanceKey)
                 || !positiveDecimalText(map.revisionKey)) return false
-        return Array.isArray(map.parameters) && map.parameters.length > 0
+        return isArrayLike(map.parameters) && map.parameters.length > 0
     }
     function validDiagnosticProjection(map) {
         if (!map || typeof map !== "object" || typeof map.schemaId !== "string"

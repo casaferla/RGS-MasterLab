@@ -30,11 +30,18 @@ Item {
             if(snapshot.entries[i].instanceId===instanceId) return i
         return -1
     }
+    function isArrayLike(value) {
+        return value !== null && value !== undefined
+            && typeof value === "object"
+            && typeof value.length === "number"
+            && Number.isInteger(value.length) && value.length >= 0
+    }
     function setSnapshot(owner, rows) {
-        if(typeof owner!=="string" || !owner || !Array.isArray(rows)) return false
+        if(typeof owner!=="string" || !owner || !isArrayLike(rows)) return false
         const seen=new Set()
         const entries=[]
-        for(const row of rows) {
+        for(let i=0;i<rows.length;++i) {
+            const row=rows[i]
             if(!row || typeof row.instanceId!=="string" || !row.instanceId
                 || seen.has(row.instanceId) || typeof row.diagramId!=="string"
                 || !row.diagramId || typeof row.moduleText!=="string"

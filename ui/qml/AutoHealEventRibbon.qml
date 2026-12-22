@@ -18,6 +18,12 @@ Item {
     // event operations remain independent; no catalog-driven seeding.
     property bool useNativeDcSnapshot: false
     property var nativeDcSnapshot: null
+    function isArrayLike(value) {
+        return value !== null && value !== undefined
+            && typeof value === "object"
+            && typeof value.length === "number"
+            && Number.isInteger(value.length) && value.length >= 0
+    }
     function positiveDecimalValue(value) {
         if (typeof value !== "string" || value.length === 0) return false
         let nonzero = false
@@ -35,7 +41,7 @@ Item {
             && positiveDecimalValue(parts[1])
     }
     function validNativeDcParameters(snapshot) {
-        if (!snapshot || !Array.isArray(snapshot.parameters) || snapshot.parameters.length === 0)
+        if (!snapshot || !isArrayLike(snapshot.parameters) || snapshot.parameters.length === 0)
             return false
         for (let i = 0; i < snapshot.parameters.length; ++i) {
             const row = snapshot.parameters[i]

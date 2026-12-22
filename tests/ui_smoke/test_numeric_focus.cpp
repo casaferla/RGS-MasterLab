@@ -48,6 +48,7 @@ private slots:
     void autoHealDiagramResponsiveReviewBoundary();
     void autoHealDc02NativeReceiptScene();
     void autoHealV2DynamicSceneCoversAll80SchemasAndRealEvents();
+    void autoHealNativeVariantListInteropAndValidation();
     void permanentAuditionSlotsProjectSignalRoles();
     void sharedEditorPopupGeometryAndClose();
     void vectorMatchIdentityDoesNotImplyActivity();
@@ -2103,6 +2104,7 @@ Window {
     QVERIFY(primary->x()+primary->width()<=viewport->width()*2+0.5);
     QTRY_VERIFY(verify());
     window->resize(511,326);
+    QTRY_VERIFY(qAbs(tape->width()-511.0)<0.01 && qAbs(tape->height()-326.0)<0.01);
     QTRY_VERIFY(verify());
     QVERIFY(meta->x()+meta->width()<=tape->width()+0.5);
     QVERIFY(parameters->x()+parameters->width()<=meta->x()+meta->width()+0.5);
@@ -2119,6 +2121,7 @@ Window {
     QVERIFY(parameters->property("text").toString().isEmpty()
         || parameters->property("text").toString()==QStringLiteral("Invalid native parameter"));
     window->resize(413,194);
+    QTRY_VERIFY(qAbs(tape->width()-413.0)<0.01 && qAbs(tape->height()-194.0)<0.01);
     QTRY_VERIFY(verify());
     window->close();
 }
@@ -2154,7 +2157,7 @@ Window {
         fixture.primaryKey = "DC-01"
         fixture.projection = ({schemaId:"DC-01", state:"observation_ready",
             diagramId:"DC-01", interventionCode:"", repairApplied:false, stale:false,
-            ownerKey: owner || "7:3", instanceKey:"4", revisionKey: revision,
+            ownerKey: owner || "7:3", instanceKey:"4", revisionKey: String(revision),
             diagramAsset:"DC-01",
             parameters:[{name:"dc_mean", channel:"L", value:value, unit:"FS", finite:true}],
             interval:{first:100,end:200,channelMask:1}})
@@ -2408,6 +2411,7 @@ Window {
     QTRY_VERIFY(highlight->property("validSelection").toBool());
     QVERIFY(start->isVisible()&&end->isVisible()&&bounded(start)&&bounded(end));
     window->resize(511,100);
+    QTRY_VERIFY(qAbs(highlight->width()-511.0)<0.01);
     QTRY_VERIFY(bounded(start)&&bounded(end));
     window->close();
 }
@@ -3031,8 +3035,9 @@ Window {
     QVERIFY(!scene->property("glowBVisible").toBool());
     window->resize(491,276);
     QVERIFY(window->setProperty("schemaId",QStringLiteral("DH-10")));
-    QTRY_VERIFY(call("verify").toBool());
-    QCOMPARE(scene->property("variantName").toString(),QStringLiteral("511x326"));
+    QTRY_VERIFY(qAbs(scene->width()-491.0)<0.01 && qAbs(scene->height()-276.0)<0.01);
+    QTRY_COMPARE(scene->property("variantName").toString(),QStringLiteral("511x326"));
+    QVERIFY(call("verify").toBool());
     QVERIFY(scene->property("layerCount").toInt()>0);
     window->close();
 
@@ -3088,9 +3093,10 @@ Window {
     QVERIFY(shellWindow->setProperty("working",false));
     QTRY_VERIFY(shellScene->property("weakVisible").toBool());
     shellWindow->resize(511,326);
+    QTRY_VERIFY(qAbs(shellScene->width()-491.0)<0.01 && qAbs(shellScene->height()-276.0)<0.01);
+    QTRY_COMPARE(shellScene->property("variantName").toString(),QStringLiteral("511x326"));
     QTRY_VERIFY(QMetaObject::invokeMethod(shellWindow,"verifyGeometry",
         Q_RETURN_ARG(QVariant,geometryResult))&&geometryResult.toBool());
-    QCOMPARE(shellScene->property("variantName").toString(),QStringLiteral("511x326"));
     shellWindow->close();
 
     QQmlComponent ribbonComponent{&engine};
@@ -3191,7 +3197,7 @@ Window {
     auto* primary=tapeWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
     QVERIFY(primary);
     QTRY_VERIFY(primary->isVisible());
-    QCOMPARE(primary->property("source").toUrl().fileName(),
+    QTRY_COMPARE(primary->property("source").toUrl().fileName(),
         QStringLiteral("DC-09_413x168.svg"));
     auto* legacy=findItem(findItem,primary,QStringLiteral("autoHealMathInsightLegacyImage"));
     auto* dynamicDiagram=findItem(findItem,primary,QStringLiteral("autoHealMathInsightDynamicDiagram"));
@@ -3218,11 +3224,301 @@ Window {
         Q_RETURN_ARG(QVariant,layoutResult))&&layoutResult.toBool());
     QTRY_COMPARE(tapeScene->property("schemaId").toString(),QStringLiteral("CA-05"));
     QTRY_VERIFY(primary->isVisible());
-    QCOMPARE(primary->property("source").toUrl().fileName(),
+    QTRY_COMPARE(primary->property("source").toUrl().fileName(),
         QStringLiteral("CA-05_413x168.svg"));
     QVERIFY(QMetaObject::invokeMethod(tapeWindow,"verifyLayout",
         Q_RETURN_ARG(QVariant,layoutResult))&&layoutResult.toBool());
     tapeWindow->close();
+}
+
+void NumericFocusTest::autoHealNativeVariantListInteropAndValidation()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+
+    // Real C++ QVariantList parameters are array-like in QML, not JS Array.
+    QQmlComponent ribbonComponent{&engine};
+    ribbonComponent.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 413; height: 194; visible: false
+    property string nativeOwner: "9007199254740997:101"
+    property var snapshot: null
+    AutoHealEventRibbon {
+        objectName: "cppVariantRibbon"
+        anchors.fill: parent
+        useNativeDcSnapshot: true
+        nativeDcSnapshot: win.snapshot
+        auditionOwnerKey: win.nativeOwner
+        auditionSelection: win.snapshot
+    }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/ah-cpp-variantlist-ribbon.qml")));
+    QScopedPointer<QObject> ribbonOwner{ribbonComponent.create()};
+    QVERIFY2(ribbonOwner,qPrintable(ribbonComponent.errorString()));
+    auto* ribbonWindow=qobject_cast<QQuickWindow*>(ribbonOwner.data());
+    QVERIFY(ribbonWindow);
+    auto* ribbon=ribbonWindow->findChild<QQuickItem*>(QStringLiteral("cppVariantRibbon"));
+    QVERIFY(ribbon);
+    ribbonWindow->show();
+    QVariantList validDcParams;
+    validDcParams.push_back(QVariantMap{
+        {QStringLiteral("name"),QStringLiteral("stored_offset")},
+        {QStringLiteral("channel"),QStringLiteral("L")},
+        {QStringLiteral("value"),0.25},
+        {QStringLiteral("unit"),QStringLiteral("FS")},
+        {QStringLiteral("finite"),true}});
+    QVariantMap ribbonSnapshot{
+        {QStringLiteral("schemaId"),QStringLiteral("DC-02")},
+        {QStringLiteral("ownerKey"),QStringLiteral("9007199254740997:101")},
+        {QStringLiteral("revisionKey"),QStringLiteral("2")},
+        {QStringLiteral("instanceKey"),QStringLiteral("9007199254740993")},
+        {QStringLiteral("diagramId"),QStringLiteral("DC-02")},
+        {QStringLiteral("interventionCode"),QStringLiteral("stored-dc")},
+        {QStringLiteral("displayCode"),QStringLiteral("DSP")},
+        {QStringLiteral("visualKey"),QStringLiteral("dc-stored-offset-v2")},
+        {QStringLiteral("stage"),QStringLiteral("applied")},
+        {QStringLiteral("state"),QStringLiteral("applied")},
+        {QStringLiteral("repairApplied"),true},
+        {QStringLiteral("stale"),false},
+        {QStringLiteral("parameters"),validDcParams},
+        {QStringLiteral("title"),QStringLiteral("Constant subtraction")},
+        {QStringLiteral("canAudition"),true},
+        {QStringLiteral("busy"),false},
+        {QStringLiteral("canCancel"),false}};
+    QVERIFY(ribbonWindow->setProperty("snapshot",QVariant::fromValue(ribbonSnapshot)));
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),1);
+    QVERIFY(ribbon->property("nativeDcCurrent").toBool());
+    QVariantList invalidDcParams=validDcParams;
+    QVariantMap badDcParam=invalidDcParams.front().toMap();
+    badDcParam.insert(QStringLiteral("unit"),QStringLiteral("Hz"));
+    invalidDcParams[0]=QVariant::fromValue(badDcParam);
+    ribbonSnapshot.insert(QStringLiteral("parameters"),invalidDcParams);
+    QVERIFY(ribbonWindow->setProperty("snapshot",QVariant::fromValue(ribbonSnapshot)));
+    QTRY_COMPARE(ribbon->property("pageCount").toInt(),0);
+    QVERIFY(!ribbon->property("nativeDcCurrent").toBool());
+    ribbonWindow->close();
+
+    QQmlComponent tapeComponent{&engine};
+    tapeComponent.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 413; height: 194; visible: false
+    property string primaryKey: "DC-04"
+    property var projection: null
+    MathInsightTape {
+        objectName: "cppVariantTape"
+        anchors.fill: parent
+        primaryKey: win.primaryKey
+        projection: win.projection
+        nativeRequired: true
+    }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/ah-cpp-variantlist-tape.qml")));
+    QScopedPointer<QObject> tapeOwner{tapeComponent.create()};
+    QVERIFY2(tapeOwner,qPrintable(tapeComponent.errorString()));
+    auto* tapeWindow=qobject_cast<QQuickWindow*>(tapeOwner.data());
+    QVERIFY(tapeWindow);
+    auto* tape=tapeWindow->findChild<QQuickItem*>(QStringLiteral("cppVariantTape"));
+    QVERIFY(tape);
+    tapeWindow->show();
+    QVariantList dcParams;
+    dcParams.push_back(QVariantMap{
+        {QStringLiteral("name"),QStringLiteral("mean_fs")},
+        {QStringLiteral("channel"),QStringLiteral("C")},
+        {QStringLiteral("value"),0.125},
+        {QStringLiteral("unit"),QStringLiteral("FS")},
+        {QStringLiteral("finite"),true}});
+    dcParams.push_back(QVariantMap{
+        {QStringLiteral("name"),QStringLiteral("sample_count")},
+        {QStringLiteral("channel"),QStringLiteral("C")},
+        {QStringLiteral("value"),128.0},
+        {QStringLiteral("unit"),QStringLiteral("count")},
+        {QStringLiteral("finite"),true}});
+    QVariantMap dcProjection{
+        {QStringLiteral("schemaId"),QStringLiteral("DC-04")},
+        {QStringLiteral("state"),QStringLiteral("observation_ready")},
+        {QStringLiteral("diagramId"),QStringLiteral("DC-04")},
+        {QStringLiteral("interventionCode"),QStringLiteral("")},
+        {QStringLiteral("repairApplied"),false},
+        {QStringLiteral("stale"),false},
+        {QStringLiteral("ownerKey"),QStringLiteral("7:3")},
+        {QStringLiteral("instanceKey"),QStringLiteral("4")},
+        {QStringLiteral("revisionKey"),QStringLiteral("2")},
+        {QStringLiteral("diagramAsset"),QStringLiteral("DC-04")},
+        {QStringLiteral("parameters"),dcParams},
+        {QStringLiteral("interval"),QVariantMap{
+            {QStringLiteral("first"),0},
+            {QStringLiteral("end"),128},
+            {QStringLiteral("channelMask"),1}}}};
+    QVERIFY(tapeWindow->setProperty("projection",QVariant::fromValue(dcProjection)));
+    QTRY_VERIFY(tape->property("projectionValid").toBool());
+    QVERIFY(!tape->property("withheld").toBool());
+    QVERIFY(tape->property("projectionProblem").toString().isEmpty());
+    QVERIFY(tape->property("diagramExpected").toBool());
+    QVariantMap badProjection=dcProjection;
+    QVariantList badDcParams=dcParams;
+    QVariantMap badRow=badDcParams.front().toMap();
+    badRow.insert(QStringLiteral("unit"),QStringLiteral("Hz"));
+    badDcParams[0]=QVariant::fromValue(badRow);
+    badProjection.insert(QStringLiteral("parameters"),badDcParams);
+    QVERIFY(tapeWindow->setProperty("projection",QVariant::fromValue(badProjection)));
+    QTRY_VERIFY(!tape->property("projectionValid").toBool());
+    QVERIFY(tape->property("withheld").toBool());
+    QCOMPARE(tape->property("projectionProblem").toString(),QStringLiteral("parameters"));
+    tapeWindow->close();
+
+    QQmlComponent editorComponent{&engine};
+    editorComponent.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 1184; height: 688; visible: false
+    property var catalog: []
+    property var diagnosticProjection: null
+    property var snapshot: null
+    QtObject {
+        id: model
+        property var diagnosticCatalog: win.catalog
+        property var diagnosticProjection: win.diagnosticProjection
+        property string diagnosticSchemaId: "DC-04"
+        property var diagnosticSnapshot: null
+        property string statusText: ""
+        property bool busy: false
+        property bool canCancel: false
+    }
+    AutoHealEditor {
+        objectName: "cppVariantEditor"
+        anchors.fill: parent
+        reviewOwnerKey: "9007199254740997:101"
+        diagnosticModel: model
+        nativeDcReviewSnapshot: win.snapshot
+    }
+    function schemaCount() { return diagnosticSchemaIds.length }
+    function firstSchema() { return diagnosticSchemaIds[0] }
+    function projectionLive() { return diagnosticProjectionLive }
+    function activeSchema() { return activeInsightProjection ? activeInsightProjection.schemaId : "" }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/ah-cpp-variantlist-editor.qml")));
+    QScopedPointer<QObject> editorOwner{editorComponent.create()};
+    QVERIFY2(editorOwner,qPrintable(editorComponent.errorString()));
+    auto* editorWindow=qobject_cast<QQuickWindow*>(editorOwner.data());
+    QVERIFY(editorWindow);
+    editorWindow->show();
+    const auto invokeEditor=[&](const char* method) {
+        QVariant result;
+        return QMetaObject::invokeMethod(editorWindow,method,Q_RETURN_ARG(QVariant,result))
+            ? result : QVariant{};
+    };
+    QVariantList catalog;
+    catalog.push_back(QVariantMap{{QStringLiteral("schemaId"),QStringLiteral("DC-04")}});
+    catalog.push_back(QVariantMap{{QStringLiteral("schemaId"),QStringLiteral("CA-03")}});
+    QVERIFY(editorWindow->setProperty("catalog",QVariant::fromValue(catalog)));
+    QTRY_COMPARE(invokeEditor("schemaCount").toInt(),2);
+    QCOMPARE(invokeEditor("firstSchema").toString(),QStringLiteral("DC-04"));
+    QVariantList badCatalog;
+    badCatalog.push_back(QVariantMap{{QStringLiteral("schemaId"),128}});
+    QVERIFY(editorWindow->setProperty("catalog",QVariant::fromValue(badCatalog)));
+    QTRY_COMPARE(invokeEditor("schemaCount").toInt(),0);
+    QVariantList liveEntries;
+    liveEntries.push_back(QVariantMap{{QStringLiteral("schemaId"),QStringLiteral("DC-04")},
+        {QStringLiteral("stage"),QStringLiteral("observation_started")}});
+    QVariantMap liveProjection{{QStringLiteral("live"),true},
+        {QStringLiteral("entries"),liveEntries}};
+    QVERIFY(editorWindow->setProperty("diagnosticProjection",QVariant::fromValue(liveProjection)));
+    QTRY_VERIFY(invokeEditor("projectionLive").toBool());
+    QVariantList endedEntries;
+    endedEntries.push_back(QVariantMap{{QStringLiteral("schemaId"),QStringLiteral("DC-04")},
+        {QStringLiteral("stage"),QStringLiteral("observation_significant")}});
+    QVariantMap endedProjection{{QStringLiteral("live"),true},
+        {QStringLiteral("entries"),endedEntries}};
+    QVERIFY(editorWindow->setProperty("diagnosticProjection",QVariant::fromValue(endedProjection)));
+    QTRY_VERIFY(!invokeEditor("projectionLive").toBool());
+    QVariantList validOffsets;
+    validOffsets.push_back(QVariantMap{
+        {QStringLiteral("name"),QStringLiteral("stored_offset")},
+        {QStringLiteral("channel"),QStringLiteral("L")},
+        {QStringLiteral("value"),0.25},
+        {QStringLiteral("unit"),QStringLiteral("FS")},
+        {QStringLiteral("finite"),true}});
+    QVariantMap appliedSnapshot{
+        {QStringLiteral("schemaId"),QStringLiteral("DC-02")},
+        {QStringLiteral("state"),QStringLiteral("applied")},
+        {QStringLiteral("stage"),QStringLiteral("applied")},
+        {QStringLiteral("repairApplied"),true},
+        {QStringLiteral("stale"),false},
+        {QStringLiteral("diagramId"),QStringLiteral("DC-02")},
+        {QStringLiteral("interventionCode"),QStringLiteral("stored-dc")},
+        {QStringLiteral("visualKey"),QStringLiteral("dc-stored-offset-v2")},
+        {QStringLiteral("displayCode"),QStringLiteral("DSP")},
+        {QStringLiteral("ownerKey"),QStringLiteral("9007199254740997:101")},
+        {QStringLiteral("instanceKey"),QStringLiteral("9007199254740993")},
+        {QStringLiteral("revisionKey"),QStringLiteral("2")},
+        {QStringLiteral("parameters"),validOffsets}};
+    QVERIFY(editorWindow->setProperty("snapshot",QVariant::fromValue(appliedSnapshot)));
+    QTRY_COMPARE(invokeEditor("activeSchema").toString(),QStringLiteral("DC-02"));
+    appliedSnapshot.insert(QStringLiteral("parameters"),QVariantList{});
+    QVERIFY(editorWindow->setProperty("snapshot",QVariant::fromValue(appliedSnapshot)));
+    QTRY_VERIFY(invokeEditor("activeSchema").toString().isEmpty());
+    editorWindow->close();
+
+    QQmlComponent trashComponent{&engine};
+    trashComponent.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: win
+    width: 413; height: 352; visible: false
+    property var rows: []
+    AutoHealReviewTrash {
+        id: trash
+        objectName: "cppVariantTrash"
+        anchors.fill: parent
+    }
+    function seed() { return trash.setSnapshot("12:1", rows) }
+    function count() { return trash.entryCount }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/ah-cpp-variantlist-trash.qml")));
+    QScopedPointer<QObject> trashOwner{trashComponent.create()};
+    QVERIFY2(trashOwner,qPrintable(trashComponent.errorString()));
+    auto* trashWindow=qobject_cast<QQuickWindow*>(trashOwner.data());
+    QVERIFY(trashWindow);
+    trashWindow->show();
+    const auto invokeTrash=[&](const char* method) {
+        QVariant result;
+        return QMetaObject::invokeMethod(trashWindow,method,Q_RETURN_ARG(QVariant,result))
+            ? result : QVariant{};
+    };
+    QVariantList trashRows;
+    trashRows.push_back(QVariantMap{
+        {QStringLiteral("instanceId"),QStringLiteral("9007199254740993")},
+        {QStringLiteral("diagramId"),QStringLiteral("fixture-diagram")},
+        {QStringLiteral("titleText"),QStringLiteral("Fixture")},
+        {QStringLiteral("moduleText"),QStringLiteral("Fixture module")},
+        {QStringLiteral("scopeText"),QStringLiteral("Local fixture")},
+        {QStringLiteral("restoreAllowed"),true},
+        {QStringLiteral("auditionAllowed"),true},
+        {QStringLiteral("pending"),false},
+        {QStringLiteral("highlight"),QVariantMap{{QStringLiteral("scope"),QStringLiteral("local")},
+            {QStringLiteral("first"),0.25},{QStringLiteral("end"),0.5}}}});
+    QVERIFY(trashWindow->setProperty("rows",QVariant::fromValue(trashRows)));
+    QTRY_VERIFY(invokeTrash("seed").toBool());
+    QTRY_COMPARE(invokeTrash("count").toInt(),1);
+    QVariantList duplicateRows=trashRows;
+    duplicateRows.push_back(trashRows.front());
+    QVERIFY(trashWindow->setProperty("rows",QVariant::fromValue(duplicateRows)));
+    QTRY_VERIFY(!invokeTrash("seed").toBool());
+    QCOMPARE(invokeTrash("count").toInt(),1);
+    trashWindow->close();
 }
 
 int main(int argc,char** argv)

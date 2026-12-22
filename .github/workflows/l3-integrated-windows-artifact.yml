@@ -367,6 +367,7 @@ jobs:
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealMathInsightIdentityStaleAndDc02\(' -Quiet)) { throw 'AH_MATH_INSIGHT_IDENTITY_STALE_DC02_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealOverviewHighlightExtendedSpanAvoidsDimming\(' -Quiet)) { throw 'AH_OVERVIEW_HIGHLIGHT_EXTENDED_SPAN_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealV2DynamicSceneCoversAll80SchemasAndRealEvents\(' -Quiet)) { throw 'AH_V2_DYNAMIC_SCENE_80_SCHEMA_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealNativeVariantListInteropAndValidation\(' -Quiet)) { throw 'AH_NATIVE_VARIANTLIST_INTEROP_WITNESS_MISSING' }
       - name: Verify native paired intervention playback
         if: contains(github.event.head_commit.message, '[rp=owner]')
         shell: pwsh
