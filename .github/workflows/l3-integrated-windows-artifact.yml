@@ -302,6 +302,14 @@ jobs:
           $count=@(Get-ChildItem -LiteralPath $layers -Filter '*.svg' -File).Count
           if ($count -ne 640) { throw "AH_V2_REFERENCE_LAYER_COUNT=$count" }
           Write-Host "AH_V2_REFERENCE_LAYER_COUNT=$count"
+          python tools/qualification/verify_ah02_math_insight.py
+          if ($LASTEXITCODE -ne 0) { throw 'AH02_MATH_INSIGHT_VERIFY_FAILED' }
+          python tools/qualification/verify_ah03_math_insight.py
+          if ($LASTEXITCODE -ne 0) { throw 'AH03_MATH_INSIGHT_VERIFY_FAILED' }
+          python tools/qualification/verify_ah03r_math_insight.py
+          if ($LASTEXITCODE -ne 0) { throw 'AH03R_MATH_INSIGHT_VERIFY_FAILED' }
+          python tools/qualification/verify_ah03r_gfx_visual.py
+          if ($LASTEXITCODE -ne 0) { throw 'AH03R_GFX_VISUAL_VERIFY_FAILED' }
       - name: Verify stationary tooltip source contract
         shell: pwsh
         run: |
@@ -355,6 +363,10 @@ jobs:
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::permanentAuditionSlotsProjectSignalRoles\(' -Quiet)) { throw 'SIGNAL_ROLE_PROJECTION_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::sharedEditorPopupGeometryAndClose\(' -Quiet)) { throw 'SHARED_EDITOR_POPUP_WITNESS_MISSING' }
           if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::vectorMatchIdentityDoesNotImplyActivity\(' -Quiet)) { throw 'VECTOR_MATCH_IDENTITY_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealInsightTapeNativeProjectionLayout\(' -Quiet)) { throw 'AH_INSIGHT_TAPE_NATIVE_PROJECTION_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealMathInsightIdentityStaleAndDc02\(' -Quiet)) { throw 'AH_MATH_INSIGHT_IDENTITY_STALE_DC02_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealOverviewHighlightExtendedSpanAvoidsDimming\(' -Quiet)) { throw 'AH_OVERVIEW_HIGHLIGHT_EXTENDED_SPAN_WITNESS_MISSING' }
+          if (!(Select-String -LiteralPath $report -Pattern 'PASS\s+:.*::autoHealV2DynamicSceneCoversAll80SchemasAndRealEvents\(' -Quiet)) { throw 'AH_V2_DYNAMIC_SCENE_80_SCHEMA_WITNESS_MISSING' }
       - name: Verify native paired intervention playback
         if: contains(github.event.head_commit.message, '[rp=owner]')
         shell: pwsh
@@ -589,6 +601,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'L3_AUTOHEAL_QA_BUILD_FAILURE' }
           ctest --test-dir build-l3-package -C Release --output-on-failure --no-tests=error -R '^rgsml_l3_engine_attempt_trace_tests$'
           if ($LASTEXITCODE -ne 0) { throw 'L3_ENGINE_ATTEMPT_TRACE_TEST_FAILURE' }
+      - name: Qualify AH-02 AH-03 AH-03R Math Insight and AutoHeal native tests
+        shell: pwsh
+        run: |
+          $env:PATH="$env:GITHUB_WORKSPACE/6.8.3/msvc2022_64/bin;$env:PATH"
+          $log=Join-Path $env:RUNNER_TEMP 'l3-ah-math-insight-tests-build.log'
+          $targets=@('rgsml_ah02_math_insight_tests','rgsml_ah03_math_insight_diagnostic_tests','rgsml_ah03r_math_insight_product_path_tests','rgsml_ah03r_clip_audit_tests','rgsml_ah03r_math_insight_product_tests')
+          cmake --build build-l3-package --config Release --parallel 4 --target @targets *> $log
+          if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 100; throw 'AH_MATH_INSIGHT_TESTS_BUILD_FAILURE' }
+          $pattern='^(rgsml_ah02_math_insight_tests|rgsml_ah03_math_insight_diagnostic_tests|rgsml_ah03r_math_insight_product_path_tests|rgsml_ah03r_clip_audit_tests|rgsml_ah03r_math_insight_product_tests)$'
+          $selection=@(ctest --test-dir build-l3-package -C Release -N -R $pattern)
+          $selectionCode=$LASTEXITCODE
+          if ($selectionCode -ne 0 -or !($selection -match 'Total Tests:\s+5\s*$')) { throw 'AH_MATH_INSIGHT_TEST_SELECTION_FAILURE' }
+          $report=Join-Path $env:RUNNER_TEMP 'l3-ah-math-insight-tests.txt'
+          ctest --test-dir build-l3-package -C Release --output-on-failure --no-tests=error -R $pattern *> $report
+          $code=$LASTEXITCODE
+          if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Tail 120 | Write-Host }
+          if ($code -ne 0 -or !(Select-String -LiteralPath $report -Pattern '100% tests passed, 0 tests failed out of 5' -Quiet)) { throw "AH_MATH_INSIGHT_TESTS_FAILED=$code" }
       - name: Verify complete Render Preview and frozen M10 fixture contracts
         shell: pwsh
         run: |

@@ -2043,7 +2043,7 @@ Window {
         return true
     }
 }
-)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/autoheal-insight-projection.qml")});
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/autoheal-insight-projection.qml")));
     QScopedPointer<QObject> owner{component.create()};
     QVERIFY2(owner,qPrintable(component.errorString()));
     auto* window=qobject_cast<QQuickWindow*>(owner.data());
@@ -2229,7 +2229,7 @@ Window {
         return true
     }
 }
-)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/autoheal-insight-identity.qml")});
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/autoheal-insight-identity.qml")));
     QScopedPointer<QObject> owner{component.create()};
     QVERIFY2(owner,qPrintable(component.errorString()));
     auto* window=qobject_cast<QQuickWindow*>(owner.data());
@@ -2345,7 +2345,7 @@ Window {
         return true
     }
 }
-)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/autoheal-overview-highlight.qml")});
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/autoheal-overview-highlight.qml")));
     QScopedPointer<QObject> owner{component.create()};
     QVERIFY2(owner,qPrintable(component.errorString()));
     auto* window=qobject_cast<QQuickWindow*>(owner.data());

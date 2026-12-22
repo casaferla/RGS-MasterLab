@@ -8,6 +8,7 @@
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/core/resource_reference.hpp>
 
+#include <QSet>
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 #include <atomic>
@@ -97,7 +98,7 @@ private slots:
         }
         QVERIFY(meanFound);
         // The existing typed reducer receives real observation worker events.
-        const auto projection = model.diagnosticProjection();
+        const auto projection = model.diagnostic_projection();
         QCOMPARE(projection.value(QStringLiteral("schemaId")).toString(),
             QStringLiteral("DC-04"));
         QVERIFY(!projection.value(QStringLiteral("live")).toBool());
@@ -132,7 +133,7 @@ private slots:
         QVERIFY(model.runSelected());
         QTRY_VERIFY_WITH_TIMEOUT(!model.busy(), 5000);
         QVERIFY(model.diagnostic_snapshot().isEmpty());
-        QVERIFY(model.statusText().contains(QStringLiteral("explicit study premises")));
+        QVERIFY(model.status_text().contains(QStringLiteral("explicit study premises")));
 
         // CL-16 materialized source geometry carries the real frame count.
         QVERIFY(model.selectSchema(QStringLiteral("CL-16")));
@@ -167,20 +168,20 @@ private slots:
         model.refreshOwner();
         QTRY_VERIFY_WITH_TIMEOUT(!model.busy(), 5000);
         QVERIFY(model.diagnostic_snapshot().isEmpty());
-        const auto discardedProjection = model.diagnosticProjection();
+        const auto discardedProjection = model.diagnostic_projection();
         QVERIFY(!discardedProjection.value(QStringLiteral("live")).toBool());
         QVERIFY(discardedProjection.value(QStringLiteral("entries")).toList().isEmpty());
         const auto discardedTrace = discardedProjection.value(QStringLiteral("trace")).toList();
         QVERIFY(!discardedTrace.isEmpty());
         QCOMPARE(discardedTrace.back().toMap().value(QStringLiteral("stage")).toString(),
             QStringLiteral("observation_discarded"));
-        QVERIFY(model.statusText().contains(QStringLiteral("invalidated")) ||
-            model.statusText().contains(QStringLiteral("discarded")) ||
-            model.statusText().contains(QStringLiteral("stale")));
+        QVERIFY(model.status_text().contains(QStringLiteral("invalidated")) ||
+            model.status_text().contains(QStringLiteral("discarded")) ||
+            model.status_text().contains(QStringLiteral("stale")));
         // A subsequent selection after owner reset has no bound owner until a
         // new explicit run recaptures.
         QVERIFY(model.selectSchema(QStringLiteral("DC-04")));
-        QTRY_VERIFY_WITH_TIMEOUT(model.statusText().contains(QStringLiteral("owner/project")), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(model.status_text().contains(QStringLiteral("owner/project")), 2000);
         // Cancellation and revoke clear any current published snapshot.
         current.store(true);
         QVERIFY(model.runSelected());
@@ -202,7 +203,7 @@ private slots:
             [](const ProductDiagnosticCapture&) { return false; });
         QVERIFY(model.selectSchema(QStringLiteral("DC-04")));
         QVERIFY(!model.runSelected());
-        QVERIFY(model.statusText().contains(QStringLiteral("RAW source")));
+        QVERIFY(model.status_text().contains(QStringLiteral("RAW source")));
         QVERIFY(model.diagnostic_snapshot().isEmpty());
         // Selection and owner validation boundary.
         QVERIFY(model.selectSchema(QStringLiteral("DC-03")));
