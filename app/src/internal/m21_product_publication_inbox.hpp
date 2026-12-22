@@ -41,8 +41,8 @@ public:
         const auto render=result.column==Column::prepared
             ?captured.prepared:captured.processed;
         if(!render ||(result.column==Column::processed
-           &&render->chain_revision()
-                !=captured.owner.identity.chain_revision))
+           &&(!captured.processed_scope_current||
+               !product.upstream.project.private_m21_processed_scope_current(render))))
             return false;
         const auto view=render->view();
         const auto expectedIdentity=result.column==Column::prepared
@@ -66,8 +66,7 @@ public:
            ||result.sample_rate_hz!=static_cast<std::uint32_t>(
                 view.format().sample_rate().value())
            ||result.analysis_scope_label!=(full?"Full Track":"Region")
-           ||!publisher_.expect(result.column,result.generation_token)
-           ||!publisher_.publish(result))
+           ||!publisher_.publish_next(result))
             return false;
         if(result.column==Column::prepared)
             preparedCapture_=captured;
@@ -238,8 +237,7 @@ public:
            ||result.sample_rate_hz!=captured.sample_rate_hz
            ||result.analysis_scope_label!="Full Track"
            ||result.resource_identity!=gold_result_identity(captured)
-           ||!publisher_.expect(result.column,result.generation_token)
-           ||!publisher_.publish(result))
+           ||!publisher_.publish_next(result))
             return false;
         goldCapture_=captured;
         return true;

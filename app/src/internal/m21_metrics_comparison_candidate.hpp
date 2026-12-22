@@ -71,6 +71,13 @@ struct MeasuredTonalBandEnergy {
     double linear_energy{};
     bool fully_supported{};
 };
+// Supplemental DEVELOPMENT observations; the frozen nine-row comparator
+// and official Phase-6 carrier remain unchanged.
+struct CorrelationDistribution {
+    std::array<std::uint64_t,20> bins{};
+    std::uint64_t valid_windows{};
+    std::uint64_t total_windows{};
+};
 struct Snapshot {
     Column column{Column::prepared};
     std::uint64_t generation_token{};
@@ -87,6 +94,8 @@ struct Snapshot {
     std::vector<TonalBand> tonal_profile{};
     std::vector<SpectrumPoint> average_spectrum{};
     std::vector<MeasuredTonalBandEnergy> measured_band_energy_1_12{};
+    Cell short_term_p50_lufs{};
+    CorrelationDistribution correlation_distribution{};
 };
 // Qt UI STATUS-ONLY projection. A receipt has no double, spectral
 // vector, tonal profile, metric Cell, reference audio or producer permission.
@@ -277,24 +286,24 @@ public:
         // Re-analyze must first mint a fresh producer generation via expect().
         const auto i=static_cast<std::size_t>(incoming.column);
         if(i>=3 || expected_[i]==0 || incoming.generation_token!=expected_[i] ||
-           incoming.lifecycle!=Lifecycle::current ||
-           incoming.resource_identity.empty() || incoming.analysis_scope_label.empty() ||
-           incoming.scope_frames==0 || incoming.sample_rate_hz==0 ||
-           (incoming.analysis_scope_label!="Full Track" &&
-            incoming.analysis_scope_label!="Region") ||
-           incoming.absolute_scope_begin>
-               (std::numeric_limits<std::uint64_t>::max)()-incoming.scope_frames)
-            return false;
+           !valid_snapshot_storage(incoming))return false;
         if(slots_[i] && slots_[i]->lifecycle==Lifecycle::current &&
            slots_[i]->generation_token==incoming.generation_token)
             return false;
-        if(!supported_private_rate(incoming.sample_rate_hz))
-            return false;
-        for(const auto& c:incoming.metrics)
-            if(!valid_cell_storage(c)) return false;
-        if(!valid_private_tonal_profile(incoming)||
-           !valid_private_spectrum(incoming))return false;
         slots_[i]=incoming;
+        return true;
+    }
+    // Product worker completion is a single transaction: a malformed
+    // result must never consume the next generation or stale the old slot.
+    // Keep expect()/publish() for the existing explicit two-phase callers.
+    [[nodiscard]] bool publish_next(const Snapshot& incoming) {
+        const auto i=static_cast<std::size_t>(incoming.column);
+        if(i>=3||incoming.generation_token<=expected_[i]||
+           !valid_snapshot_storage(incoming))return false;
+        // Allocate/copy the complete evidence before changing the token.
+        std::optional<Snapshot> next{incoming};
+        slots_[i].swap(next);
+        expected_[i]=incoming.generation_token;
         return true;
     }
     Comparison view()const{return compose(slots_);}
@@ -325,6 +334,30 @@ public:
         return out;
     }
 private:
+    [[nodiscard]] static bool valid_snapshot_storage(const Snapshot& incoming) {
+        if(static_cast<std::size_t>(incoming.column)>=3U ||
+           incoming.generation_token==0 ||
+           incoming.lifecycle!=Lifecycle::current ||
+           incoming.resource_identity.empty() || incoming.analysis_scope_label.empty() ||
+           incoming.scope_frames==0 || incoming.sample_rate_hz==0 ||
+           (incoming.analysis_scope_label!="Full Track" &&
+            incoming.analysis_scope_label!="Region") ||
+           incoming.absolute_scope_begin>
+               (std::numeric_limits<std::uint64_t>::max)()-incoming.scope_frames ||
+           !supported_private_rate(incoming.sample_rate_hz))
+            return false;
+        for(const auto& c:incoming.metrics)
+            if(!valid_cell_storage(c))return false;
+        if(!valid_cell_storage(incoming.short_term_p50_lufs))return false;
+        const auto& distribution=incoming.correlation_distribution;
+        std::uint64_t counted=0;
+        for(const auto n:distribution.bins){
+            if(n>distribution.total_windows-counted)return false;
+            counted+=n;
+        }
+        if(counted!=distribution.valid_windows||counted>distribution.total_windows)return false;
+        return valid_private_tonal_profile(incoming)&&valid_private_spectrum(incoming);
+    }
     std::array<std::uint64_t,3> expected_{};
     std::array<std::optional<Snapshot>,3> slots_{};
 };

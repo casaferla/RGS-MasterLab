@@ -7,6 +7,7 @@
 #include <rgsml/audio/playback_sample_rate_adapter.hpp>
 #include <rgsml/audio/wav_reader.hpp>
 #include <rgsml/core/audio_playback_service.hpp>
+#include <rgsml/core/alternating_loop_clock.hpp>
 
 #include <array>
 #include <cstddef>
@@ -28,6 +29,23 @@ enum class DeviceSampleFormat {
     IEEE_F32,
     PCM_S16,
 };
+
+// A non-unity loop must be explicitly protected; ordinary legacy loops
+// retain their unity-only contract. Comparisons reject NaN and infinities.
+[[nodiscard]] inline bool intervention_common_gain_admitted(
+    double gain,bool hasLoop,bool protectedLoop) noexcept
+{
+    return gain>0.0&&gain<=1.0&&(!protectedLoop||hasLoop)&&
+        (!hasLoop||protectedLoop||gain==1.0);
+}
+
+// This worker policy is independent of endpoint availability and token
+// identity. A stopped-only installation has no promotion command.
+[[nodiscard]] inline constexpr bool intervention_installation_command_allowed(
+    bool stoppedOnly,InterventionTransportAction action) noexcept
+{
+    return !stoppedOnly||action==InterventionTransportAction::RETIRE;
+}
 
 struct DeviceFormat final {
     int sampleRateHz;
@@ -350,6 +368,32 @@ public:
         DeviceSampleFormat sampleFormat,
         std::shared_ptr<const void> lifetime,
         core::SampleRate actualDeviceRate);
+    // Private paired audition, fresh empty engine, native or existing playback SRC.
+    // Neither arm is an accepted PROCESSED/M17 owner. Clear before reuse.
+    [[nodiscard]] core::Status install_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::unique_ptr<IPlaybackOutput> output,DeviceSampleFormat sampleFormat,
+        core::SampleRate actualDeviceRate,std::optional<core::FrameRange> loop,
+        core::AlternatingLoopClock::Arm initial,bool automatic=true,double commonGain=1.0,
+        bool protectLoopGain=false);
+    struct InterventionPolicyReadback final {
+        std::optional<core::AlternatingLoopClock::Arm> consumedArm;
+        bool automatic{true}; // accepted scheduling policy, not optimistic audible state
+        bool pending{false}; // latest policy has not yet reached consumed output
+        bool withConsumed{false},withoutConsumed{false}; // finite pair only
+        std::optional<core::AlternatingLoopClock::Arm> selectedFiniteArm;
+    };
+    [[nodiscard]] InterventionPolicyReadback intervention_policy_readback() const noexcept;
+    [[nodiscard]] std::optional<core::AlternatingLoopClock::Arm>
+    intervention_consumed_arm() const noexcept;
+    // UI-semantic commands recheck the native consumed arm and reject
+    // pending/stale intent; no GUI-timer or speculative queue rewrite.
+    [[nodiscard]] core::Status set_intervention_automatic(bool automatic);
+    [[nodiscard]] core::Status toggle_intervention_arm(core::AlternatingLoopClock::Arm requested);
+    // Future blocks only; immutable queued bytes keep their old arm.
+    [[nodiscard]] core::Status set_intervention_policy(
+        bool automatic,core::AlternatingLoopClock::Arm requested);
     [[nodiscard]] core::Status handoff_pcm(
         audio::AudioBufferView source,
         std::shared_ptr<const void> lifetime = nullptr,
@@ -448,6 +492,25 @@ private:
         std::size_t newComplete) noexcept;
 
     std::unique_ptr<IPlaybackSource> source_;
+    std::unique_ptr<IPlaybackSource> interventionWithout_;
+    struct InterventionPolicyEpoch final {
+        std::int64_t firstGenerated{};
+        std::optional<core::AlternatingLoopClock> clock;
+    };
+    static constexpr std::size_t kInterventionPolicyCapacity=64;
+    std::array<InterventionPolicyEpoch,kInterventionPolicyCapacity> interventionPolicies_{};
+    std::size_t interventionPolicyCount_{0};
+    core::AlternatingLoopClock::Arm interventionInitial_{core::AlternatingLoopClock::Arm::with_intervention};
+    bool interventionAutomatic_{true};
+    double interventionCommonGain_{1.0};
+    // Existing unity loops (including Dehum AP2) remain bit-for-bit on
+    // their historic route. Finite and newly projected loops use the
+    // same DEVICE-block guard and exactly-once multiplication.
+    [[nodiscard]] bool intervention_requires_monitor_projection() const noexcept{
+        return interventionWithout_&&(!loop_||interventionCommonGain_!=1.0);
+    }
+    bool interventionWithConsumed_{false},interventionWithoutConsumed_{false};
+    void retain_finite_pair_consumption() noexcept;
     std::unique_ptr<IPlaybackOutput> output_;
     std::optional<DeviceSampleFormat> sampleFormat_;
     std::optional<audio::PlaybackSampleRateAdapter> rateAdapter_;

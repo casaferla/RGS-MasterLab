@@ -1,0 +1,10 @@
+# AutoHeal Dehum — AP2 immutable transport input (CI541 candidate)
+15 December 2026 | Single-Writer Epoch | O2-P1 frozen | production HOLD
+
+CI540 exact 2c97e78526413634bf491b5c1370f93a4ec23999 SUCCESS https://github.com/casaferla/RGS-MasterLab/actions/runs/49497230880 (Product job success; Linux strict math skipped on this run). Reacquired accepted bounded AP1/AP2 and TR1/TR2 from Drive; no production limits or activation authorized.
+
+Existing Windows prepare_intervention_pair requires SOURCE_PROCESSING_RATE, zero-based identical ranges, strong lifetime owners, empty transport, and explicit common gain. AP2 already projects the common gain into both monitoring crops. Passing that gain again would be incorrect. The native AP2 pair retains exact crop and digest, but borrowed current_for_offer cannot guarantee storage lifetime after invalidation.
+
+This delta adds narrow friend access to AudioBufferView solely for the immutable AP2 native pair, constructs zero-copy zero-based paired views with separate true source crop, maps B=with intervention and A=without, and exposes unity transport gain. The existing AP2 coordinator holds a shared immutable pair and offers an exact-token pin; currentness is separate from storage lifetime. No additional PCM allocation, worker, DSP, ledger or DC/O2 semantic extension. The sink may retain the same existing AP2 lease until retirement even after an offer is revoked. Pin is not a grant. No actual Windows device or QML installation is registered. No claim of physical, musical or bitwise cross-host qualification.
+
+Extend the actual native decoded WAV owner fixture with pointer identity, arm orientation, zero-origin geometry, unity gain, sticky offer rejection and sink-lifetime lease retention/release. CI requires the real AH_DEHUM_AP2_TRANSPORT_INPUT_PASS marker. Tests not executed locally. Next: qualified owner installation/retirement with crop-to-source navigation and separate independent device/transport authority, including nonzero crop, mono and failure paths. No automatic parking/rebase or production activation; existing DC route unchanged.

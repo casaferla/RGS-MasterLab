@@ -33,6 +33,8 @@ public:
         TerminalPrivateProductSession&,QObject* parent=nullptr);
     ~TerminalProductActivationCoordinator() override;
     [[nodiscard]] bool device_active() const noexcept {return deviceActive_;}
+    void bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity);
+    [[nodiscard]] bool rp_intervention_conflict() const noexcept;
     [[nodiscard]] bool direct_return_available() const noexcept;
     // Park a previously rendered exact M17 candidate before switching
     // the DEVICE from PROCESSED to PREPARED or REFERENCE. A pending M17
@@ -118,6 +120,10 @@ private:
     TerminalPrivateProductSession* session_;
     MasterOutputRateState* masterRateState_{nullptr};
     std::optional<AuditionSourceSelector::TerminalActivationIntent> intent_;
+    std::shared_ptr<const std::atomic<bool>> rpInterventionActivity_;
+    [[nodiscard]] bool rp_intervention_active()const noexcept{
+        return rpInterventionActivity_&&rpInterventionActivity_->load(std::memory_order_acquire);
+    }
     bool transitioning_{false};
     bool deviceActive_{false};
     bool handoffStarted_{false};

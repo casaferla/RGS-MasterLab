@@ -221,13 +221,23 @@ bool TerminalMonitorViewModel::monitor_controllable() const noexcept
         ||current==QStringLiteral("MEASURED_DEVICE_PAUSED")
         ||current==QStringLiteral("MEASURED_DEVICE_INSTALLED_STOPPED");
 }
+void TerminalMonitorViewModel::bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity)
+{
+    if(QThread::currentThread()==thread())rpInterventionActivity_=std::move(activity);
+}
 bool TerminalMonitorViewModel::can_prepare() const noexcept
 {
-    return session_->status()==QStringLiteral("IDLE") && !monitor_exclusive();
+    return !rp_intervention_active()&&session_->status()==QStringLiteral("IDLE") && !monitor_exclusive();
 }
 bool TerminalMonitorViewModel::can_prepare_offline() const noexcept
 {
     if(!can_prepare()||!offlineMasterAuthorizer_)return false;
+    // Readiness never performs the authorization or modifies transport.
+    // A throwing provider cannot make the render command available.
+    if(offlineMasterReadiness_) {
+        try {if(!offlineMasterReadiness_())return false;}
+        catch(...) {return false;}
+    }
     const auto source=transport_->playback_snapshot();
     if(!source)return false;
     // Do not create a second Prepare on normal MANUAL playback. The
@@ -256,7 +266,7 @@ bool TerminalMonitorViewModel::can_install() const noexcept
     // Cancel only invalidates the transaction; the prior FIR worker may
     // still be draining. Never show a clickable Listen command until it has
     // actually exited. The queued completion below re-notifies QML.
-    if(monitorPreparing_
+    if(rp_intervention_active()||monitorPreparing_
        ||asyncWorkerRunning_.load(std::memory_order_acquire))
         return false;
     const auto status=session_->status();
@@ -329,6 +339,14 @@ bool TerminalMonitorViewModel::requestMaster(int chosenRateHz)
         // non-QML callers must present an explicit provenance authorizer.
         if(!offlineMasterAuthorizer_)
             return report(reject("MONITOR_OFFLINE_MASTER_AUTHORIZER_REQUIRED"));
+        if(offlineMasterReadiness_) {
+            try {
+                if(!offlineMasterReadiness_())
+                    return report(reject("OFFLINE_MASTER_REQUIRES_CURRENT_PROCESSED_SOURCE"));
+            } catch(...) {
+                return report(reject("OFFLINE_MASTER_READINESS_UNAVAILABLE"));
+            }
+        }
         const auto authorized=offlineMasterAuthorizer_();
         if(!authorized)return report(authorized);
     }
@@ -696,6 +714,13 @@ bool TerminalMonitorViewModel::clearMasterRegion()
     masterRegionInitialized_=true;
     emit changed();
     return true;
+}
+void TerminalMonitorViewModel::refresh_rp_intervention_admission()
+{
+    if(QThread::currentThread()!=thread())return;
+    lastCanInstall_=can_install();
+    lastCanPrepareOffline_=can_prepare_offline();
+    emit changed();
 }
 void TerminalMonitorViewModel::refresh_install_availability()
 {

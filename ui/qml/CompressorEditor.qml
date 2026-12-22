@@ -35,33 +35,7 @@ Item {
         anchors.margins: 8
         spacing: 6
 
-        // Header Action Bar: the shared DSP host already names "Compressor".
-        // UX-003: keep Reset aligned right without a redundant local title.
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            Item { Layout.fillWidth: true }
-
-            // Reset to Default Button
-            StudioButton {
-                id: resetButton
-                objectName: "resetCompressorButton"
-                text: "Reset to Default"
-                minimumControlWidth: 140
-                enabled: root.viewModel !== null
-                onClicked: if (root.viewModel) root.viewModel.resetToDefault()
-                Accessible.name: "Reset Compressor to default parameters"
-                ToolTip.text: "Reset compressor to canonical M13 defaults"
-                ToolTip.visible: (hovered) && stationaryTooltipDwell1.ready
-                ToolTip.delay: 0
-                StudioTooltipDwell {
-                    id: stationaryTooltipDwell1
-                    anchors.fill: parent
-                }
-            }
-        }
-
+        // Header Reset is now in the shared fixed 2x2 utility cluster.
         // Main Editor Body Split
         RowLayout {
             Layout.fillWidth: true
@@ -705,6 +679,13 @@ Item {
                                     spacing: 2
                                     StudioButton {
                                         objectName: "detectorRmsButton"
+                                        ToolTip.text: "Use RMS detection for average signal energy."
+                                        ToolTip.visible: detectorRmsButtonDwell.ready
+                                        ToolTip.delay: 0
+                                        StudioTooltipDwell {
+                                            id: detectorRmsButtonDwell
+                                            anchors.fill: parent
+                                        }
                                         emphasizeSelectedText: false
                                         text: "RMS"
                                         selected: root.viewModel ? (root.viewModel.detectorMode === "RMS") : true
@@ -714,6 +695,13 @@ Item {
                                     }
                                     StudioButton {
                                         objectName: "detectorPeakButton"
+                                        ToolTip.text: "Use peak detection for instantaneous signal peaks."
+                                        ToolTip.visible: detectorPeakButtonDwell.ready
+                                        ToolTip.delay: 0
+                                        StudioTooltipDwell {
+                                            id: detectorPeakButtonDwell
+                                            anchors.fill: parent
+                                        }
                                         emphasizeSelectedText: false
                                         text: "PEAK"
                                         selected: root.viewModel ? (root.viewModel.detectorMode === "PEAK") : false
@@ -752,6 +740,13 @@ Item {
                                     spacing: 2
                                     StudioButton {
                                         objectName: "linkMaxButton"
+                                        ToolTip.text: "Link both channels using the stronger detector signal."
+                                        ToolTip.visible: linkMaxButtonDwell.ready
+                                        ToolTip.delay: 0
+                                        StudioTooltipDwell {
+                                            id: linkMaxButtonDwell
+                                            anchors.fill: parent
+                                        }
                                         emphasizeSelectedText: false
                                         text: "LINKED MAX"
                                         selected: root.viewModel ? (root.viewModel.channelLink === "LINKED_MAX") : true
@@ -761,6 +756,13 @@ Item {
                                     }
                                     StudioButton {
                                         objectName: "linkMeanButton"
+                                        ToolTip.text: "Link both channels using the mean detector signal."
+                                        ToolTip.visible: linkMeanButtonDwell.ready
+                                        ToolTip.delay: 0
+                                        StudioTooltipDwell {
+                                            id: linkMeanButtonDwell
+                                            anchors.fill: parent
+                                        }
                                         emphasizeSelectedText: false
                                         text: "LINKED MEAN"
                                         selected: root.viewModel ? (root.viewModel.channelLink === "LINKED_MEAN") : false
@@ -770,6 +772,13 @@ Item {
                                     }
                                     StudioButton {
                                         objectName: "linkDualMonoButton"
+                                        ToolTip.text: "Process the left and right channels independently."
+                                        ToolTip.visible: linkDualMonoButtonDwell.ready
+                                        ToolTip.delay: 0
+                                        StudioTooltipDwell {
+                                            id: linkDualMonoButtonDwell
+                                            anchors.fill: parent
+                                        }
                                         emphasizeSelectedText: false
                                         text: "DUAL MONO"
                                         selected: root.viewModel ? (root.viewModel.channelLink === "DUAL_MONO") : false
@@ -805,6 +814,7 @@ Item {
                                     objectName: "compressorThresholdField"
                                     compactFieldWidth: root.compactNumericFieldWidth
                                     fieldName: "thresholdDbfs"
+                                    emptyCommitsZero: true
                                     labelText: "THRESHOLD"
                                     unitText: "dBFS"
                                     rawText: root.viewModel ? root.viewModel.thresholdText : "-24.0"
@@ -815,6 +825,7 @@ Item {
 
                                 StudioParameterSlider {
                                     objectName: "compressorThresholdSlider"
+                                    interactionHint: "Adjust the threshold that triggers compression. Drag and release to apply."
                                     from: -120.0
                                     to: 0.0
                                     stepSize: 0.1
@@ -849,6 +860,7 @@ Item {
 
                                 StudioParameterSlider {
                                     objectName: "compressorRatioSlider"
+                                    interactionHint: "Adjust the compression ratio above threshold. Drag and release to apply."
                                     from: 1.0
                                     to: 20.0
                                     stepSize: 0.05
@@ -873,6 +885,7 @@ Item {
                                     objectName: "compressorKneeField"
                                     compactFieldWidth: root.compactNumericFieldWidth
                                     fieldName: "kneeDb"
+                                    emptyCommitsZero: true
                                     labelText: "KNEE"
                                     unitText: "dB"
                                     rawText: root.viewModel ? root.viewModel.kneeText : "6.0"
@@ -883,6 +896,7 @@ Item {
 
                                 StudioParameterSlider {
                                     objectName: "compressorKneeSlider"
+                                    interactionHint: "Adjust the transition around the threshold. Drag and release to apply."
                                     from: 0.0
                                     to: 24.0
                                     stepSize: 0.1
@@ -917,6 +931,7 @@ Item {
 
                                 StudioParameterSlider {
                                     objectName: "compressorAttackSlider"
+                                    interactionHint: "Adjust how quickly compression engages. Drag and release to apply."
                                     from: 0.1
                                     to: 500.0
                                     stepSize: 0.1
@@ -949,6 +964,7 @@ Item {
 
                                 StudioParameterSlider {
                                     objectName: "compressorReleaseSlider"
+                                    interactionHint: "Adjust how quickly compression recovers. Drag and release to apply."
                                     from: 1.0
                                     to: 5000.0
                                     stepSize: 1.0
@@ -983,6 +999,7 @@ Item {
 
                                 StudioParameterSlider {
                                     objectName: "compressorRmsTimeSlider"
+                                    interactionHint: "Adjust the RMS detector averaging time. Drag and release to apply."
                                     from: 1.0
                                     to: 500.0
                                     stepSize: 0.1
@@ -1006,6 +1023,7 @@ Item {
                                     objectName: "compressorLookAheadField"
                                     compactFieldWidth: root.compactNumericFieldWidth
                                     fieldName: "lookAheadMs"
+                                    emptyCommitsZero: true
                                     labelText: "LOOKAHEAD"
                                     unitText: "ms"
                                     rawText: root.viewModel ? root.viewModel.lookAheadText : "5.0"
@@ -1016,6 +1034,7 @@ Item {
 
                                 StudioParameterSlider {
                                     objectName: "compressorLookAheadSlider"
+                                    interactionHint: "Adjust compressor look-ahead time. Drag and release to apply."
                                     from: 0.0
                                     to: 20.0
                                     stepSize: 0.1
@@ -1037,6 +1056,7 @@ Item {
                                     objectName: "compressorMixField"
                                     compactFieldWidth: root.compactNumericFieldWidth
                                     fieldName: "mixPercent"
+                                    emptyCommitsZero: true
                                     labelText: "MIX"
                                     unitText: "%"
                                     rawText: root.viewModel ? root.viewModel.mixPercentText : "100.0"
@@ -1047,6 +1067,7 @@ Item {
 
                                 StudioParameterSlider {
                                     objectName: "compressorMixSlider"
+                                    interactionHint: "Adjust the wet/dry compression balance. Drag and release to apply."
                                     from: 0.0
                                     to: 100.0
                                     stepSize: 0.5
@@ -1068,6 +1089,7 @@ Item {
                                     objectName: "compressorMakeupField"
                                     compactFieldWidth: root.compactNumericFieldWidth
                                     fieldName: "makeupGainDb"
+                                    emptyCommitsZero: true
                                     labelText: "MAKE-UP"
                                     unitText: "dB"
                                     rawText: root.viewModel ? root.viewModel.makeupGainText : "0.0"
@@ -1078,6 +1100,7 @@ Item {
 
                                 StudioParameterSlider {
                                     objectName: "compressorMakeupSlider"
+                                    interactionHint: "Adjust the output makeup gain. Drag and release to apply."
                                     from: -24.0
                                     to: 24.0
                                     stepSize: 0.1

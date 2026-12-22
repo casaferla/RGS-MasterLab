@@ -7,6 +7,10 @@ Item {
     objectName: "inputGainEditor"
 
     property var viewModel: null
+    property var linkedModule: null
+    readonly property var linkedValues: linkedModule ? linkedModule.linkedParameters : ({})
+    readonly property bool linkedAvailable: !!linkedModule && !!linkedValues.instanceId
+        && Number.isFinite(linkedValues.gainDb)
     property bool showLocalValidation: true
     // Escape cancels the local numeric draft before the host returns
     // keyboard focus to the selected DSP-chain row (M12 smoke contract).
@@ -20,18 +24,32 @@ Item {
     readonly property color borderDark: "#1E354A"
     readonly property color panelBg: "#0B1824"
 
-    readonly property double currentGainDb: root.viewModel ? root.viewModel.gainDb : 0.0
-    readonly property string currentGainText: root.viewModel ? root.viewModel.gainDbText : "0.0"
-    readonly property string draftGainText: root.viewModel ? root.viewModel.draftGainDbText : "0.0"
+    readonly property double currentGainDb: linkedModule
+        ? (linkedAvailable ? linkedValues.gainDb : 0.0) : (root.viewModel ? root.viewModel.gainDb : 0.0)
+    readonly property string currentGainText: linkedModule
+        ? (linkedAvailable ? currentGainDb.toFixed(3) : "—") : (root.viewModel ? root.viewModel.gainDbText : "0.000")
+    readonly property string draftGainText: linkedModule ? currentGainText
+        : (root.viewModel ? root.viewModel.draftGainDbText : "0.000")
     readonly property bool editingNumeric: gainInput.activeFocus
 
     function commitNumericDraft() {
-        if (root.viewModel) root.viewModel.setGainDbText(gainInput.text)
+        if (root.linkedModule || !root.viewModel) return false
+        // Focus alone is never a numerical edit of a rounded projection.
+        if (!gainInput.userEdited) return !root.hasError
+        // Empty means zero only at the dirty commit seam.
+        const token = gainInput.text.length === 0 ? "0" : gainInput.text.trim()
+        const normalized = /^[+-]?(?:\d+,\d*|,\d+)$/.test(token)
+            ? token.replace(",", ".") : token
+        const accepted = root.viewModel.setGainDbText(normalized)
+        gainInput.userEdited = false
+        gainInput.text = root.draftGainText
+        return accepted
     }
     function cancelNumericDraft() {
-        if (!root.viewModel) return
-        // A no-op commit clears field-local validation without preview/undo.
-        root.viewModel.setGainDbText(root.currentGainText)
+        if (root.linkedModule || !root.viewModel) return
+        // Cancel uses the exact native value, not its rounded display.
+        gainInput.userEdited = false
+        root.viewModel.setGainDb(root.currentGainDb)
         gainInput.text = root.currentGainText
     }
     readonly property string validationErrorText: root.viewModel ? root.viewModel.validationError : ""
@@ -42,32 +60,7 @@ Item {
         anchors.margins: 20
         spacing: 16
 
-        // Header Action Bar
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            Item { Layout.fillWidth: true }
-
-            // Reset to Default Button
-            StudioButton {
-                id: resetButton
-                objectName: "resetGainButton"
-                text: "Reset to Default (0.0 dB)"
-                minimumControlWidth: 160
-                enabled: root.viewModel !== null
-                onClicked: if (root.viewModel) root.viewModel.resetToDefault()
-                Accessible.name: "Reset Input Gain to 0.0 dB"
-                ToolTip.text: "Reset gain to canonical 0.0 dB"
-                ToolTip.visible: (hovered) && stationaryTooltipDwell1.ready
-                ToolTip.delay: 0
-                StudioTooltipDwell {
-                    id: stationaryTooltipDwell1
-                    anchors.fill: parent
-                }
-            }
-        }
-
+        // Reset moved to the shared fixed 2x2 header utility cluster.
         // Center Panel: Large Display, Slider, Direct Numeric Input
         Rectangle {
             id: mainPanel
@@ -79,7 +72,14 @@ Item {
             border.width: 1
             radius: 8
 
+            Text {
+                anchors.centerIn: parent
+                visible: !!root.linkedModule && !root.linkedAvailable
+                text: "Linked DSP unavailable"
+                color: root.textSecondary
+            }
             ColumnLayout {
+                visible: !root.linkedModule || root.linkedAvailable
                 anchors.fill: parent
                 anchors.margins: 24
                 spacing: 20
@@ -90,7 +90,7 @@ Item {
                     spacing: 4
 
                     Text {
-                        text: "INPUT GAIN"
+                        text: root.linkedModule ? "MATCH GAIN · REF LINKED" : "INPUT GAIN"
                         color: root.textSecondary
                         font.family: "Segoe UI"
                         font.pixelSize: 11
@@ -154,12 +154,20 @@ Item {
                     Slider {
                         id: gainSlider
                         objectName: "gainSlider"
+                        ToolTip.text: root.linkedModule ? "Reference-linked gain (read only)"
+                            : "Adjust input gain in 0.1 dB steps. Release to apply."
+                        ToolTip.visible: gainSliderDwell.ready
+                        ToolTip.delay: 0
+                        StudioTooltipDwell {
+                            id: gainSliderDwell
+                            anchors.fill: parent
+                        }
                         Layout.fillWidth: true
                         from: -24.0
                         to: 24.0
-                        stepSize: 0.1
+                        stepSize: root.linkedModule ? 0 : 0.1
                         value: root.currentGainDb
-                        enabled: root.viewModel !== null
+                        enabled: !root.linkedModule && root.viewModel !== null
                         activeFocusOnTab: true
 
                         Binding {
@@ -199,7 +207,7 @@ Item {
                                         (root.currentGainDb + steps * 0.1) * 10) / 10
                                     next = Math.max(gainSlider.from,
                                                     Math.min(gainSlider.to, next))
-                                    if (next !== root.currentGainDb && root.viewModel) {
+                                    if (!root.linkedModule && next !== root.currentGainDb && root.viewModel) {
                                         gainSlider.pendingGainDb = next
                                         // Existing undo and preview; never
                                         // commit sub-detent high-resolution ticks.
@@ -212,7 +220,7 @@ Item {
 
                         onMoved: {
                             pendingGainDb = gainSlider.value
-                            if (!gainSlider.pressed && root.viewModel) {
+                            if (!root.linkedModule && !gainSlider.pressed && root.viewModel) {
                                 root.viewModel.setGainDb(pendingGainDb)
                             }
                         }
@@ -220,7 +228,7 @@ Item {
                         onPressedChanged: {
                             if (gainSlider.pressed) {
                                 pendingGainDb = gainSlider.value
-                            } else if (root.viewModel) {
+                            } else if (!root.linkedModule && root.viewModel) {
                                 root.viewModel.setGainDb(pendingGainDb)
                             }
                         }
@@ -322,7 +330,10 @@ Item {
                             verticalAlignment: TextInput.AlignVCenter
                             horizontalAlignment: TextInput.AlignRight
 
+                            property bool userEdited: false
                             text: root.draftGainText
+                            Binding { target: gainInput; property: "text"; value: root.draftGainText; when: !gainInput.activeFocus }
+                            onTextEdited: userEdited = true
                             font.family: "Consolas"
                             font.pixelSize: 16
                             color: root.hasError ? root.error : root.textPrimary
@@ -330,7 +341,10 @@ Item {
                             selectionColor: "#4000C8FF"
                             selectedTextColor: root.textPrimary
                             activeFocusOnTab: true
-                            property string interactionHint: "Drag the slider above to adjust\nEnter to apply • Esc to cancel"
+                            readOnly: !!root.linkedModule
+                            property string interactionHint: root.linkedModule
+                                ? (root.linkedAvailable ? "Exact linked gain: " + String(root.currentGainDb) + " dB (read only)" : "Unavailable")
+                                : "Drag the slider above to adjust\nClear and commit for 0 dB • Enter to apply • Esc to cancel"
 
                             HoverHandler {
                                 id: gainInputHover
@@ -350,11 +364,11 @@ Item {
                             // preview before the user has finished entering a value.
                             // Enter/Return commits the complete text exactly once.
                             Keys.onReturnPressed: function(event) {
-                                root.commitNumericDraft()
+                                if (root.commitNumericDraft()) root.forceActiveFocus(Qt.OtherFocusReason)
                                 event.accepted = true
                             }
                             Keys.onEnterPressed: function(event) {
-                                root.commitNumericDraft()
+                                if (root.commitNumericDraft()) root.forceActiveFocus(Qt.OtherFocusReason)
                                 event.accepted = true
                             }
                             Keys.onEscapePressed: function(event) {
@@ -362,8 +376,15 @@ Item {
                                 root.escapeToChainRequested()
                                 event.accepted = true
                             }
+                            function selectAcquiredValue() {
+                                if (activeFocus && enabled && !readOnly) selectAll()
+                            }
                             onActiveFocusChanged: {
-                                if (!activeFocus) root.commitNumericDraft()
+                                if (activeFocus) {
+                                    userEdited = false
+                                    text = root.draftGainText
+                                    Qt.callLater(selectAcquiredValue)
+                                } else root.commitNumericDraft()
                             }
 
                             Accessible.name: "Input Gain numeric text input field"

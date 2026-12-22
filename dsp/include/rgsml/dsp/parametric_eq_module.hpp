@@ -34,6 +34,7 @@ public:
         const DspProcessContext& context) override;
 
 private:
+    friend class MultiBandEqModule;
     struct Impl;
 
     explicit ParametricEqModule(std::unique_ptr<Impl> impl) noexcept;

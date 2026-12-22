@@ -4,9 +4,13 @@
 #include <rgsml/audio/monitoring_frame_map.hpp>
 #include <rgsml/audio/monitoring_rate_memory_advisor.hpp>
 #include <rgsml/core/audio_playback_service.hpp>
+#include <rgsml/core/alternating_loop_clock.hpp>
 #include <rgsml/platform/windows/windows_consumed_output_prefix.hpp>
 
+#include <array>
+#include <atomic>
 #include <memory>
+#include <limits>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -20,7 +24,10 @@ namespace rgsml::audio {
 struct MonitoringPcmCandidate;
 }
 
+namespace rgsml::app::internal { class RpPrivateWindowsStoppedReview; }
+
 namespace rgsml::platform::windows {
+namespace internal { struct StoppedPairQualification; class StoppedPairQualificationAccess; }
 
 // PRIVATE monitor commands use MASTER coordinates; one explicit operation
 // includes owner checking on the Windows audio worker thread. These are not
@@ -42,6 +49,237 @@ struct MonitoringAsyncDevicePlan final {
     std::string opaque_endpoint_id;
 };
 
+// Private paired intervention route. Token is issued by the serialized
+// service on each installation, not by QML; never a RealizationId.
+enum class InterventionTransportAction {
+    PLAY,PAUSE,STOP,SEEK,SET_LOOP,SET_POLICY,SET_AUTOMATIC,TOGGLE_ARM,RETIRE
+};
+struct InterventionTransportRequest final {
+    InterventionTransportAction action{InterventionTransportAction::STOP};
+    core::FrameIndex frame{0};
+    std::optional<core::FrameRange> loop;
+    bool automatic{true};
+    core::AlternatingLoopClock::Arm arm{core::AlternatingLoopClock::Arm::with_intervention};
+};
+// Actual negotiated, private finite A/B route identity. This is a
+// software endpoint/format observation, never physical DC protection.
+enum class InterventionDeviceEncoding : std::uint8_t { pcm_s16, ieee_f32 };
+struct InterventionDeviceBinding final {
+    std::uint64_t installation{};
+    std::string opaque_endpoint_id;
+    int preferred_rate_hz{}, device_rate_hz{}, channels{};
+    InterventionDeviceEncoding encoding{InterventionDeviceEncoding::pcm_s16};
+    double common_gain{};
+    bool qualification_only{false}; // never a physical endpoint observation
+    bool operator==(const InterventionDeviceBinding&)const=default;
+    [[nodiscard]] bool well_formed()const noexcept{
+        return installation!=0&&!opaque_endpoint_id.empty()&&preferred_rate_hz>0&&device_rate_hz>0&&
+            (channels==1||channels==2)&&common_gain>0.0&&common_gain<=1.0&&
+            (encoding==InterventionDeviceEncoding::pcm_s16||encoding==InterventionDeviceEncoding::ieee_f32);
+    }
+};
+struct InterventionTransportSnapshot final {
+    core::PlaybackSnapshot transport;
+    std::optional<core::AlternatingLoopClock::Arm> consumed_arm;
+    bool automatic;
+    bool policy_pending{false};
+    bool with_consumed{false},without_consumed{false};
+    std::optional<core::AlternatingLoopClock::Arm> selected_finite_arm;
+    std::optional<InterventionDeviceBinding> finite_device{};
+    // Opt-in protected loop observation; never a finite/consent receipt.
+    std::optional<InterventionDeviceBinding> protected_loop_device{};
+};
+
+// Read-only software observation of the empty worker and its last issued
+// pair serial. Not a device negotiation, install token or play permit.
+struct InterventionParkedReadback final {
+    core::PlaybackSnapshot transport;
+    std::uint64_t last_installation{};
+    bool operator==(const InterventionParkedReadback&)const=default;
+};
+
+// Read-only negotiated native endpoint before installation, stamped with
+// the exact parked worker observation. No queue, token or PLAY authority.
+struct InterventionStoppedEndpointPlan final {
+    InterventionParkedReadback parked;
+    std::string opaque_endpoint_id;
+    int preferred_rate_hz{},native_rate_hz{},channels{};
+    InterventionDeviceEncoding encoding{InterventionDeviceEncoding::pcm_s16};
+    double common_gain{};
+    bool qualification_only{false};
+    bool operator==(const InterventionStoppedEndpointPlan&)const=default;
+    [[nodiscard]] bool well_formed()const noexcept{
+        return !opaque_endpoint_id.empty()&&preferred_rate_hz>0&&native_rate_hz>0&&
+            (channels==1||channels==2)&&common_gain>0.0&&common_gain<=1.0&&
+            (encoding==InterventionDeviceEncoding::pcm_s16||encoding==InterventionDeviceEncoding::ieee_f32);
+    }
+    [[nodiscard]] bool matches(const InterventionDeviceBinding& d)const noexcept{
+        return well_formed()&&d.well_formed()&&
+            parked.last_installation!=(std::numeric_limits<std::uint64_t>::max)()&&
+            d.installation==parked.last_installation+1U&&d.opaque_endpoint_id==opaque_endpoint_id&&
+            d.preferred_rate_hz==preferred_rate_hz&&d.device_rate_hz==native_rate_hz&&
+            d.channels==channels&&d.encoding==encoding&&d.common_gain==common_gain&&
+            d.qualification_only==qualification_only;
+    }
+};
+
+namespace internal {
+// The same non-audible lifetime predicate is used by the native worker
+// and its deterministic tests. It cannot issue an installation permit.
+struct NativePairPrerequisites final {
+    enum Index : std::size_t {
+        chain_owner, transport_generation, transport_grant, preflight_generation,
+        pair_generation, prefix_generation, render_grant, review_grant, count
+    };
+    using Weak=std::weak_ptr<const void>;
+    std::array<Weak,count> leases{};
+    [[nodiscard]] static bool same_owner(const Weak& a,const Weak& b)noexcept{
+        return !a.owner_before(b)&&!b.owner_before(a);
+    }
+    [[nodiscard]] bool live()const noexcept{
+        for(const auto& lease:leases)if(lease.expired())return false;
+        return true;
+    }
+    [[nodiscard]] bool independent_external(const Weak& external)const noexcept{
+        if(external.expired())return false;
+        for(const auto& lease:leases)if(same_owner(lease,external))return false;
+        return true;
+    }
+};
+// Monotonic software revocation. A retained strong identity cannot keep
+// a revoked decision live. Consumers receive only a const latch.
+class NativeRevocationLatch final {
+public:
+    [[nodiscard]] bool live()const noexcept{return !revoked_.load(std::memory_order_acquire);}
+    void revoke()noexcept{revoked_.store(true,std::memory_order_release);}
+private:
+    std::atomic<bool> revoked_{false};
+};
+// Four independent weak identities: two external issuers and two
+// per-observation grants. This is a predicate, never an authority issuer.
+struct NativeExternalIdentities final {
+    using Weak=NativePairPrerequisites::Weak;
+    Weak protection, audition, protection_issuer, audition_issuer;
+    using Latch=std::shared_ptr<const NativeRevocationLatch>;
+    Latch protection_validity{},audition_validity{},composition_validity{};
+    [[nodiscard]] bool decisions_live()const noexcept{
+        return (!protection_validity||protection_validity->live())&&
+            (!audition_validity||audition_validity->live())&&
+            (!composition_validity||composition_validity->live());
+    }
+    // Raw envelopes remain useful for software diagnostics, but a native
+    // installation requires all three independently revocable decisions.
+    [[nodiscard]] bool complete_validity()const noexcept{
+        return protection_validity&&audition_validity&&composition_validity&&decisions_live();
+    }
+    [[nodiscard]] std::array<Weak,4> leases()const noexcept{
+        return {protection,audition,protection_issuer,audition_issuer};
+    }
+    [[nodiscard]] bool independent()const noexcept{
+        if(!decisions_live())return false;
+        const auto all=leases();
+        for(std::size_t i=0;i<all.size();++i){
+            if(all[i].expired())return false;
+            for(std::size_t j=0;j<i;++j)
+                if(NativePairPrerequisites::same_owner(all[i],all[j]))return false;
+        }
+        return decisions_live();
+    }
+    [[nodiscard]] bool native_eligible()const noexcept{
+        if(!complete_validity()||!independent())return false;
+        const std::array<Weak,3> validity{protection_validity,audition_validity,composition_validity};
+        const auto all=leases();
+        for(std::size_t i=0;i<validity.size();++i){
+            for(const auto& lease:all)
+                if(NativePairPrerequisites::same_owner(validity[i],lease))return false;
+            for(std::size_t j=0;j<i;++j)
+                if(NativePairPrerequisites::same_owner(validity[i],validity[j]))return false;
+        }
+        return decisions_live();
+    }
+    [[nodiscard]] bool matches(const NativeExternalIdentities& other)const noexcept{
+        if(!independent()||!other.independent())return false;
+        const auto same_latch=[](const Latch& a,const Latch& b){
+            return a==b&&!a.owner_before(b)&&!b.owner_before(a);
+        };
+        if(!same_latch(protection_validity,other.protection_validity)||
+           !same_latch(audition_validity,other.audition_validity)||
+           !same_latch(composition_validity,other.composition_validity))return false;
+        const auto a=leases(),b=other.leases();
+        for(std::size_t i=0;i<a.size();++i)
+            if(!NativePairPrerequisites::same_owner(a[i],b[i]))return false;
+        return decisions_live()&&other.decisions_live();
+    }
+};
+// Testable non-issuing lifetime state shared by the actual native
+// permit. No endpoint, PCM, worker token, or play command is exposed.
+class NativePairLifetime final {
+public:
+    using Weak=NativePairPrerequisites::Weak;
+    NativePairLifetime(Weak protection,Weak audition,NativePairPrerequisites prerequisites)
+        :protection_(std::move(protection)),audition_(std::move(audition)),
+         prerequisites_(std::move(prerequisites)){}
+    [[nodiscard]] static bool independent(const Weak& protection,const Weak& audition)noexcept{
+        return !protection.expired()&&!audition.expired()&&
+            !NativePairPrerequisites::same_owner(protection,audition);
+    }
+    [[nodiscard]] bool live()const noexcept{
+        return !revoked_.load(std::memory_order_acquire)&&independent(protection_,audition_)&&
+            prerequisites_.live()&&prerequisites_.independent_external(protection_)&&
+            prerequisites_.independent_external(audition_);
+    }
+    [[nodiscard]] bool matches_external(const Weak& protection,const Weak& audition)const noexcept{
+        return live()&&independent(protection,audition)&&
+            NativePairPrerequisites::same_owner(protection_,protection)&&
+            NativePairPrerequisites::same_owner(audition_,audition);
+    }
+    void revoke()noexcept{revoked_.store(true,std::memory_order_release);}
+private:
+    const Weak protection_,audition_;
+    const NativePairPrerequisites prerequisites_;
+    std::atomic<bool> revoked_{false};
+};
+// Private capability for a fresh native-endpoint review installation.
+// The two grants must come from independent external authorities. No
+// issuer is registered in Product and the permit never represents repair
+// consent or proof of analog protection/acoustic playback.
+class NativePairAuthority final {
+public:
+    NativePairAuthority(const NativePairAuthority&)=delete;
+    NativePairAuthority& operator=(const NativePairAuthority&)=delete;
+    [[nodiscard]] const InterventionStoppedEndpointPlan& plan()const noexcept{return plan_;}
+    [[nodiscard]] bool geometry_matches(const std::optional<core::FrameRange>& loop,
+        core::AlternatingLoopClock::Arm initial,bool automatic,bool protectedLoop)const noexcept{
+        return loop==loop_&&protectedLoop==loop_.has_value()&&automatic==loop_.has_value()&&
+            initial==core::AlternatingLoopClock::Arm::without_intervention;
+    }
+    [[nodiscard]] static bool independent(const std::weak_ptr<const void>& protection,
+        const std::weak_ptr<const void>& audition)noexcept{
+        return NativePairLifetime::independent(protection,audition);
+    }
+    [[nodiscard]] bool live()const noexcept{
+        return plan_.well_formed()&&!plan_.qualification_only&&external_.native_eligible()&&
+            lifetime_.live()&&issuerLifetime_.live();
+    }
+    [[nodiscard]] bool matches_external(const NativeExternalIdentities& external)const noexcept{
+        return live()&&external.native_eligible()&&external_.matches(external);
+    }
+    void revoke()noexcept{lifetime_.revoke();}
+private:
+    friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;
+    NativePairAuthority(InterventionStoppedEndpointPlan plan,
+        NativeExternalIdentities external,NativePairPrerequisites ownerPrerequisites,
+        std::optional<core::FrameRange> loop)
+        :plan_(std::move(plan)),loop_(std::move(loop)),external_(std::move(external)),
+         lifetime_(external_.protection,external_.audition,ownerPrerequisites),
+         issuerLifetime_(external_.protection_issuer,external_.audition_issuer,std::move(ownerPrerequisites)){}
+    const InterventionStoppedEndpointPlan plan_;
+    const std::optional<core::FrameRange> loop_;
+    const NativeExternalIdentities external_;
+    NativePairLifetime lifetime_,issuerLifetime_;
+};
+}
+
 // Windows owner-thread adapter for the frozen playback control-plane port.
 // Qt Multimedia and native device state are hidden in the implementation.
 class WindowsAudioPlaybackService final : public core::IAudioPlaybackService {
@@ -59,6 +297,40 @@ public:
     // Windows-specific borrowed canonical-PCM seam. The caller must keep the
     // backing AudioBuffer alive until clear() returns.
     [[nodiscard]] core::Status prepare_pcm(audio::AudioBufferView source);
+    // Same worker-side software geometry/empty-owner checks as pair
+    // installation. No endpoint query, queue, PCM copy or state mutation.
+    [[nodiscard]] core::Result<InterventionParkedReadback> preflight_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,bool protectLoopDevice) const;
+    // Read-only native endpoint negotiation, bound to the exact parked
+    // worker. The isolated test backend returns a separately tagged plan.
+    [[nodiscard]] core::Result<InterventionStoppedEndpointPlan> probe_stopped_intervention_endpoint(
+        const InterventionParkedReadback& expected,const audio::AudioFormat& format,double gain) const;
+    // Requires an already retired ordinary transport and two owned views.
+    // Product owner must authenticate recipe and leases beforehand.
+    // The optional parked readback selects a stricter, stopped-only route:
+    // native-rate binding, no ordinary snapshot, and exact-owner RETIRE
+    // only. It is not consent, PLAY authority or a reusable permit.
+    [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic=true,double commonGain=1.0,bool protectLoopDevice=false,
+        std::optional<InterventionParkedReadback> expectedStoppedOnly=std::nullopt,
+        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint=std::nullopt);
+    [[nodiscard]] core::Status control_intervention_if_owned(
+        std::uint64_t expected,InterventionTransportRequest request);
+    [[nodiscard]] core::Result<InterventionTransportSnapshot>
+    intervention_snapshot_if_owned(std::uint64_t expected) const;
+    // Private upstream-stage liveness: exact non-audible STOPPED owner,
+    // independent of endpoint health. Never a device or consent witness.
+    [[nodiscard]] core::Status verify_stopped_intervention_owner(std::uint64_t expected);
+    // Read-only qualification of the last successfully retired finite
+    // installation, with no PCM or ordinary transport authority.
+    [[nodiscard]] core::Status revalidate_retired_intervention_device(
+        const InterventionDeviceBinding& expected);
     [[nodiscard]] core::Status prepare_pcm(
         audio::AudioBufferView source,
         std::shared_ptr<const void> lifetime,
@@ -186,6 +458,40 @@ public:
     void attach_analyzer(analysis::LiveSpectrumAnalyzer* analyzer);
 
 private:
+    friend class internal::StoppedPairQualificationAccess;
+    friend class rgsml::app::internal::RpPrivateWindowsStoppedReview;
+    [[nodiscard]] core::Status revoke_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token);
+    [[nodiscard]] core::Status verify_active_qualification_owner(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token);
+    [[nodiscard]] core::Result<std::uint64_t> prepare_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,const InterventionStoppedEndpointPlan& expected);
+    [[nodiscard]] core::Status control_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,InterventionTransportRequest request);
+    [[nodiscard]] core::Status advance_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,std::uint64_t frames);
+    // Private application adapter only: no ordinary transport port,
+    // manual laboratory clock, or retired physical comparison authority.
+    [[nodiscard]] core::Result<std::uint64_t> prepare_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,const InterventionStoppedEndpointPlan& expected);
+    [[nodiscard]] core::Status verify_native_active_review_owner(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token);
+    [[nodiscard]] core::Status revoke_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token);
+    [[nodiscard]] core::Status control_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token,
+        InterventionTransportRequest request);
+    explicit WindowsAudioPlaybackService(std::shared_ptr<internal::StoppedPairQualification> qualification);
     class Impl;
     std::unique_ptr<Impl> impl_;
 };

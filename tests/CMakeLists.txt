@@ -125,6 +125,14 @@ set_tests_properties(rgsml_master_output_rate_state_tests PROPERTIES
 
 qt_add_executable(rgsml_project_session_tests
     integration/app/test_project_session.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/rp_offline_scan_view_model.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/internal/rp_private_review_product_port.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/internal/rp_private_review_gui_binding.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/internal/rp_private_review_gui_binding.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/internal/rp_private_offline_gui_binding.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/internal/rp_private_offline_gui_binding.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/automatch_view_model.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/automatch_view_model.hpp
     ${CMAKE_SOURCE_DIR}/app/src/project_session_view_model.cpp
     ${CMAKE_SOURCE_DIR}/app/src/project_session_view_model.hpp
     ${CMAKE_SOURCE_DIR}/app/src/master_output_rate_state.cpp
@@ -162,6 +170,10 @@ qt_add_executable(rgsml_project_session_tests
 # M19–M21 real Product owners use the original M20 canonical spectral
 # geometry through the private, non-GUI implementation adapter.
 target_include_directories(rgsml_project_session_tests PRIVATE
+    # Internal isolated worker factory is test-only; no Product registration.
+    ${CMAKE_SOURCE_DIR}/platform/windows/src/internal
+    # Match the actual Product target's canonical M12 readback dependency.
+    ${CMAKE_SOURCE_DIR}/project/src/internal
     ${CMAKE_SOURCE_DIR}/app/src
     ${CMAKE_SOURCE_DIR}/analysis/src
     ${CMAKE_SOURCE_DIR}/audio/src/internal)
@@ -171,9 +183,21 @@ target_compile_definitions(rgsml_project_session_tests PRIVATE
     RGSML_M22_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
 )
 target_link_libraries(rgsml_project_session_tests PRIVATE
-    rgsml_project rgsml_render rgsml_platform rgsml_ui Qt6::Core Qt6::Test)
+    rgsml_project rgsml_render rgsml_platform rgsml_ui rgsml_uiplugin
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+# Native integration is a large template-heavy translation unit.
+# MSVC's ordinary COFF section limit is insufficient (CI #49 C1128).
+# This is a test-only object format switch, not a DSP or FP option.
+if(MSVC)
+    target_compile_options(rgsml_project_session_tests PRIVATE /bigobj)
+    # CI209 QtTest exception 0xc00000fd during full-track setup.
+    # Reserve 8 MiB for the large integration harness, not the Product.
+    # Keep compiler warnings, native gates and DSP options unchanged.
+    target_link_options(rgsml_project_session_tests PRIVATE /STACK:8388608)
+endif()
 rgsml_apply_project_warnings(rgsml_project_session_tests)
-add_test(NAME rgsml_project_session_tests COMMAND rgsml_project_session_tests)
+add_test(NAME rgsml_project_session_tests COMMAND rgsml_project_session_tests
+    -o "${CMAKE_CURRENT_BINARY_DIR}/project-session-qtest.txt,txt")
 set_tests_properties(rgsml_project_session_tests PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     LABELS "project;app")
@@ -505,6 +529,18 @@ set_tests_properties(rgsml_source_selection_tests PROPERTIES
     LABELS "platform;source_resource"
 )
 
+# Isolated interaction regression, using the genuine shared QML controls.
+qt_add_executable(rgsml_numeric_focus_tests
+    ui_smoke/test_numeric_focus.cpp)
+target_link_libraries(rgsml_numeric_focus_tests PRIVATE
+    rgsml_ui rgsml_uiplugin Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+rgsml_apply_project_warnings(rgsml_numeric_focus_tests)
+add_test(NAME rgsml_numeric_focus_tests COMMAND rgsml_numeric_focus_tests)
+set_tests_properties(rgsml_numeric_focus_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QML2_IMPORT_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>/../qml"
+    LABELS "ui_smoke;numeric_focus")
+
 qt_add_executable(rgsml_source_metadata_panel_smoke
     ui_smoke/test_source_metadata_panel.cpp
     ${CMAKE_SOURCE_DIR}/app/src/prepare_memory_advice_view_model.cpp
@@ -603,6 +639,8 @@ qt_add_executable(rgsml_playback_support_tests
 
 qt_add_executable(rgsml_audition_source_selector_tests
     unit/app/test_audition_source_selector.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/source_selection_view_model.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/source_selection_view_model.hpp
     ${CMAKE_SOURCE_DIR}/app/src/audition_source_selector.cpp
     ${CMAKE_SOURCE_DIR}/app/src/audition_source_selector.hpp
     ${CMAKE_SOURCE_DIR}/app/src/audition_region_view_model.cpp
@@ -619,10 +657,15 @@ target_include_directories(rgsml_audition_source_selector_tests
 target_link_libraries(rgsml_audition_source_selector_tests
     PRIVATE
         rgsml_render
+        rgsml_project
         rgsml_platform
         Qt6::Core
         Qt6::Test
 )
+# Large private native owner fixtures exceed the standard MSVC COFF section limit.
+if(MSVC)
+    target_compile_options(rgsml_audition_source_selector_tests PRIVATE /bigobj)
+endif()
 rgsml_apply_project_warnings(rgsml_audition_source_selector_tests)
 add_test(
     NAME rgsml_audition_source_selector_tests
@@ -880,6 +923,13 @@ set_tests_properties(rgsml_playback_device_probe PROPERTIES
 )
 
 foreach(dsp_test IN ITEMS
+    dynamic_eq_parameters
+    dynamic_eq_c01_coefficients
+    dynamic_eq_c01_engine
+    dynamic_eq_imodule
+    transient_shaper_imodule
+    dynamic_eq_static_equivalence
+    dynamic_eq_perf_measure
     module_descriptor
     module_registry
     processing_chain
@@ -1161,6 +1211,28 @@ set_tests_properties(rgsml_stereo_ms_parameters_tests PROPERTIES
     LABELS "dsp;stereo_ms;parameters"
 )
 
+qt_add_executable(rgsml_dc_observation_tests
+    unit/dsp/test_dc_observation.cpp
+)
+target_link_libraries(rgsml_dc_observation_tests PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_dc_observation_tests)
+add_test(NAME rgsml_dc_observation_tests COMMAND rgsml_dc_observation_tests)
+set_tests_properties(rgsml_dc_observation_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "dsp;rp;dc"
+)
+
+qt_add_executable(rgsml_dc_correction_tests
+    unit/dsp/test_dc_correction.cpp
+)
+target_link_libraries(rgsml_dc_correction_tests PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_dc_correction_tests)
+add_test(NAME rgsml_dc_correction_tests COMMAND rgsml_dc_correction_tests)
+set_tests_properties(rgsml_dc_correction_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "dsp;rp;dc"
+)
+
 qt_add_executable(rgsml_gain_tests
     unit/dsp/test_gain.cpp
 )
@@ -1234,6 +1306,14 @@ target_link_libraries(rgsml_parametric_eq_tests
         Qt6::Test
 )
 rgsml_apply_project_warnings(rgsml_parametric_eq_tests)
+# AutoHeal private header-only references are instantiated in this TU.
+# Qualify them under the same explicit strict FP policy on both OS.
+# This changes test compilation only, not product kernel flags.
+if(MSVC)
+    target_compile_options(rgsml_parametric_eq_tests PRIVATE /fp:strict)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
+    target_compile_options(rgsml_parametric_eq_tests PRIVATE -fno-fast-math -ffp-contract=off)
+endif()
 add_test(NAME rgsml_parametric_eq_tests COMMAND rgsml_parametric_eq_tests)
 set_tests_properties(rgsml_parametric_eq_tests PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
@@ -1305,6 +1385,7 @@ target_include_directories(rgsml_mastering_chain_state_tests
 )
 target_link_libraries(rgsml_mastering_chain_state_tests
     PRIVATE
+        rgsml_project
         rgsml_dsp
         rgsml_core
         rgsml_render
@@ -1362,6 +1443,7 @@ target_include_directories(rgsml_eq_view_model_tests
 )
 target_link_libraries(rgsml_eq_view_model_tests
     PRIVATE
+        rgsml_project
         rgsml_render
         rgsml_dsp
         rgsml_audio
@@ -1391,6 +1473,7 @@ target_include_directories(rgsml_gain_view_model_tests
 )
 target_link_libraries(rgsml_gain_view_model_tests
     PRIVATE
+        rgsml_project
         rgsml_render
         rgsml_dsp
         rgsml_audio
@@ -1418,6 +1501,7 @@ target_include_directories(rgsml_mastering_preview_controller_tests
 )
 target_link_libraries(rgsml_mastering_preview_controller_tests
     PRIVATE
+        rgsml_project
         rgsml_render
         rgsml_dsp
         rgsml_audio
@@ -1447,6 +1531,7 @@ target_include_directories(rgsml_stereo_ms_view_model_tests
 )
 target_link_libraries(rgsml_stereo_ms_view_model_tests
     PRIVATE
+        rgsml_project
         rgsml_render
         rgsml_dsp
         rgsml_audio
@@ -1963,12 +2048,115 @@ set_tests_properties(rgsml_true_peak_measurement_tests PROPERTIES
 
 # L1-M21 typed real M19/M20 producer port into Gold-minus-Current
 # comparison, with no fabricated Phase-6 owner or canonical Gold alignment.
+# L3 opt-in exact full-prefix canonical RenderPreview with Dynamic EQ.
+# C01 is not silently added to the GUI/production DSP package.
+qt_add_executable(rgsml_l3_dynamic_eq_canonical_render_tests
+    unit/app/test_l3_dynamic_eq_canonical_render.cpp)
+target_include_directories(rgsml_l3_dynamic_eq_canonical_render_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src ${CMAKE_SOURCE_DIR}/analysis/src)
+target_link_libraries(rgsml_l3_dynamic_eq_canonical_render_tests PRIVATE
+    rgsml_render rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_dynamic_eq_canonical_render_tests)
+add_test(NAME rgsml_l3_dynamic_eq_canonical_render_tests
+    COMMAND rgsml_l3_dynamic_eq_canonical_render_tests)
+set_tests_properties(rgsml_l3_dynamic_eq_canonical_render_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;dynamic_eq;full_prefix;real_pcm;unit")
+
+# L3-M03 frozen C00 Transient Shaper causal/transactional native oracle.
+qt_add_executable(rgsml_dsp_transient_shaper_c00_tests
+    unit/dsp/test_transient_shaper_c00_engine.cpp)
+target_include_directories(rgsml_dsp_transient_shaper_c00_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/dsp/src)
+target_link_libraries(rgsml_dsp_transient_shaper_c00_tests PRIVATE
+    rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_dsp_transient_shaper_c00_tests)
+add_test(NAME rgsml_dsp_transient_shaper_c00_tests
+    COMMAND rgsml_dsp_transient_shaper_c00_tests)
+set_tests_properties(rgsml_dsp_transient_shaper_c00_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;transient_shaper;math;state;rollback;nonrelease")
+
+# L3-M03 opt-in Product RenderPreview and no-mutation offline trial.
+qt_add_executable(rgsml_l3_transient_shaper_product_tests
+    unit/app/test_l3_transient_shaper_product.cpp)
+target_include_directories(rgsml_l3_transient_shaper_product_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src ${CMAKE_SOURCE_DIR}/analysis/src)
+target_link_libraries(rgsml_l3_transient_shaper_product_tests PRIVATE
+    rgsml_render rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_transient_shaper_product_tests)
+add_test(NAME rgsml_l3_transient_shaper_product_tests
+    COMMAND rgsml_l3_transient_shaper_product_tests)
+set_tests_properties(rgsml_l3_transient_shaper_product_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;transient_shaper;full_prefix;typed;nonrelease")
+
+# L3-M10 native frozen coordinate/tie-order budget policy (not
+# the not-yet-complete 27-feature objective, topology or M13 verification).
+# M05/M06 native read-only REAL M19/M16/M20 feature carrier; no
+# invented Phase6 authoritativeness or complete 27-feature objective.
+qt_add_executable(rgsml_l3_m05m06_real_analysis_port_tests
+    unit/app/test_l3_m05m06_real_analysis_port.cpp)
+target_include_directories(rgsml_l3_m05m06_real_analysis_port_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src ${CMAKE_SOURCE_DIR}/analysis/src)
+target_link_libraries(rgsml_l3_m05m06_real_analysis_port_tests
+    PRIVATE rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m05m06_real_analysis_port_tests)
+add_test(NAME rgsml_l3_m05m06_real_analysis_port_tests
+    COMMAND rgsml_l3_m05m06_real_analysis_port_tests)
+set_tests_properties(rgsml_l3_m05m06_real_analysis_port_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m05;m06;real_pcm;support;nonrelease")
+
+# L3-M07 ACCEPTED_FROZEN static 27-slot rational registry and actual
+# one-ModuleRegistry availability snapshot. M08/M10 fail-closed bridge.
+# L3-M08 frozen numeric Global×Domain Amount and DesiredTarget law,
+# source-independent, no QML or Project persistence.
+qt_add_executable(rgsml_l3_m08_frozen_amount_tests
+    unit/app/test_l3_m08_frozen_amount.cpp)
+target_include_directories(rgsml_l3_m08_frozen_amount_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m08_frozen_amount_tests PRIVATE
+    rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m08_frozen_amount_tests)
+add_test(NAME rgsml_l3_m08_frozen_amount_tests
+    COMMAND rgsml_l3_m08_frozen_amount_tests)
+set_tests_properties(rgsml_l3_m08_frozen_amount_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m08;amount;target;binary64;nonrelease")
+
+qt_add_executable(rgsml_l3_m07_frozen_registry_tests
+    unit/app/test_l3_m07_frozen_registry.cpp)
+target_include_directories(rgsml_l3_m07_frozen_registry_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m07_frozen_registry_tests PRIVATE
+    rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m07_frozen_registry_tests)
+add_test(NAME rgsml_l3_m07_frozen_registry_tests
+    COMMAND rgsml_l3_m07_frozen_registry_tests)
+set_tests_properties(rgsml_l3_m07_frozen_registry_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m07;frozen_registry;availability;m10;nonrelease")
+
+qt_add_executable(rgsml_l3_m10_frozen_coordinate_refiner_tests
+    unit/app/test_l3_m10_frozen_coordinate_refiner.cpp)
+target_include_directories(rgsml_l3_m10_frozen_coordinate_refiner_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m10_frozen_coordinate_refiner_tests
+    PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m10_frozen_coordinate_refiner_tests)
+add_test(NAME rgsml_l3_m10_frozen_coordinate_refiner_tests
+    COMMAND rgsml_l3_m10_frozen_coordinate_refiner_tests)
+set_tests_properties(rgsml_l3_m10_frozen_coordinate_refiner_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m10;determinism;budget;tie;nonrelease")
+
 qt_add_executable(rgsml_m21_real_product_metrics_port_tests
     unit/app/test_m21_real_product_metrics_port.cpp)
 target_include_directories(rgsml_m21_real_product_metrics_port_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/app/src ${CMAKE_SOURCE_DIR}/analysis/src)
 target_link_libraries(rgsml_m21_real_product_metrics_port_tests PRIVATE
-    rgsml_analysis Qt6::Test)
+    rgsml_analysis rgsml_render Qt6::Test)
 rgsml_apply_project_warnings(rgsml_m21_real_product_metrics_port_tests)
 add_test(NAME rgsml_m21_real_product_metrics_port_tests
     COMMAND rgsml_m21_real_product_metrics_port_tests)
@@ -2137,6 +2325,14 @@ set_tests_properties(rgsml_live_spectrum_stress_tests PROPERTIES
 
 qt_add_executable(rgsml_dsp_module_adapter_tests
     unit/app/test_dsp_module_adapter.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/audition_source_selector.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/audition_source_selector.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/audition_region_view_model.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/audition_region_view_model.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/gold_selection_view_model.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/gold_selection_view_model.hpp
+    ${CMAKE_SOURCE_DIR}/app/src/playback_transport_view_model.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/playback_transport_view_model.hpp
     ${CMAKE_SOURCE_DIR}/app/src/dsp_module_adapter.cpp
     ${CMAKE_SOURCE_DIR}/app/src/dsp_module_adapter.hpp
     ${CMAKE_SOURCE_DIR}/app/src/terminal_limiter_state.cpp
@@ -2174,6 +2370,7 @@ target_include_directories(rgsml_compressor_view_model_tests
 )
 target_link_libraries(rgsml_compressor_view_model_tests
     PRIVATE
+        rgsml_project
         rgsml_render
         rgsml_dsp
         rgsml_audio
@@ -2193,6 +2390,8 @@ target_include_directories(rgsml_dsp_module_adapter_tests
 )
 target_link_libraries(rgsml_dsp_module_adapter_tests
     PRIVATE
+        rgsml_platform
+        rgsml_project
         rgsml_render
         rgsml_dsp
         rgsml_audio
@@ -2395,3 +2594,815 @@ foreach(_rgsml_fir_ctest IN LISTS _rgsml_fir_ctests)
         ENVIRONMENT_MODIFICATION
         "RGSML_PLAYBACK_FIR_ROOT=set:${RGSML_PLAYBACK_FIR_BUILD_ROOT}")
 endforeach()
+
+# L3-M09 P04 exact candidate/seed/dependency generation identity.
+# This is pure nonrelease topology evidence, not REF_LINKED/persistence.
+qt_add_executable(rgsml_l3_m09_exact_candidate_dedup_tests
+    unit/app/test_l3_m09_exact_candidate_dedup.cpp)
+target_include_directories(rgsml_l3_m09_exact_candidate_dedup_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m09_exact_candidate_dedup_tests PRIVATE
+    Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m09_exact_candidate_dedup_tests)
+add_test(NAME rgsml_l3_m09_exact_candidate_dedup_tests
+    COMMAND rgsml_l3_m09_exact_candidate_dedup_tests)
+set_tests_properties(rgsml_l3_m09_exact_candidate_dedup_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m09;exact_identity;nonrelease")
+
+# L3-M09 P01 frozen selected-grid Gaussian/contiguous-action seed helpers.
+qt_add_executable(rgsml_l3_m09_frozen_gaussian_grid_tests
+    unit/app/test_l3_m09_frozen_gaussian_grid.cpp)
+target_include_directories(rgsml_l3_m09_frozen_gaussian_grid_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m09_frozen_gaussian_grid_tests PRIVATE
+    Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m09_frozen_gaussian_grid_tests)
+add_test(NAME rgsml_l3_m09_frozen_gaussian_grid_tests
+    COMMAND rgsml_l3_m09_frozen_gaussian_grid_tests)
+set_tests_properties(rgsml_l3_m09_frozen_gaussian_grid_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m09;gaussian;nonrelease")
+
+# L3-M09 P02 frozen Macro compressor reduction and native Type7 seed.
+qt_add_executable(rgsml_l3_m09_p02_macro_reduction_tests
+    unit/app/test_l3_m09_p02_macro_reduction.cpp)
+target_include_directories(rgsml_l3_m09_p02_macro_reduction_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m09_p02_macro_reduction_tests PRIVATE
+    Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m09_p02_macro_reduction_tests)
+add_test(NAME rgsml_l3_m09_p02_macro_reduction_tests
+    COMMAND rgsml_l3_m09_p02_macro_reduction_tests)
+set_tests_properties(rgsml_l3_m09_p02_macro_reduction_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m09;macro;nonrelease")
+
+# L3-M09 P03 frozen Stereo/Mono-Bass structural modes and low seed.
+qt_add_executable(rgsml_l3_m09_p03_stereo_low_seed_tests
+    unit/app/test_l3_m09_p03_stereo_low_seed.cpp)
+target_include_directories(rgsml_l3_m09_p03_stereo_low_seed_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m09_p03_stereo_low_seed_tests PRIVATE
+    Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m09_p03_stereo_low_seed_tests)
+add_test(NAME rgsml_l3_m09_p03_stereo_low_seed_tests
+    COMMAND rgsml_l3_m09_p03_stereo_low_seed_tests)
+set_tests_properties(rgsml_l3_m09_p03_stereo_low_seed_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m09;stereo;nonrelease")
+
+# L3-M09 P02 exact D07/D08/D09 micro-vector seed and ambiguity protection.
+qt_add_executable(rgsml_l3_m09_p02_micro_seed_tests
+    unit/app/test_l3_m09_p02_micro_seed.cpp)
+target_include_directories(rgsml_l3_m09_p02_micro_seed_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m09_p02_micro_seed_tests PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m09_p02_micro_seed_tests)
+add_test(NAME rgsml_l3_m09_p02_micro_seed_tests
+    COMMAND rgsml_l3_m09_p02_micro_seed_tests)
+set_tests_properties(rgsml_l3_m09_p02_micro_seed_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m09;micro;nonrelease")
+
+# L3-M09 P02 D10/D11/D12 cluster seed and exact native E[t,b] Type7.
+qt_add_executable(rgsml_l3_m09_p02_spectral_seed_tests
+    unit/app/test_l3_m09_p02_spectral_seed.cpp)
+target_include_directories(rgsml_l3_m09_p02_spectral_seed_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m09_p02_spectral_seed_tests PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m09_p02_spectral_seed_tests)
+add_test(NAME rgsml_l3_m09_p02_spectral_seed_tests
+    COMMAND rgsml_l3_m09_p02_spectral_seed_tests)
+set_tests_properties(rgsml_l3_m09_p02_spectral_seed_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m09;spectral;nonrelease")
+
+# L3-M09 P01 unweighted atom projection, real-response weighted fit and tie.
+qt_add_executable(rgsml_l3_m09_p01_weighted_atom_fit_tests
+    unit/app/test_l3_m09_p01_weighted_atom_fit.cpp)
+target_include_directories(rgsml_l3_m09_p01_weighted_atom_fit_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m09_p01_weighted_atom_fit_tests PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m09_p01_weighted_atom_fit_tests)
+add_test(NAME rgsml_l3_m09_p01_weighted_atom_fit_tests
+    COMMAND rgsml_l3_m09_p01_weighted_atom_fit_tests)
+set_tests_properties(rgsml_l3_m09_p01_weighted_atom_fit_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m09;eq;nonrelease")
+
+# L3-M09 frozen structural family alternatives, no M10 consumer truncation.
+qt_add_executable(rgsml_l3_m09_abstract_family_tests
+    unit/app/test_l3_m09_abstract_family_enumeration.cpp)
+target_include_directories(rgsml_l3_m09_abstract_family_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m09_abstract_family_tests PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m09_abstract_family_tests)
+add_test(NAME rgsml_l3_m09_abstract_family_tests
+    COMMAND rgsml_l3_m09_abstract_family_tests)
+set_tests_properties(rgsml_l3_m09_abstract_family_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m09;family_enumeration;nonrelease")
+
+# L3-M09 proxy ordered only when supplied authentic M10 cost operands.
+qt_add_executable(rgsml_l3_m09_pre_render_proxy_tests
+    unit/app/test_l3_m09_pre_render_proxy.cpp)
+target_include_directories(rgsml_l3_m09_pre_render_proxy_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m09_pre_render_proxy_tests PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m09_pre_render_proxy_tests)
+add_test(NAME rgsml_l3_m09_pre_render_proxy_tests
+    COMMAND rgsml_l3_m09_pre_render_proxy_tests)
+set_tests_properties(rgsml_l3_m09_pre_render_proxy_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m09;proxy;nonrelease")
+
+# L3-M10 P04: numeric domain top8 only with complete frozen proxy population.
+qt_add_executable(rgsml_l3_m10_p04_numeric_domain_tests
+    unit/app/test_l3_m10_p04_numeric_domain_consumer.cpp)
+target_include_directories(rgsml_l3_m10_p04_numeric_domain_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m10_p04_numeric_domain_tests PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m10_p04_numeric_domain_tests)
+add_test(NAME rgsml_l3_m10_p04_numeric_domain_tests
+    COMMAND rgsml_l3_m10_p04_numeric_domain_tests)
+set_tests_properties(rgsml_l3_m10_p04_numeric_domain_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m10;topology_consumer;nonrelease")
+
+# L3-M10 P04: full combined top32 numeric consumer, coordinate48 gate.
+qt_add_executable(rgsml_l3_m10_p04_numeric_combined_tests
+    unit/app/test_l3_m10_p04_numeric_combined_consumer.cpp)
+target_include_directories(rgsml_l3_m10_p04_numeric_combined_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m10_p04_numeric_combined_tests PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m10_p04_numeric_combined_tests)
+add_test(NAME rgsml_l3_m10_p04_numeric_combined_tests
+    COMMAND rgsml_l3_m10_p04_numeric_combined_tests)
+set_tests_properties(rgsml_l3_m10_p04_numeric_combined_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m10;topology_consumer;nonrelease")
+
+# L3 M07/M08 authoritative 27-slot current candidate to M10 measured J.
+qt_add_executable(rgsml_l3_m10_authoritative_candidate_cost_tests
+    unit/app/test_l3_m10_authoritative_candidate_cost.cpp)
+target_include_directories(rgsml_l3_m10_authoritative_candidate_cost_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m10_authoritative_candidate_cost_tests PRIVATE
+    rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m10_authoritative_candidate_cost_tests)
+add_test(NAME rgsml_l3_m10_authoritative_candidate_cost_tests
+    COMMAND rgsml_l3_m10_authoritative_candidate_cost_tests)
+set_tests_properties(rgsml_l3_m10_authoritative_candidate_cost_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m10;authoritative_features;nonrelease")
+
+# L3-M11 P03 protected component exact transformed-coordinate hard veto.
+qt_add_executable(rgsml_l3_m11_p03_protected_guard_tests
+    unit/app/test_l3_m11_p03_protected_no_regression.cpp)
+target_include_directories(rgsml_l3_m11_p03_protected_guard_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m11_p03_protected_guard_tests PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m11_p03_protected_guard_tests)
+add_test(NAME rgsml_l3_m11_p03_protected_guard_tests
+    COMMAND rgsml_l3_m11_p03_protected_guard_tests)
+set_tests_properties(rgsml_l3_m11_p03_protected_guard_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m11;protected;nonrelease")
+
+# L3-M10 P04/P05 measured top2 seed trial selection, exact 800 attempts.
+qt_add_executable(rgsml_l3_m10_measured_seed_shortlist_tests
+    unit/app/test_l3_m10_measured_seed_shortlist.cpp)
+target_include_directories(rgsml_l3_m10_measured_seed_shortlist_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m10_measured_seed_shortlist_tests PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m10_measured_seed_shortlist_tests)
+add_test(NAME rgsml_l3_m10_measured_seed_shortlist_tests
+    COMMAND rgsml_l3_m10_measured_seed_shortlist_tests)
+set_tests_properties(rgsml_l3_m10_measured_seed_shortlist_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m10;measured_shortlist;nonrelease")
+
+# L3 M09 exact-carrier dedup -> M10 combined-top32 binding.
+qt_add_executable(rgsml_l3_m10_exact_combined_binding_tests
+    unit/app/test_l3_m10_p04_exact_combined_binding.cpp)
+target_include_directories(rgsml_l3_m10_exact_combined_binding_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m10_exact_combined_binding_tests
+    PRIVATE Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m10_exact_combined_binding_tests)
+add_test(NAME rgsml_l3_m10_exact_combined_binding_tests
+    COMMAND rgsml_l3_m10_exact_combined_binding_tests)
+set_tests_properties(rgsml_l3_m10_exact_combined_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m09;m10;exact_combined;nonrelease")
+
+# L3 M10 measured seed top2 -> four frozen coordinate-descent sweeps.
+qt_add_executable(rgsml_l3_m10_refinement_batch_tests
+    unit/app/test_l3_m10_frozen_refinement_batch.cpp)
+target_include_directories(rgsml_l3_m10_refinement_batch_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m10_refinement_batch_tests PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m10_refinement_batch_tests)
+add_test(NAME rgsml_l3_m10_refinement_batch_tests
+    COMMAND rgsml_l3_m10_refinement_batch_tests)
+set_tests_properties(rgsml_l3_m10_refinement_batch_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m10;refinement;nonrelease")
+
+# L3-M10 full authentic exact completed result reuse, cap800, collision poison.
+qt_add_executable(rgsml_l3_m10_exact_cache_tests
+    unit/app/test_l3_m10_exact_completed_result_cache.cpp)
+target_include_directories(rgsml_l3_m10_exact_cache_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m10_exact_cache_tests PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m10_exact_cache_tests)
+add_test(NAME rgsml_l3_m10_exact_cache_tests
+    COMMAND rgsml_l3_m10_exact_cache_tests)
+set_tests_properties(rgsml_l3_m10_exact_cache_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m10;exact_cache;nonrelease")
+
+# L3 M10 real-attempt adapter: exact cache hits vs budgeted full render.
+qt_add_executable(rgsml_l3_m10_cache_evaluator_tests
+    unit/app/test_l3_m10_cache_aware_evaluator.cpp)
+target_include_directories(rgsml_l3_m10_cache_evaluator_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m10_cache_evaluator_tests PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m10_cache_evaluator_tests)
+add_test(NAME rgsml_l3_m10_cache_evaluator_tests
+    COMMAND rgsml_l3_m10_cache_evaluator_tests)
+set_tests_properties(rgsml_l3_m10_cache_evaluator_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m10;exact_cache;attempt_accounting;nonrelease")
+
+# L3-M06 real D03/D04 400ms/Grid100 RMS and same-window crest PCM.
+qt_add_executable(rgsml_l3_m06_native_rms_crest_tests
+    unit/app/test_l3_m06_real_windowed_rms_crest.cpp)
+target_include_directories(rgsml_l3_m06_native_rms_crest_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_native_rms_crest_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_native_rms_crest_tests)
+add_test(NAME rgsml_l3_m06_native_rms_crest_tests
+    COMMAND rgsml_l3_m06_native_rms_crest_tests)
+set_tests_properties(rgsml_l3_m06_native_rms_crest_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;native_rms;native_crest;nonrelease")
+
+# L3 M06 D03/D04 authentic native PCM to frozen M07/M08 feature slots.
+qt_add_executable(rgsml_l3_m06_d03d04_binding_tests
+    unit/app/test_l3_m06_d03d04_to_m07_m08.cpp)
+target_include_directories(rgsml_l3_m06_d03d04_binding_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_d03d04_binding_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_d03d04_binding_tests)
+add_test(NAME rgsml_l3_m06_d03d04_binding_tests
+    COMMAND rgsml_l3_m06_d03d04_binding_tests)
+set_tests_properties(rgsml_l3_m06_d03d04_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;m07;m08;native_pcm;nonrelease")
+
+# L3 M06 D02 discrete EBU LRA from existing real M19 ungated ST native grid.
+qt_add_executable(rgsml_l3_m06_lra_native_tests
+    unit/app/test_l3_m06_real_lra_native.cpp)
+target_include_directories(rgsml_l3_m06_lra_native_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_lra_native_tests
+    PRIVATE rgsml_analysis rgsml_audio Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_lra_native_tests)
+add_test(NAME rgsml_l3_m06_lra_native_tests
+    COMMAND rgsml_l3_m06_lra_native_tests)
+set_tests_properties(rgsml_l3_m06_lra_native_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;lra;ebu_discrete;nonrelease")
+
+# L3 M06 D02 real EBU LRA exact M07/M08 frozen scalar binding.
+qt_add_executable(rgsml_l3_m06_d02_lra_binding_tests
+    unit/app/test_l3_m06_d02_lra_binding.cpp)
+target_include_directories(rgsml_l3_m06_d02_lra_binding_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_d02_lra_binding_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_d02_lra_binding_tests)
+add_test(NAME rgsml_l3_m06_d02_lra_binding_tests
+    COMMAND rgsml_l3_m06_d02_lra_binding_tests)
+set_tests_properties(rgsml_l3_m06_d02_lra_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;d02;lra;exact_binding;nonrelease")
+
+# L3 M05/M06 authentic M19 feature reuse into five M07/M08 slots.
+qt_add_executable(rgsml_l3_m19_macro_loudness_binding_tests
+    unit/app/test_l3_m19_native_macro_loudness_bindings.cpp)
+target_include_directories(rgsml_l3_m19_macro_loudness_binding_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m19_macro_loudness_binding_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m19_macro_loudness_binding_tests)
+add_test(NAME rgsml_l3_m19_macro_loudness_binding_tests
+    COMMAND rgsml_l3_m19_macro_loudness_binding_tests)
+set_tests_properties(rgsml_l3_m19_macro_loudness_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m05;m06;m07;m08;native_m19;nonrelease")
+
+# L3 M06 real M20 native broadband width and local correlation -> M07.
+qt_add_executable(rgsml_l3_m20_native_stereo_binding_tests
+    unit/app/test_l3_m20_native_stereo_bindings.cpp)
+target_include_directories(rgsml_l3_m20_native_stereo_binding_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m20_native_stereo_binding_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m20_native_stereo_binding_tests)
+add_test(NAME rgsml_l3_m20_native_stereo_binding_tests
+    COMMAND rgsml_l3_m20_native_stereo_binding_tests)
+set_tests_properties(rgsml_l3_m20_native_stereo_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;m07;m08;native_m20;nonrelease")
+
+# L3 M05 real M20 PSD/OLS to original T02–T06 scalar bindings.
+qt_add_executable(rgsml_l3_m20_tonal_scalar_binding_tests
+    unit/app/test_l3_m20_tonal_scalar_bindings.cpp)
+target_include_directories(rgsml_l3_m20_tonal_scalar_binding_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m20_tonal_scalar_binding_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m20_tonal_scalar_binding_tests)
+add_test(NAME rgsml_l3_m20_tonal_scalar_binding_tests
+    COMMAND rgsml_l3_m20_tonal_scalar_binding_tests)
+set_tests_properties(rgsml_l3_m20_tonal_scalar_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m05;m07;m08;native_m20;tonal;nonrelease")
+
+# L3 M05 T01 exact primary M20 full configured normalized profile.
+qt_add_executable(rgsml_l3_m20_t01_primary_binding_tests
+    unit/app/test_l3_m20_t01_primary_binding.cpp)
+target_include_directories(rgsml_l3_m20_t01_primary_binding_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m20_t01_primary_binding_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m20_t01_primary_binding_tests)
+add_test(NAME rgsml_l3_m20_t01_primary_binding_tests
+    COMMAND rgsml_l3_m20_t01_primary_binding_tests)
+set_tests_properties(rgsml_l3_m20_t01_primary_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m05;m07;m08;primary_t01;nonrelease")
+
+# L3 M07 full twenty-seven-source population assembly, fail-closed.
+qt_add_executable(rgsml_l3_m07_exact_27_assembler_tests
+    unit/app/test_l3_m07_exact_27_feature_assembler.cpp)
+target_include_directories(rgsml_l3_m07_exact_27_assembler_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m07_exact_27_assembler_tests
+    PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m07_exact_27_assembler_tests)
+add_test(NAME rgsml_l3_m07_exact_27_assembler_tests
+    COMMAND rgsml_l3_m07_exact_27_assembler_tests)
+set_tests_properties(rgsml_l3_m07_exact_27_assembler_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m07;exact_27_feature;nonrelease")
+
+# L3 M07 real M05/M06 native fragment collection without missing fake slots.
+qt_add_executable(rgsml_l3_m07_native_fragment_collector_tests
+    unit/app/test_l3_m07_existing_native_fragment_collector.cpp)
+target_include_directories(rgsml_l3_m07_native_fragment_collector_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m07_native_fragment_collector_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m07_native_fragment_collector_tests)
+add_test(NAME rgsml_l3_m07_native_fragment_collector_tests
+    COMMAND rgsml_l3_m07_native_fragment_collector_tests)
+set_tests_properties(rgsml_l3_m07_native_fragment_collector_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m07;feature_sources;nonrelease")
+
+# L3 M06 D01 real M19 native 3s distribution centered Type7 binding.
+qt_add_executable(rgsml_l3_m06_d01_native_binding_tests
+    unit/app/test_l3_m06_d01_native_binding.cpp)
+target_include_directories(rgsml_l3_m06_d01_native_binding_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_d01_native_binding_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_d01_native_binding_tests)
+add_test(NAME rgsml_l3_m06_d01_native_binding_tests
+    COMMAND rgsml_l3_m06_d01_native_binding_tests)
+set_tests_properties(rgsml_l3_m06_d01_native_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;d01;m07;m08;nonrelease")
+
+# L3 Product actual same PCM/M19/M20 M05/M06 native evidence bundle.
+qt_add_executable(rgsml_l3_m05m06_real_source_bundle_tests
+    unit/app/test_l3_m05m06_real_source_bundle.cpp)
+target_include_directories(rgsml_l3_m05m06_real_source_bundle_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m05m06_real_source_bundle_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m05m06_real_source_bundle_tests)
+add_test(NAME rgsml_l3_m05m06_real_source_bundle_tests
+    COMMAND rgsml_l3_m05m06_real_source_bundle_tests)
+set_tests_properties(rgsml_l3_m05m06_real_source_bundle_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m05;m06;real_product;nonrelease")
+
+# L3 M06 D07-D09 authentic Phase6 P04 event descriptor aggregation.
+qt_add_executable(rgsml_l3_m06_native_transient_tests
+    unit/app/test_l3_m06_native_transient_descriptors.cpp)
+target_include_directories(rgsml_l3_m06_native_transient_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_native_transient_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_native_transient_tests)
+add_test(NAME rgsml_l3_m06_native_transient_tests
+    COMMAND rgsml_l3_m06_native_transient_tests)
+set_tests_properties(rgsml_l3_m06_native_transient_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;transient;native_descriptors;nonrelease")
+
+# L3 M06 D07-D09 canonical Phase6 P04 -> original M07 3x3 binding.
+qt_add_executable(rgsml_l3_m06_transient_binding_tests
+    unit/app/test_l3_m06_d07_d09_native_binding.cpp)
+target_include_directories(rgsml_l3_m06_transient_binding_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_transient_binding_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_transient_binding_tests)
+add_test(NAME rgsml_l3_m06_transient_binding_tests
+    COMMAND rgsml_l3_m06_transient_binding_tests)
+set_tests_properties(rgsml_l3_m06_transient_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;m07;transient_binding;nonrelease")
+
+# L3-M06 D10-D12 exact native E[t,b] STFT spectral dynamics reducer.
+qt_add_executable(rgsml_l3_m06_native_spectral_d10_d12_tests
+    unit/app/test_l3_m06_native_spectral_d10_d12.cpp)
+target_include_directories(rgsml_l3_m06_native_spectral_d10_d12_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_native_spectral_d10_d12_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_native_spectral_d10_d12_tests)
+add_test(NAME rgsml_l3_m06_native_spectral_d10_d12_tests
+    COMMAND rgsml_l3_m06_native_spectral_d10_d12_tests)
+set_tests_properties(rgsml_l3_m06_native_spectral_d10_d12_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;spectral_dynamics;native_energy;nonrelease")
+
+# L3 M06 canonical D10-D12 native per-frame spectral binding -> M07.
+qt_add_executable(rgsml_l3_m06_d10_d12_native_binding_tests
+    unit/app/test_l3_m06_d10_d12_native_binding.cpp)
+target_include_directories(rgsml_l3_m06_d10_d12_native_binding_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_d10_d12_native_binding_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_d10_d12_native_binding_tests)
+add_test(NAME rgsml_l3_m06_d10_d12_native_binding_tests
+    COMMAND rgsml_l3_m06_d10_d12_native_binding_tests)
+set_tests_properties(rgsml_l3_m06_d10_d12_native_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;spectral_dynamics;binding;nonrelease")
+
+# L3 native M20 one-pass FFT PSD selected-frame emission without L1 change.
+qt_add_executable(rgsml_l3_m06_m20_native_frame_sink_tests
+    unit/app/test_l3_m06_m20_native_frame_energy_sink.cpp)
+target_include_directories(rgsml_l3_m06_m20_native_frame_sink_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_m20_native_frame_sink_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_m20_native_frame_sink_tests)
+add_test(NAME rgsml_l3_m06_m20_native_frame_sink_tests
+    COMMAND rgsml_l3_m06_m20_native_frame_sink_tests)
+set_tests_properties(rgsml_l3_m06_m20_native_frame_sink_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;native_stft;single_fft;nonrelease")
+
+# L3 M06 exact M20 coherent L/R/cross PSD opt-in; M20 numerical identity.
+qt_add_executable(rgsml_l3_m06_m20_coherent_psd_tests
+    unit/app/test_l3_m06_m20_coherent_stereo_psd_tap.cpp)
+target_link_libraries(rgsml_l3_m06_m20_coherent_psd_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_m20_coherent_psd_tests)
+add_test(NAME rgsml_l3_m06_m20_coherent_psd_tests
+    COMMAND rgsml_l3_m06_m20_coherent_psd_tests)
+set_tests_properties(rgsml_l3_m06_m20_coherent_psd_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;m20;real_stereo;coherent_psd;nonrelease")
+
+# L3 M06 actual native M20 S03-S06 coherent band and cumulative low-end.
+qt_add_executable(rgsml_l3_m06_native_stereo_band_tests
+    unit/app/test_l3_m06_native_coherent_stereo_band_sink.cpp)
+target_include_directories(rgsml_l3_m06_native_stereo_band_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_native_stereo_band_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_native_stereo_band_tests)
+add_test(NAME rgsml_l3_m06_native_stereo_band_tests
+    COMMAND rgsml_l3_m06_native_stereo_band_tests)
+set_tests_properties(rgsml_l3_m06_native_stereo_band_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;native_stereo;s03_s06;nonrelease")
+
+# L3 M06 exact original Stereo S03-S06 native M07/M08 four bindings.
+qt_add_executable(rgsml_l3_m06_s03_s06_binding_tests
+    unit/app/test_l3_m06_s03_s06_native_binding.cpp)
+target_include_directories(rgsml_l3_m06_s03_s06_binding_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_s03_s06_binding_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_s03_s06_binding_tests)
+add_test(NAME rgsml_l3_m06_s03_s06_binding_tests
+    COMMAND rgsml_l3_m06_s03_s06_binding_tests)
+set_tests_properties(rgsml_l3_m06_s03_s06_binding_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;m07;s03_s06;native_stereo;nonrelease")
+
+# L3 actual Product gain trial: signed M20 FFT -> S03-S06 native observations.
+qt_add_executable(rgsml_l3_product_native_stereo_candidate_tests
+    unit/app/test_l3_product_native_stereo_candidate.cpp)
+target_include_directories(rgsml_l3_product_native_stereo_candidate_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_product_native_stereo_candidate_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp rgsml_render Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_product_native_stereo_candidate_tests)
+add_test(NAME rgsml_l3_product_native_stereo_candidate_tests
+    COMMAND rgsml_l3_product_native_stereo_candidate_tests)
+set_tests_properties(rgsml_l3_product_native_stereo_candidate_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;real_product;s03_s06;single_fft;nonrelease")
+
+# L3 M11 independent native Stereo raw hard safety (S02/S05/S06).
+qt_add_executable(rgsml_l3_m11_native_stereo_safety_tests
+    unit/app/test_l3_m11_native_stereo_hard_safety.cpp)
+target_include_directories(rgsml_l3_m11_native_stereo_safety_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m11_native_stereo_safety_tests
+    PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m11_native_stereo_safety_tests)
+add_test(NAME rgsml_l3_m11_native_stereo_safety_tests
+    COMMAND rgsml_l3_m11_native_stereo_safety_tests)
+set_tests_properties(rgsml_l3_m11_native_stereo_safety_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m11;native_stereo;safety;nonrelease")
+
+# L3 true M20/Native S05-S06 raw safety -> original M11 hard veto.
+qt_add_executable(rgsml_l3_m11_native_stereo_bridge_tests
+    unit/app/test_l3_m06_m20_stereo_to_m11_raw_safety.cpp)
+target_include_directories(rgsml_l3_m11_native_stereo_bridge_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m11_native_stereo_bridge_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m11_native_stereo_bridge_tests)
+add_test(NAME rgsml_l3_m11_native_stereo_bridge_tests
+    COMMAND rgsml_l3_m11_native_stereo_bridge_tests)
+set_tests_properties(rgsml_l3_m11_native_stereo_bridge_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m11;native_stereo;safety_bridge;nonrelease")
+
+# L3 M06 Phase6 P04 real raw positive spectral flux native FFT.
+qt_add_executable(rgsml_l3_m06_p04_native_flux_tests
+    unit/app/test_l3_m06_p04_native_flux.cpp)
+target_include_directories(rgsml_l3_m06_p04_native_flux_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_p04_native_flux_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_p04_native_flux_tests)
+add_test(NAME rgsml_l3_m06_p04_native_flux_tests
+    COMMAND rgsml_l3_m06_p04_native_flux_tests)
+set_tests_properties(rgsml_l3_m06_p04_native_flux_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;p04;native_flux;nonrelease")
+
+# L3 M06 Phase6 P04 exact robust-MAD and canonical local/NMS selection.
+qt_add_executable(rgsml_l3_m06_p04_native_event_tests
+    unit/app/test_l3_m06_p04_native_event_selection.cpp)
+target_include_directories(rgsml_l3_m06_p04_native_event_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_p04_native_event_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_p04_native_event_tests)
+add_test(NAME rgsml_l3_m06_p04_native_event_tests
+    COMMAND rgsml_l3_m06_p04_native_event_tests)
+set_tests_properties(rgsml_l3_m06_p04_native_event_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;p04;robust_mad;nms;nonrelease")
+
+# L3 M06 actual P04 native selected events -> real D07/D08 PCM contexts.
+qt_add_executable(rgsml_l3_m06_p04_native_descriptors_tests
+    unit/app/test_l3_m06_p04_real_event_descriptors.cpp)
+target_include_directories(rgsml_l3_m06_p04_native_descriptors_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_p04_native_descriptors_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_p04_native_descriptors_tests)
+add_test(NAME rgsml_l3_m06_p04_native_descriptors_tests
+    COMMAND rgsml_l3_m06_p04_native_descriptors_tests)
+set_tests_properties(rgsml_l3_m06_p04_native_descriptors_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;p04;native_d07_d08;nonrelease")
+
+# L3 M06 P04 real 1-ms causal attack rise D09 independent of TS knob.
+qt_add_executable(rgsml_l3_m06_p04_native_attack_rise_tests
+    unit/app/test_l3_m06_p04_native_attack_rise.cpp)
+target_include_directories(rgsml_l3_m06_p04_native_attack_rise_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_p04_native_attack_rise_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_p04_native_attack_rise_tests)
+add_test(NAME rgsml_l3_m06_p04_native_attack_rise_tests
+    COMMAND rgsml_l3_m06_p04_native_attack_rise_tests)
+set_tests_properties(rgsml_l3_m06_p04_native_attack_rise_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;p04;native_attack_rise;nonrelease")
+
+# L3 M06 one actual P04 PCM source from raw detector to three M07 selectors.
+qt_add_executable(rgsml_l3_m06_p04_real_product_observation_tests
+    unit/app/test_l3_m06_p04_real_product_observation.cpp)
+target_include_directories(rgsml_l3_m06_p04_real_product_observation_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_p04_real_product_observation_tests
+    PRIVATE rgsml_audio rgsml_analysis Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_p04_real_product_observation_tests)
+add_test(NAME rgsml_l3_m06_p04_real_product_observation_tests
+    COMMAND rgsml_l3_m06_p04_real_product_observation_tests)
+set_tests_properties(rgsml_l3_m06_p04_real_product_observation_tests
+    PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;p04;real_product_observation;nonrelease")
+
+# L3 M06 P04 real Product native transient sources -> M07 exact D07-D09.
+qt_add_executable(rgsml_l3_m06_p04_product_to_m07_tests
+    unit/app/test_l3_m06_p04_real_product_to_m07.cpp)
+target_include_directories(rgsml_l3_m06_p04_product_to_m07_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m06_p04_product_to_m07_tests
+    PRIVATE rgsml_audio rgsml_analysis rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m06_p04_product_to_m07_tests)
+add_test(NAME rgsml_l3_m06_p04_product_to_m07_tests
+    COMMAND rgsml_l3_m06_p04_product_to_m07_tests)
+set_tests_properties(rgsml_l3_m06_p04_product_to_m07_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m06;p04;m07;native_product;nonrelease")
+
+# L3 M12 native REF_LINKED module provenance, true Product factory and
+# protected MANUAL/USER unchanged; staged only, not project publication.
+qt_add_executable(rgsml_l3_m12_ref_linked_native_stage_tests
+    unit/app/test_l3_m12_ref_linked_native_stage.cpp)
+target_include_directories(rgsml_l3_m12_ref_linked_native_stage_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m12_ref_linked_native_stage_tests
+    PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m12_ref_linked_native_stage_tests)
+add_test(NAME rgsml_l3_m12_ref_linked_native_stage_tests
+    COMMAND rgsml_l3_m12_ref_linked_native_stage_tests)
+set_tests_properties(rgsml_l3_m12_ref_linked_native_stage_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m12;real_dsp;ref_linked;protected;nonrelease")
+
+# L3 M12 exact native project carrier serialization; no Product commit.
+qt_add_executable(rgsml_l3_m12_project_carrier_tests
+    unit/app/test_l3_m12_ref_linked_project_carrier.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/mastering_chain_state.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/mastering_chain_state.hpp)
+target_include_directories(rgsml_l3_m12_project_carrier_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src
+    ${CMAKE_SOURCE_DIR}/project/src/internal)
+target_link_libraries(rgsml_l3_m12_project_carrier_tests
+    PRIVATE rgsml_render rgsml_audio rgsml_dsp rgsml_project Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m12_project_carrier_tests)
+add_test(NAME rgsml_l3_m12_project_carrier_tests
+    COMMAND rgsml_l3_m12_project_carrier_tests)
+set_tests_properties(rgsml_l3_m12_project_carrier_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m12;native_project;ref_linked;nonrelease")
+
+# L3 M13 fresh post-M12 native RenderPreview+M19/M20 only; not VERIFIED.
+qt_add_executable(rgsml_l3_m13_fresh_native_probe_tests
+    unit/app/test_l3_m13_fresh_native_verification_probe.cpp)
+target_include_directories(rgsml_l3_m13_fresh_native_probe_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m13_fresh_native_probe_tests
+    PRIVATE rgsml_project rgsml_render rgsml_analysis rgsml_audio rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m13_fresh_native_probe_tests)
+add_test(NAME rgsml_l3_m13_fresh_native_probe_tests
+    COMMAND rgsml_l3_m13_fresh_native_probe_tests)
+set_tests_properties(rgsml_l3_m13_fresh_native_probe_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m13;new_render;real_m19m20;nonrelease")
+
+# L3 M12 original terminal TruePeak compositional hard veto.
+qt_add_executable(rgsml_l3_m12_terminal_hard_preflight_tests
+    unit/app/test_l3_m12_terminal_native_hard_preflight.cpp)
+target_include_directories(rgsml_l3_m12_terminal_hard_preflight_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_m12_terminal_hard_preflight_tests
+    PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_m12_terminal_hard_preflight_tests)
+add_test(NAME rgsml_l3_m12_terminal_hard_preflight_tests
+    COMMAND rgsml_l3_m12_terminal_hard_preflight_tests)
+set_tests_properties(rgsml_l3_m12_terminal_hard_preflight_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m12;terminal_tp;nonrelease")
+
+# L3 P2 explicit Product-owned Ceiling/Drive coordinate trial.
+# Nonrelease: this tests authentic typed bindings and fail-closed epochs,
+# not a completed M10 worker or Product M13 qualification.
+qt_add_executable(rgsml_l3_p2_typed_trial_tests
+    unit/app/test_l3_p2_typed_trial.cpp)
+target_include_directories(rgsml_l3_p2_typed_trial_tests
+    PRIVATE ${CMAKE_SOURCE_DIR}/app/src)
+target_link_libraries(rgsml_l3_p2_typed_trial_tests
+    PRIVATE rgsml_dsp Qt6::Test)
+rgsml_apply_project_warnings(rgsml_l3_p2_typed_trial_tests)
+add_test(NAME rgsml_l3_p2_typed_trial_tests
+    COMMAND rgsml_l3_p2_typed_trial_tests)
+set_tests_properties(rgsml_l3_p2_typed_trial_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m10;p2;typed_parameters;nonrelease")
+
+# Portable Engine diagnostics and Gold decomposition contracts; nonrelease.
+add_executable(rgsml_l3_engine_attempt_trace_tests
+    unit/app/test_l3_engine_attempt_trace.cpp)
+target_include_directories(rgsml_l3_engine_attempt_trace_tests
+    PRIVATE
+        ${CMAKE_SOURCE_DIR}/app/src
+        ${CMAKE_SOURCE_DIR}/analysis/include
+        ${CMAKE_SOURCE_DIR}/audio/include
+        ${CMAKE_SOURCE_DIR}/dsp/include)
+target_link_libraries(rgsml_l3_engine_attempt_trace_tests PRIVATE rgsml_core)
+rgsml_apply_project_warnings(rgsml_l3_engine_attempt_trace_tests)
+add_test(NAME rgsml_l3_engine_attempt_trace_tests
+    COMMAND rgsml_l3_engine_attempt_trace_tests)
+set_tests_properties(rgsml_l3_engine_attempt_trace_tests PROPERTIES
+    LABELS "l3;engine;diagnostics;nonrelease")
+
+# L3 M10 P2 one real Product 3-segment render and native M05/M06 observation.
+qt_add_executable(rgsml_l3_m10_p2_real_native_product_tests
+    unit/app/test_l3_m10_p2_real_native_product_job.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/mastering_chain_state.cpp
+    ${CMAKE_SOURCE_DIR}/app/src/mastering_chain_state.hpp)
+target_include_directories(rgsml_l3_m10_p2_real_native_product_tests
+    PRIVATE
+        ${CMAKE_SOURCE_DIR}/app/src
+        ${CMAKE_SOURCE_DIR}/analysis/src
+        ${CMAKE_SOURCE_DIR}/platform/windows/src
+        # M18 Product owner interfaces reference public Win-platform
+        # declarations even on Linux; only their implementation is Win32.
+        # Expose headers WITHOUT linking the Windows-only platform target.
+        ${CMAKE_SOURCE_DIR}/platform/windows/include)
+target_link_libraries(rgsml_l3_m10_p2_real_native_product_tests
+    PRIVATE rgsml_project rgsml_audio rgsml_analysis
+            rgsml_dsp rgsml_render Qt6::Test)
+# The Qt owner admission header references the Windows resource reader
+# interface, but this native compile gate does NOT execute that reader.
+# Never pull the Windows-only rgsml_platform library into a Linux test:
+# transactional_audio_exporter.cpp requires <Windows.h>.
+if(WIN32)
+    target_link_libraries(rgsml_l3_m10_p2_real_native_product_tests
+        PRIVATE rgsml_platform)
+endif()
+# CI #103: template-heavy native regression TU exceeds standard COFF
+# section count (MSVC C1128). Test target only, no DSP/FP option change.
+if(MSVC)
+    target_compile_options(rgsml_l3_m10_p2_real_native_product_tests PRIVATE /bigobj)
+    # Native qualification intentionally retains several complete evidence
+    # graphs in one regression. Match the project-session test stack reserve;
+    # leave production executables and every assertion unchanged.
+    target_link_options(rgsml_l3_m10_p2_real_native_product_tests PRIVATE /STACK:8388608)
+endif()
+rgsml_apply_project_warnings(rgsml_l3_m10_p2_real_native_product_tests)
+add_test(NAME rgsml_l3_m10_p2_real_native_product_tests
+    COMMAND rgsml_l3_m10_p2_real_native_product_tests
+    -o "${CMAKE_CURRENT_BINARY_DIR}/native-product-qtest.txt,txt")
+set_tests_properties(rgsml_l3_m10_p2_real_native_product_tests PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    LABELS "l3;m10;p2;real_product;native_analysis;nonrelease")
+
+# Opt-in NON-FQ research only; never included in the Product qualification gate.
+option(RGSML_BUILD_AUTOHEAL_EXTERNAL_EXPERIMENTS "Build external M02/M03 experiments" OFF)
+if(RGSML_BUILD_AUTOHEAL_EXTERNAL_EXPERIMENTS)
+    add_executable(rgsml_autoheal_m02_experimental experimental/autoheal_m02/test_autoheal_m02.cpp)
+    target_include_directories(rgsml_autoheal_m02_experimental PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/experimental/autoheal_m02)
+    target_link_libraries(rgsml_autoheal_m02_experimental PRIVATE rgsml_dsp rgsml_analysis rgsml_audio rgsml_core)
+    if(MSVC)
+        target_compile_options(rgsml_autoheal_m02_experimental PRIVATE /fp:strict /bigobj)
+    else()
+        target_compile_options(rgsml_autoheal_m02_experimental PRIVATE -fno-fast-math -ffp-contract=off)
+    endif()
+    add_test(NAME rgsml_autoheal_m02_experimental
+        COMMAND rgsml_autoheal_m02_experimental "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(rgsml_autoheal_m02_experimental PROPERTIES LABELS "experimental;autoheal;m02;non_fq;nonrelease")
+    add_executable(rgsml_autoheal_m02_fixture_bounds experimental/autoheal_m02/test_autoheal_m02_fixture_bounds.cpp)
+    target_include_directories(rgsml_autoheal_m02_fixture_bounds PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/experimental/autoheal_m02)
+    set_target_properties(rgsml_autoheal_m02_fixture_bounds PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    if(MSVC)
+        target_compile_options(rgsml_autoheal_m02_fixture_bounds PRIVATE /W4 /fp:strict)
+    else()
+        target_compile_options(rgsml_autoheal_m02_fixture_bounds PRIVATE -fno-fast-math -ffp-contract=off)
+    endif()
+    add_test(NAME rgsml_autoheal_m02_fixture_bounds COMMAND rgsml_autoheal_m02_fixture_bounds)
+    set_tests_properties(rgsml_autoheal_m02_fixture_bounds PROPERTIES LABELS "experimental;autoheal;m02;regression;non_fq;nonrelease")
+    add_subdirectory(experimental/autoheal_m03)
+    add_subdirectory(experimental/autoheal_m04)
+    add_subdirectory(experimental/autoheal_m05)
+    if(NOT TARGET rgsml_autoheal_m05_e2e)
+        message(FATAL_ERROR "Mandatory M05 experiment target absent")
+    endif()
+endif()

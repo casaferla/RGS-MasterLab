@@ -18,6 +18,38 @@ struct TonalStereoRetainedInterval final {
     std::uint64_t begin{0},end{0}; // absolute, half-open
 };
 
+// Optional source-owned callback to reuse exactly the SAME native FFT
+// frames for L3 feature extraction without a second FFT/PSD pass.
+// No ownership transfer or persistence. The ordinary L1 path remains
+// identical with null sink and never collects per-frame PSD arrays.
+class TonalStereoSelectedFrameSink {
+public:
+    virtual ~TonalStereoSelectedFrameSink() = default;
+    [[nodiscard]] virtual bool on_selected_native_frame(
+        std::uint64_t absolute_stft_ordinal,
+        std::uint32_t sample_rate_hz,
+        std::uint64_t fft_size,
+        std::span<const double> real_mean_channel_psd) = 0;
+};
+
+// Optional native M20 stereo cross-spectrum tap. All three PSD arrays
+// use the same normalization, FFT frame, center and overlap. Cross
+// PSD is signed REAL(L*conj(R)), not magnitude-squared coherence.
+// Null unless an explicit L3 two-channel observer is installed.
+class TonalStereoStereoFrameSink {
+public:
+    virtual ~TonalStereoStereoFrameSink() = default;
+    [[nodiscard]] virtual bool on_selected_stereo_frame(
+        std::uint64_t canonical_stft_ordinal,
+        std::uint32_t sample_rate_hz,
+        std::uint64_t fft_size,
+        std::span<const double> left_psd,
+        std::span<const double> right_psd,
+        std::span<const double> real_cross_psd) = 0;
+};
+
+struct NativeTonalBandwidth final {double low_hz{},high_hz{};};
+
 struct TonalStereoTrustedSupport final {
     // If unavailable, explicitly include ALL complete STFT windows,
     // never infer a mask from LUFS alone.
@@ -30,6 +62,13 @@ struct TonalStereoTrustedSupport final {
     // 0=MISSING, 1=ELIGIBLE, 2=LOW_SUPPORT, from an *external* support
     // owner. Absent means no normalized band fractions are authorized.
     std::span<const std::uint8_t> authoritative_band_eligibility{};
+    // Fully optional; caller MUST independently attest the exact
+    // source/Phase6 grid/gate/current owner before using its payload.
+    TonalStereoSelectedFrameSink* selected_native_frame_sink{nullptr};
+    TonalStereoStereoFrameSink* selected_stereo_frame_sink{nullptr};
+    // Optional exact comparison interval for normalized profile only.
+    // No change to native PSD, measured energy or ordinary L1 consumers.
+    std::optional<NativeTonalBandwidth> profile_common_bandwidth{};
 };
 
 enum class TonalStereoMetricState : std::uint8_t {
@@ -83,7 +122,36 @@ struct TonalStereoAnalysisResult final {
     TonalStereoValue correlation_p50{};
     TonalStereoValue correlation_p90{};
     std::vector<CorrelationMeasurement> correlation_grid100{};
+    std::uint64_t width_selected_frames{};
+    std::vector<TonalStereoRetainedInterval> width_selected_union{};
 };
+
+// Explicit native geometry/gate port for a source's OWN M19 observation.
+// Half-open sample intervals and the sample-interval midpoint s+N/2
+// are an explicit adapter convention; no implicit change to L1 callers.
+struct NativeTonalFrameGeometry final {
+    std::uint64_t window{},fft{},hop{};
+};
+[[nodiscard]] std::optional<NativeTonalFrameGeometry>
+native_tonal_frame_geometry(std::uint32_t sample_rate_hz) noexcept;
+
+// Native measurement bandwidth, without PCM or eligibility authority.
+[[nodiscard]] std::optional<NativeTonalBandwidth>
+native_tonal_measurement_bandwidth(std::uint32_t sample_rate_hz) noexcept;
+
+// Geometry only: no FFT, measured energy or source eligibility.
+[[nodiscard]] std::vector<TonalBandMeasurement>
+native_tonal_fractional_grid(std::uint32_t sample_rate_hz,int denominator);
+
+struct BasicLevelAnalysisResult;
+struct NativeM19TonalGate final {
+    bool available{};
+    std::uint64_t active_pcm_frames{};
+    std::vector<std::uint8_t> selected_complete_frames;
+    std::vector<TonalStereoRetainedInterval> retained_union;
+};
+[[nodiscard]] core::Result<NativeM19TonalGate>
+bind_native_m19_tonal_gate(const BasicLevelAnalysisResult& levels);
 
 // Uses the existing AudioBufferView absolute-domain subview. Native,
 // bounded-window FFT/PSD accumulation; no per-STFT-frame PSD history.

@@ -11,6 +11,7 @@ Item {
         && (parent.pressed === true
             || (parent.activeFocus === true && parent.selectByMouse === true))
     property bool dwellComplete: false
+    property point lastHoverPosition: Qt.point(-1, -1)
     readonly property bool ready: dwellComplete && pointer.hovered
         && canShow && !interacting && enabled && visible
 
@@ -28,9 +29,19 @@ Item {
 
     HoverHandler {
         id: pointer
-        onHoveredChanged: guard.resetDwell()
-        // Every movement restarts the 1000-ms stationary interval.
-        onPointChanged: guard.resetDwell()
+        onHoveredChanged: {
+            guard.lastHoverPosition = point.position
+            guard.resetDwell()
+        }
+        // HandlerPoint can update without actual pointer displacement
+        // (e.g. scene refresh). Do not starve a stationary tooltip.
+        onPointChanged: {
+            const next = point.position
+            if (next.x !== guard.lastHoverPosition.x || next.y !== guard.lastHoverPosition.y) {
+                guard.lastHoverPosition = next
+                guard.resetDwell()
+            }
+        }
     }
 
     Timer {

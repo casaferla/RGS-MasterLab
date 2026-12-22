@@ -1,0 +1,5 @@
+# AutoHeal strict native revocation envelope — CI618 candidate
+Single-Writer chat161 | HOLD unchanged | O2-P1 frozen
+Baseline CI617 run 49935759335, HEAD 24f41567607ea2ee7026a292f5fd88b98b497b63, ratified SUCCESS.
+Native installation and refresh require three live distinct revocation control blocks, independent of all four external identities and upstream prerequisites. The generic software diagnostic predicate retains its legacy incomplete-envelope behavior. The worker permit uses the strict predicate. Positive complete synthetic envelopes are checked only as software predicates; actual direct and Product-port paths receive only invalid raw envelopes and must refuse before device protection, commands or installation. This structural check does not authenticate actual physical authority.
+Five mandatory grant witness families (3600 rows) and one Product-port witness family (60 rows) add 3660 rows. Existing gates remain. No actual external issuer registration, physical playback, QML, DSP, O2-P1, FQ, production release or main merge. Windows qualification delegated to CI.

@@ -81,9 +81,38 @@ constexpr double kPi = std::numbers::pi;
 
 }  // namespace
 
-Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
-    const ParametricEqParameters& params,
-    double sample_rate_hz)
+Result<SectionCoefficients> make_bell_section(
+    double frequency_hz,double gain_db,double q,double sample_rate_hz)
+{
+    const double w0 = 2.0 * kPi * frequency_hz / sample_rate_hz;
+    const double A = std::pow(10.0, gain_db / 40.0);
+    const double alpha = std::sin(w0) / (2.0 * q);
+     const double b0 = 1.0 + alpha * A;
+    const double b1 = -2.0 * std::cos(w0);
+    const double b2 = 1.0 - alpha * A;
+    const double a0 = 1.0 + alpha / A;
+    const double a1 = -2.0 * std::cos(w0);
+    const double a2 = 1.0 - alpha / A;
+     return make_section(b0, b1, b2, a0, a1, a2);
+}
+
+Result<SectionCoefficients> make_notch_section(
+    double frequency_hz,double q,double sample_rate_hz)
+{
+    const double w0 = 2.0 * kPi * frequency_hz / sample_rate_hz;
+    const double alpha = std::sin(w0) / (2.0 * q);
+     const double b0 = 1.0;
+    const double b1 = -2.0 * std::cos(w0);
+    const double b2 = 1.0;
+    const double a0 = 1.0 + alpha;
+    const double a1 = -2.0 * std::cos(w0);
+    const double a2 = 1.0 - alpha;
+     return make_section(b0, b1, b2, a0, a1, a2);
+}
+
+Result<ParametricEqCoefficients> compute_eq_band_coefficients(
+    std::span<const EqBandParameters> bands,
+    double sample_rate_hz,bool allow_out_of_range_neutral_mbeq)
 {
     if (!std::isfinite(sample_rate_hz) || sample_rate_hz <= 0.0) {
         return Result<ParametricEqCoefficients>::failure(coeff_error(
@@ -93,10 +122,10 @@ Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
     }
 
     ParametricEqCoefficients result;
-    result.bands.reserve(params.bands().size());
+    result.bands.reserve(bands.size());
     std::int64_t total_settling = 0;
 
-    for (const auto& band : params.bands()) {
+    for (const auto& band : bands) {
         BandCoefficients band_coeffs;
         band_coeffs.band_id = band.band_id();
         band_coeffs.enabled = band.enabled();
@@ -113,24 +142,20 @@ Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
         switch (band.filter_type()) {
         case EqFilterType::BELL: {
             const auto& p = std::get<BellPayload>(band.payload());
+            // A neutral stereo MBEQ bell is exact identity even when its
+            // saved nominal centre lies outside this source's DSP guard.
+            // Never design out-of-range coefficients or waive a real edit.
+            if (allow_out_of_range_neutral_mbeq && p.gain_db == 0.0 &&
+                band.routing() == EqRouting::STEREO && p.frequency_hz > 0.45 * sample_rate_hz) {
+                break;
+            }
             if (p.frequency_hz > 0.45 * sample_rate_hz) {
                 return Result<ParametricEqCoefficients>::failure(coeff_error(
                     ErrorCode::OutOfRange,
                     "FREQUENCY_EXCEEDS_NYQUIST_GUARD",
                     "Frequency exceeds 0.45 * Fs limit."));
             }
-            const double w0 = 2.0 * kPi * p.frequency_hz / sample_rate_hz;
-            const double A = std::pow(10.0, p.gain_db / 40.0);
-            const double alpha = std::sin(w0) / (2.0 * p.q);
-
-            const double b0 = 1.0 + alpha * A;
-            const double b1 = -2.0 * std::cos(w0);
-            const double b2 = 1.0 - alpha * A;
-            const double a0 = 1.0 + alpha / A;
-            const double a1 = -2.0 * std::cos(w0);
-            const double a2 = 1.0 - alpha / A;
-
-            auto sec = make_section(b0, b1, b2, a0, a1, a2);
+            auto sec = make_bell_section(p.frequency_hz,p.gain_db,p.q,sample_rate_hz);
             if (!sec) {
                 return Result<ParametricEqCoefficients>::failure(*sec.error());
             }
@@ -146,17 +171,7 @@ Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
                     "FREQUENCY_EXCEEDS_NYQUIST_GUARD",
                     "Frequency exceeds 0.45 * Fs limit."));
             }
-            const double w0 = 2.0 * kPi * p.frequency_hz / sample_rate_hz;
-            const double alpha = std::sin(w0) / (2.0 * p.q);
-
-            const double b0 = 1.0;
-            const double b1 = -2.0 * std::cos(w0);
-            const double b2 = 1.0;
-            const double a0 = 1.0 + alpha;
-            const double a1 = -2.0 * std::cos(w0);
-            const double a2 = 1.0 - alpha;
-
-            auto sec = make_section(b0, b1, b2, a0, a1, a2);
+            auto sec = make_notch_section(p.frequency_hz,p.q,sample_rate_hz);
             if (!sec) {
                 return Result<ParametricEqCoefficients>::failure(*sec.error());
             }
@@ -313,6 +328,12 @@ Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
 
     result.total_settling_frames = total_settling;
     return Result<ParametricEqCoefficients>::success(std::move(result));
+}
+
+Result<ParametricEqCoefficients> compute_parametric_eq_coefficients(
+    const ParametricEqParameters& params,double sample_rate_hz)
+{
+    return compute_eq_band_coefficients(params.bands(),sample_rate_hz);
 }
 
 }  // namespace rgsml::dsp::internal

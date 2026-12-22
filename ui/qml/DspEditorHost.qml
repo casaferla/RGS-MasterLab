@@ -7,6 +7,12 @@ Rectangle {
     objectName: "dspEditorHost"
 
     property var adapterModel: null
+    property var dynamicBandSelection: ({})
+    property var dynamicPendingAppend: ({})
+    // Main installs one Product-backed native preset controller. A
+    // standalone QML preview has no file mutation affordance.
+    property var presetController: typeof dspPresetController !== "undefined"
+        ? dspPresetController : null
     // Opt-in via Main only. Standalone DSP editor fixtures preserve their
     // historical local validation feedback for isolated smoke coverage.
     property bool errorsInGlobalStatusBar: false
@@ -66,10 +72,8 @@ Rectangle {
     // Informative click affordance; final consent remains in native M18.
     property bool masterExportAutoReturnAvailable: false
     property int masterExportFormatIndex: 0
-    // A result is retained by the native M18 transaction until explicit ACK.
-    // Track one actual active worker to reveal the inline receipt after it
-    // finishes, without opening any separate modal window.
-    property bool m18SawActiveExport: false
+    // Native receipt survives closing the panel. Never reopen it on a
+    // worker completion or selection change: only the WAV Export button.
     readonly property bool m18ReceiptReady: root.masterExportModel
         && root.masterExportModel.canAcknowledge
     readonly property bool m18ExportFailed: root.masterExportModel
@@ -78,26 +82,22 @@ Rectangle {
         && !!root.masterExportModel && root.masterExportModel.canExport
     readonly property bool m18ExportActive: root.isLimiterEditor
         && !!root.masterExportModel && root.masterExportModel.exportInProgress
-    Connections {
-        target: root.masterExportModel
-        function onChanged() {
-            const model = root.masterExportModel
-            if (!model || !root.isLimiterEditor) return
-            if (model.exportInProgress) {
-                root.m18SawActiveExport = true
-            } else if (root.m18SawActiveExport && model.canAcknowledge) {
-                root.m18SawActiveExport = false
-                rateTimePopup.open()
-            }
-        }
-    }
     readonly property bool canListenPreparedMaster: root.isLimiterEditor
         && !root.monitorExclusive && !!root.terminalMonitorViewModel
         && root.terminalMonitorViewModel.canInstall
         && !root.terminalMonitorViewModel.monitorPreparing
         && !root.terminalMonitorViewModel.monitorCancelling
+    readonly property bool monitorResetRequired: !!root.terminalMonitorViewModel
+        && root.terminalMonitorViewModel.canDismiss
+        && !root.terminalMonitorViewModel.monitorExclusive
+        && !root.terminalMonitorViewModel.monitorPreparing
+        && !root.terminalMonitorViewModel.monitorCancelling
+        && !root.terminalMonitorViewModel.offlineMasterRendering
+        && !root.terminalMonitorViewModel.canInstall
+        && !!root.terminalMonitorViewModel.errorText
+        && !root.directReturnAvailable
     readonly property bool monitorReturnVisible: root.isLimiterEditor
-        && ((!!root.terminalMonitorViewModel
+        && (root.monitorResetRequired || (!!root.terminalMonitorViewModel
             && (root.terminalMonitorViewModel.monitorExclusive
                 || root.terminalMonitorViewModel.monitorPreparing
                 || root.terminalMonitorViewModel.monitorCancelling))
@@ -110,6 +110,13 @@ Rectangle {
     readonly property bool m17Preparing: root.terminalLimiterViewModel
         && (root.terminalLimiterViewModel.audioStatus.startsWith("Preparing")
             || root.terminalLimiterViewModel.nonconformingDevicePreparing)
+    // The exceptional offline path used to live in Master Audition.
+    // Keep its native authorization; do not synthesize a MANUAL device.
+    readonly property bool canRenderWithoutDevice: !!root.terminalMonitorViewModel
+        && root.terminalMonitorViewModel.canPrepareOffline
+        && !!root.masterRateState && root.masterRateState.currentMasterRateAdmissible
+    readonly property bool offlineMasterRendering: !!root.terminalMonitorViewModel
+        && root.terminalMonitorViewModel.offlineMasterRendering === true
     // Presentation-only vocabulary. Native M17 state-machine strings,
     // preparation* API names, readiness guards and the PREPARED audition
     // identity remain unchanged. Prepare never means the M17 Master action.
@@ -157,6 +164,14 @@ Rectangle {
     // Dynamics Copper when truly active; do not recolor the M16 module.
     readonly property bool isLimiterEditor: root.activeModule
         ? root.activeModule.editorContentKey === "TRUE_PEAK_LIMITER" : false
+    readonly property string selectedChainIdentity: root.adapterModel && root.adapterModel.activeModule
+        ? String(root.adapterModel.activeModule.instanceId) : ""
+    function closeWavExportPanel() {
+        if (rateTimePopup && (rateTimePopup.opened || rateTimePopup.visible)) rateTimePopup.close()
+    }
+    onIsLimiterEditorChanged: if (!isLimiterEditor) closeWavExportPanel()
+    onSelectedChainIdentityChanged: closeWavExportPanel()
+    onVisibleChanged: if (!visible) closeWavExportPanel()
     readonly property bool isMeterEditor: root.activeModule
         ? root.activeModule.editorContentKey === "TRUE_PEAK_METER" : false
     readonly property bool isM19AnalysisEditor: root.activeModule
@@ -250,42 +265,109 @@ Rectangle {
             Layout.maximumHeight: 40
             spacing: 12
 
-            // Preserve the EXACT old 22px slot: the module title's X
-            // coordinate must not shift when docked/undocked.
+            // User-approved FIXED 2x2 utility square, at the SAME x/y
+            // for every editor and any docked/floating window. The title
+            // shifts right exactly 22px compared with the original grip;
+            // never based on the title length. No extra header height.
+            // Top: Undock | Reset. Bottom: Open | Save.
+            // Read-only analysis preserves empty slots, never fake actions.
             Item {
                 id: dockedDragGrip
                 objectName: "dspHostTearOffGrip"
-                Layout.preferredWidth: 22
-                Layout.minimumWidth: 22
-                Layout.maximumWidth: 22
-                Layout.preferredHeight: 30
-                StudioIcon {
-                    objectName: "dspHostDockToggleIcon"
-                    anchors.centerIn: parent
-                    width: 20
+                Layout.preferredWidth: 44
+                Layout.minimumWidth: 44
+                Layout.maximumWidth: 44
+                Layout.preferredHeight: 40
+                Layout.minimumHeight: 40
+                Layout.maximumHeight: 40
+
+                Row {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.leftMargin: 1
+                    spacing: 2
+                    Item {
+                        width: 19
+                        height: 19
+                        StudioIcon {
+                            objectName: "dspHostDockToggleIcon"
+                            anchors.centerIn: parent
+                            width: 18
+                            height: 18
+                            kind: root.detachedWindow ? "dock" : "undock"
+                            strokeColor: root.activeFamilyAccent
+                            strokeWidth: 1.85
+                        }
+                        MouseArea {
+                            objectName: "dspHostDockToggleButton"
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            hoverEnabled: true
+                            onClicked: root.dockToggleRequested()
+                            Accessible.name: root.detachedWindow
+                                ? "Dock module into workspace"
+                                : "Undock module to native window"
+                        }
+                        StudioTooltipDwell {
+                            id: hostDockActionDwell
+                            anchors.fill: parent
+                        }
+                        ToolTip.text: root.detachedWindow
+                            ? "Dock this module" : "Undock this module"
+                        ToolTip.visible: hostDockActionDwell.ready
+                        ToolTip.delay: 0
+                    }
+                    StudioIconButton {
+                        objectName: "dspHostResetToDefaultButton"
+                        iconKind: "preset-reset"
+                        controlSize: 19
+                        iconSize: 18
+                        familyHeaderUtility: true
+                        accentColor: root.activeFamilyAccent
+                        visible: !!root.activeModule
+                            && root.activeModule.resetSupported
+                        enabled: visible && (!root.isLimiterEditor
+                            || !root.monitorExclusive)
+                        onClicked: if (root.activeModule)
+                            root.activeModule.resetToDefault()
+                        Accessible.name: root.isLimiterEditor
+                            ? "Reset Export TP Limiter Ceiling to 0.0 dBTP"
+                            : "Reset " + root.moduleTitle + " to defaults"
+                        ToolTip.text: root.isLimiterEditor
+                            ? "Restore Export Ceiling to 0.0 dBTP without changing Active or Bypass"
+                            : root.activeModule
+                                && root.activeModule.editorContentKey === "PARAMETRIC_EQ"
+                                ? "Reset all EQ parameters to Flat baseline"
+                            : "Restore " + root.moduleTitle
+                                + " settings to defaults"
+                        ToolTip.visible: hovered && resetHeaderDwell.ready
+                        ToolTip.delay: 0
+                        StudioTooltipDwell {
+                            id: resetHeaderDwell
+                            anchors.fill: parent
+                        }
+                    }
+                }
+
+                DspPresetHeaderActions {
+                    objectName: "dspModulePresetHeaderActions"
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    width: 42
                     height: 20
-                    kind: root.detachedWindow ? "dock" : "undock"
-                    strokeColor: "#77C7EA"
-                    strokeWidth: 2.0
+                    presetController: root.presetController
+                    moduleInstanceId: root.activeModule
+                        && !root.activeModule.linkedReadOnly
+                        && root.activeModule.editorContentKey !== "TRUE_PEAK_LIMITER"
+                        && root.activeModule.editorContentKey !== "TRUE_PEAK_METER"
+                        && root.activeModule.editorContentKey !== "MASTER_MONITOR"
+                        && root.activeModule.editorContentKey !== "M19_ANALYSIS"
+                        && root.activeModule.editorContentKey !== "M20_ANALYSIS"
+                        && root.activeModule.editorContentKey !== "M21_ANALYSIS"
+                        ? root.activeModule.instanceId : ""
+                    moduleDisplayName: root.moduleTitle
+                    familyAccent: root.activeFamilyAccent
                 }
-                MouseArea {
-                    objectName: "dspHostDockToggleButton"
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    hoverEnabled: true
-                    onClicked: root.dockToggleRequested()
-                    Accessible.name: root.detachedWindow
-                        ? "Dock module into workspace"
-                        : "Undock module to native window"
-                }
-                StudioTooltipDwell {
-                    id: hostDockActionDwell
-                    anchors.fill: parent
-                }
-                ToolTip.text: root.detachedWindow
-                    ? "Dock this module" : "Undock this module"
-                ToolTip.visible: hostDockActionDwell.ready
-                ToolTip.delay: 0
             }
 
             ColumnLayout {
@@ -319,25 +401,30 @@ Rectangle {
                 visible: root.isM19AnalysisEditor || root.isM20AnalysisEditor
                 spacing: 5
                 Repeater {
-                    model: ["PREPARED", "PROCESSED", "REFERENCE"]
+                    model: [
+                        { role: "PREPARED", label: "SOURCE",
+                          description: "Show the original SOURCE before manual DSP processing." },
+                        { role: "PROCESSED", label: "PROCESSED",
+                          description: "Show the current rendered DSP output analysis." },
+                        { role: "REFERENCE", label: "REFERENCE",
+                          description: "Show the independent REFERENCE WAV analysis." }
+                    ]
                     delegate: StudioButton {
-                        objectName: "analysisSourceOption_" + index
-                        text: modelData
+                        objectName: "analysisSourceOption_" + modelData.role
+                        text: modelData.label
                         minimumControlWidth: 103
                         selected: !!root.activeAnalysisFrame
-                            && root.activeAnalysisFrame.sourceRole === modelData
+                            && root.activeAnalysisFrame.sourceRole === modelData.role
                         accentColor: "#6CBCCF"
                         enabled: !!root.analysisStatusViewModel
                         onClicked: {
                             if(root.analysisStatusViewModel)
                                 root.analysisStatusViewModel.selectPanelSource(
-                                    root.isM19AnalysisEditor ? 0 : 1,modelData)
+                                    root.isM19AnalysisEditor ? 0 : 1,modelData.role)
                         }
-                        ToolTip.text: modelData === "REFERENCE"
-                            ? "Show the independent REFERENCE WAV analysis."
-                            : modelData === "PREPARED"
-                            ? "Show the PREPARED source before manual DSP processing."
-                            : "Show the current rendered DSP output analysis."
+                        Accessible.name: modelData.label + " analysis source"
+                        Accessible.description: modelData.description
+                        ToolTip.text: modelData.description
                         ToolTip.visible: headerAnalysisDwell.ready
                         ToolTip.delay: 0
                         StudioTooltipDwell {
@@ -348,134 +435,10 @@ Rectangle {
                 }
             }
 
-            // Preview Status Badge
-            Rectangle {
-                objectName: "dspHostPreviewBadge"
-                visible: root.activeModule ? root.activeModule.previewSupported : false
-                Layout.preferredHeight: 28
-                Layout.preferredWidth: statusText.implicitWidth + 24
-                radius: 6
-                color: {
-                    if (!root.activeModule) return "#0F2236"
-                    const status = root.activeModule.previewStatus
-                    if (status === "RENDERING") return "#2A2814"
-                    if (status === "READY") return "#1400D47A"
-                    if (status === "ERROR") return "#14F27683"
-                    return "#0F2236"
-                }
-                border.color: {
-                    if (!root.activeModule) return "#27465F"
-                    const status = root.activeModule.previewStatus
-                    if (status === "RENDERING") return "#F2B632"
-                    if (status === "READY") return "#00D47A"
-                    if (status === "ERROR") return "#F27683"
-                    return "#27465F"
-                }
-                border.width: 1
-
-                Text {
-                    id: statusText
-                    objectName: "dspHostStatusText"
-                    anchors.centerIn: parent
-                    text: {
-                        if (!root.activeModule) return "NO PREVIEW"
-                        const status = root.activeModule.previewStatus
-                        if (status === "NO_PREPARED_REALIZATION" || status === "IDLE") return "NO PREVIEW"
-                        return status
-                    }
-                    color: {
-                        if (!root.activeModule) return "#A1B5C9"
-                        const status = root.activeModule.previewStatus
-                        if (status === "RENDERING") return "#F2B632"
-                        if (status === "READY") return "#00D47A"
-                        if (status === "ERROR") return "#F27683"
-                        return "#A1B5C9"
-                    }
-                    font.family: "Segoe UI"
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                }
-            }
-
-            // Undo / Redo + A/B Bypass Controls
+            // DSP audition controls only; history lives in the global panel.
             RowLayout {
                 spacing: 2
-                // A measuring-only module has no audible Active/Bypass, no
-                // parameter changes, and no edit history.
-                visible: root.activeModule
-                    ? (root.activeModule.bypassSupported || root.activeModule.historySupported)
-                    : false
-
-                StudioButton {
-                    id: undoButton
-                    objectName: "eqUndoButton"
-                    text: "Undo"
-                    minimumControlWidth: 64
-                    visible: true
-                    enabled: root.activeModule ? root.activeModule.canUndo : false
-                    onClicked: if (root.activeModule) root.activeModule.undo()
-                    Accessible.name: "Undo edit"
-                    ToolTip.text: "Undo last edit (Ctrl+Z)"
-                    ToolTip.visible: (hovered) && stationaryTooltipDwell1.ready
-                    ToolTip.delay: 0
-                    StudioTooltipDwell {
-                        id: stationaryTooltipDwell1
-                        anchors.fill: parent
-                    }
-                    Shortcut {
-                        sequences: [ StandardKey.Undo ]
-                        enabled: root.activeModule ? (root.activeModule.historySupported && root.activeModule.canUndo) : false
-                        onActivated: if (root.activeModule) root.activeModule.undo()
-                    }
-                }
-
-                StudioButton {
-                    id: redoButton
-                    objectName: "eqRedoButton"
-                    text: "Redo"
-                    minimumControlWidth: 64
-                    visible: true
-                    enabled: root.activeModule ? root.activeModule.canRedo : false
-                    onClicked: if (root.activeModule) root.activeModule.redo()
-                    Accessible.name: "Redo edit"
-                    ToolTip.text: "Redo last edit (Ctrl+Y)"
-                    ToolTip.visible: (hovered) && stationaryTooltipDwell2.ready
-                    ToolTip.delay: 0
-                    StudioTooltipDwell {
-                        id: stationaryTooltipDwell2
-                        anchors.fill: parent
-                    }
-                    Shortcut {
-                        sequences: [ StandardKey.Redo ]
-                        enabled: root.activeModule ? (root.activeModule.historySupported && root.activeModule.canRedo) : false
-                        onActivated: if (root.activeModule) root.activeModule.redo()
-                    }
-                }
-
-                Item {
-                    Layout.preferredWidth: 8
-                    visible: true
-                }
-
-                // M17 uses the same top-right Reset affordance as other DSP
-                // editors. It only changes Ceiling; BYPASS and layout stay put.
-                StudioButton {
-                    objectName: "m17ResetToDefaultButton"
-                    text: "Reset to Default"
-                    minimumControlWidth: 140
-                    visible: root.isLimiterEditor
-                    enabled: root.isLimiterEditor && !root.monitorExclusive
-                        && root.activeModule && root.activeModule.resetSupported
-                    onClicked: if (root.activeModule) root.activeModule.resetToDefault()
-                    Accessible.name: "Reset Export TP Limiter Ceiling to 0.0 dBTP"
-                    ToolTip.text: "Restore Export Ceiling to 0.0 dBTP without changing Active or Bypass"
-                    ToolTip.visible: hovered && m17ResetTooltipDwell.ready
-                    ToolTip.delay: 0
-                    StudioTooltipDwell {
-                        id: m17ResetTooltipDwell
-                        anchors.fill: parent
-                    }
-                }
+                visible: !!root.activeModule && root.activeModule.bypassSupported
 
                 StudioButton {
                     id: abActiveButton
@@ -528,6 +491,58 @@ Rectangle {
                     }
                 }
             }
+            // Preview Status Badge
+            Rectangle {
+                objectName: "dspHostPreviewBadge"
+                visible: root.activeModule ? root.activeModule.previewSupported : false
+                Layout.preferredHeight: 28
+                Layout.minimumWidth: Math.max(previewBadgeMetrics.width, renderingBadgeMetrics.width) + 24
+                Layout.preferredWidth: Layout.minimumWidth
+                Layout.maximumWidth: Layout.minimumWidth
+                TextMetrics { id: previewBadgeMetrics; font: statusText.font; text: "NO PREVIEW" }
+                TextMetrics { id: renderingBadgeMetrics; font: statusText.font; text: "RENDERING" }
+                radius: 6
+                color: {
+                    if (!root.activeModule) return "#0F2236"
+                    const status = root.activeModule.previewStatus
+                    if (status === "RENDERING") return "#2A2814"
+                    if (status === "READY") return "#1400D47A"
+                    if (status === "ERROR") return "#14F27683"
+                    return "#0F2236"
+                }
+                border.color: {
+                    if (!root.activeModule) return "#27465F"
+                    const status = root.activeModule.previewStatus
+                    if (status === "RENDERING") return "#F2B632"
+                    if (status === "READY") return "#00D47A"
+                    if (status === "ERROR") return "#F27683"
+                    return "#27465F"
+                }
+                border.width: 1
+
+                Text {
+                    id: statusText
+                    objectName: "dspHostStatusText"
+                    anchors.centerIn: parent
+                    text: {
+                        if (!root.activeModule) return "NO PREVIEW"
+                        const status = root.activeModule.previewStatus
+                        if (status === "NO_PREPARED_REALIZATION" || status === "IDLE") return "NO PREVIEW"
+                        return status
+                    }
+                    color: {
+                        if (!root.activeModule) return "#A1B5C9"
+                        const status = root.activeModule.previewStatus
+                        if (status === "RENDERING") return "#F2B632"
+                        if (status === "READY") return "#00D47A"
+                        if (status === "ERROR") return "#F27683"
+                        return "#A1B5C9"
+                    }
+                    font.family: "Segoe UI"
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                }
+            }
         }
 
     // Active Editor Content Area
@@ -562,21 +577,27 @@ Rectangle {
             }
             StudioButton {
                 visible: root.isLimiterEditor && !root.m17Preparing
-                    && !root.m18ExportActive
+                    && !root.offlineMasterRendering && !root.m18ExportActive
                 objectName: "m17PrepareButton"
                 // PREPARED is an audio pipeline role. This action renders
                 // and verifies M17's final Master, NOT PREPARED state.
                 text: "Render Master"
                 minimumControlWidth: 124
                 accentColor: "#C4774A"
-                enabled: !root.monitorExclusive && root.terminalLimiterViewModel
+                enabled: !root.monitorExclusive && !!root.terminalLimiterViewModel
                     && !root.terminalLimiterViewModel.bypass
-                    && root.terminalLimiterViewModel.audioStatus.startsWith("NEEDS PREPARATION")
-                    && !!root.masterRateState
-                    && root.masterRateState.currentMasterRateAdmissible
-                onClicked: root.terminalLimiterViewModel.requestPrepare()
+                    && !!root.masterRateState && root.masterRateState.currentMasterRateAdmissible
+                    && (root.canRenderWithoutDevice
+                        || root.terminalLimiterViewModel.audioStatus.startsWith("NEEDS PREPARATION"))
+                onClicked: {
+                    if (root.canRenderWithoutDevice)
+                        root.terminalMonitorViewModel.requestMaster(root.masterRateState.masterRateHz)
+                    else root.terminalLimiterViewModel.requestPrepare()
+                }
                 Accessible.name: "Render and verify full Master with Export TP Limiter"
-                ToolTip.text: root.masterRateState
+                ToolTip.text: root.canRenderWithoutDevice
+                    ? "Render offline without an available Source playback device. Native authorization still applies."
+                    : root.masterRateState
                     && !root.masterRateState.currentMasterRateAdmissible
                     ? root.masterRateState.final_src_path_status(
                         root.masterRateState.masterRateHz)
@@ -596,17 +617,28 @@ Rectangle {
                 }
             }
             StudioButton {
-                visible: root.isLimiterEditor && root.m17Preparing
+                visible: root.isLimiterEditor && (root.m17Preparing || root.offlineMasterRendering)
                 objectName: "m17CancelPreparationButton"
+                ToolTip.text: "Cancel the offline Master rendering."
+                ToolTip.visible: m17CancelPreparationButtonDwell.ready
+                ToolTip.delay: 0
+                StudioTooltipDwell {
+                    id: m17CancelPreparationButtonDwell
+                    anchors.fill: parent
+                }
                 text: "Cancel"
                 // Same width as Render Master: WAV Export never jumps
                 // during an in-flight full-resource job.
                 minimumControlWidth: 124
-                enabled: !root.monitorExclusive && root.terminalLimiterViewModel
-                    && !root.terminalLimiterViewModel.bypass
-                    && (root.terminalLimiterViewModel.audioStatus.startsWith("Preparing")
-                        || root.terminalLimiterViewModel.nonconformingDevicePreparing)
-                onClicked: root.terminalLimiterViewModel.cancelPreparation()
+                enabled: !root.monitorExclusive && (root.offlineMasterRendering
+                    || (root.terminalLimiterViewModel && !root.terminalLimiterViewModel.bypass
+                        && (root.terminalLimiterViewModel.audioStatus.startsWith("Preparing")
+                            || root.terminalLimiterViewModel.nonconformingDevicePreparing)))
+                onClicked: {
+                    if (root.offlineMasterRendering && root.terminalMonitorViewModel)
+                        root.terminalMonitorViewModel.cancel()
+                    else root.terminalLimiterViewModel.cancelPreparation()
+                }
                 Accessible.name: "Cancel offline Master rendering"
             }
             StudioButton {
@@ -639,6 +671,13 @@ Rectangle {
             StudioButton {
                 visible: root.isLimiterEditor && root.terminalLimiterViewModel && root.terminalLimiterViewModel.audioStatus.startsWith("READY")
                 objectName: "m17PreviewPreparedButton"
+                ToolTip.text: "Preview the prepared Master audio."
+                ToolTip.visible: m17PreviewPreparedButtonDwell.ready
+                ToolTip.delay: 0
+                StudioTooltipDwell {
+                    id: m17PreviewPreparedButtonDwell
+                    anchors.fill: parent
+                }
                 text: "Preview Master"
                 minimumControlWidth: 130
                 accentColor: "#C4774A"
@@ -697,7 +736,15 @@ Rectangle {
             }
             StudioButton {
                 objectName: "m17ReturnSourceButton"
-                text: root.terminalMonitorViewModel
+                ToolTip.text: "Leave Master listening or cancel the pending playback conversion and return to Source."
+                ToolTip.visible: m17ReturnSourceButtonDwell.ready
+                ToolTip.delay: 0
+                StudioTooltipDwell {
+                    id: m17ReturnSourceButtonDwell
+                    anchors.fill: parent
+                }
+                text: root.monitorResetRequired ? "Reset Master Listening"
+                    : root.terminalMonitorViewModel
                         && root.terminalMonitorViewModel.monitorPreparing
                     ? "Cancel Playback Conversion"
                     : root.terminalMonitorViewModel
@@ -716,7 +763,8 @@ Rectangle {
                     && !root.terminalMonitorViewModel.monitorCancelling
                 onClicked: {
                     if (root.terminalMonitorViewModel
-                        && (root.terminalMonitorViewModel.monitorExclusive
+                        && (root.monitorResetRequired
+                            || root.terminalMonitorViewModel.monitorExclusive
                             || root.terminalMonitorViewModel.monitorPreparing
                             || root.terminalMonitorViewModel.monitorCancelling))
                         root.terminalMonitorViewModel.cancel()
@@ -763,7 +811,10 @@ Rectangle {
             visible: root.activeModule ? (root.activeModule.editorContentKey === "INPUT_GAIN") : false
             Layout.fillWidth: true
             Layout.fillHeight: true
-            viewModel: root.activeModule ? root.activeModule.gainViewModel : null
+            linkedModule: root.activeModule && root.activeModule.linkedReadOnly
+                && root.activeModule.editorContentKey === "INPUT_GAIN" ? root.activeModule : null
+            viewModel: root.activeModule && !root.activeModule.linkedReadOnly
+                ? root.activeModule.gainViewModel : null
             onEscapeToChainRequested: {
                 if (root.activeChainRow)
                     root.activeChainRow.forceActiveFocus()
@@ -774,11 +825,204 @@ Rectangle {
             showLocalValidation: !root.errorsInGlobalStatusBar
             id: parametricEqEditor
             objectName: "parametricEqEditor"
-            visible: root.activeModule ? (root.activeModule.editorContentKey === "PARAMETRIC_EQ") : false
+            visible: root.activeModule ? (root.activeModule.editorContentKey === "PARAMETRIC_EQ" && !root.activeModule.linkedReadOnly) : false
             Layout.fillWidth: true
             Layout.fillHeight: true
             viewModel: root.activeModule ? root.activeModule.eqViewModel : null
             spectrumViewModel: root.spectrumViewModel
+        }
+
+        // Exact linked EQ projection, never a MANUAL editor or editable shadow.
+        Loader {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumWidth: 0
+            active: !!root.activeModule && root.activeModule.linkedReadOnly
+                && root.activeModule.editorContentKey === "PARAMETRIC_EQ"
+            visible: active
+            sourceComponent: Component {
+                ColumnLayout {
+                    id: linkedEq
+                    property var module: root.activeModule
+                    readonly property var values: module ? module.linkedParameters : ({})
+                    readonly property var bands: values.bands || []
+                    property int chosen: 0
+                    property bool overall: true
+                    onModuleChanged: chosen = 0
+                    readonly property int selected: Math.min(chosen,Math.max(0,bands.length-1))
+                    readonly property var band: bands.length ? bands[selected] : null
+                    spacing: 4
+                    QtObject {
+                        id: linkedEqGraphModel
+                        signal changed()
+                        readonly property int selectedIndex: linkedEq.selected
+                        readonly property int bandCount: linkedEq.bands.length
+                        readonly property var bandSummaries: linkedEq.bands
+                        readonly property bool bypass: linkedEq.module ? linkedEq.module.bypass : true
+                        readonly property bool showCombinedResponse: linkedEq.overall
+                        readonly property real maximumFrequencyHz: linkedEq.values.maximumFrequencyHz || 20000
+                        readonly property var selectedBandResponsePoints: {
+                            const values=linkedEq.values
+                            const index=selectedIndex
+                            return values.instanceId && linkedEq.module
+                                ? linkedEq.module.linkedBandResponse(index) : []
+                        }
+                        readonly property var combinedResponsePoints: {
+                            const values=linkedEq.values
+                            return values.instanceId && linkedEq.module
+                                ? linkedEq.module.linkedBandResponse(-1) : []
+                        }
+                        onSelectedBandResponsePointsChanged: changed()
+                        onCombinedResponsePointsChanged: changed()
+                        onShowCombinedResponseChanged: changed()
+                        onBypassChanged: changed()
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: "REF LINKED · READ ONLY"; color: "#A1B5C9"; font.bold: true }
+                        Item { Layout.fillWidth: true }
+                        StudioButton {
+                            text: "Overall"; selected: linkedEq.overall
+                            onClicked: linkedEq.overall=!linkedEq.overall
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Repeater {
+                            model: linkedEq.bands
+                            delegate: StudioButton {
+                                required property int index
+                                required property var modelData
+                                text: (index+1)+" "+modelData.filter
+                                minimumControlWidth: 70
+                                contentPadding: 4
+                                selected: index===linkedEq.selected
+                                onClicked: linkedEq.chosen=index
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                    ParametricEqGraph {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: 102
+                        viewModel: linkedEqGraphModel
+                        readOnly: true
+                        visible: !!linkedEq.band
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: !linkedEq.band
+                        text: "Linked EQ unavailable"
+                        color: "#A1B5C9"
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 88
+                        color: "#12243F"
+                        border.color: "#2C5A78"
+                        radius: 6
+                        visible: !!linkedEq.band
+                        Column {
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 8
+                            Text {
+                                color: "#A1B5C9"
+                                text: linkedEq.band ? linkedEq.band.filter+" · "+linkedEq.band.routing
+                                    +" · "+(linkedEq.band.enabled?"Enabled":"Disabled") : ""
+                            }
+                            Text {
+                                color: "#F5F8FC"
+                                font.family: "Consolas"
+                                font.pixelSize: 14
+                                text: {
+                                    const b=linkedEq.band
+                                    if(!b)return ""
+                                    let s="FREQUENCY "+Number(b.frequency).toPrecision(7)+" Hz"
+                                    if(b.gainApplicable)s+="    GAIN "+Number(b.gain).toPrecision(6)+" dB"
+                                    if(b.q!==undefined)s+="    Q "+Number(b.q).toPrecision(6)
+                                    if(b.shelfSlope!==undefined)s+="    SLOPE "+Number(b.shelfSlope).toPrecision(6)
+                                    if(b.slopeDbPerOct!==undefined)s+="    "+b.slopeDbPerOct+" dB/oct"
+                                    return s
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Loader {
+            id: linkedDynamicEqLoader
+            Layout.minimumWidth: 0
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            active: !!root.activeModule && root.activeModule.editorContentKey === "DYNAMIC_EQ"
+                && !!root.activeModule.linkedParameters.instanceId
+            visible: active
+            sourceComponent: Component {
+                DynamicEqEditor {
+                    LinkedDynamicEqViewModel {
+                        id: linkedDynamicModel
+                        module: root.activeModule
+                        selectionOwner: root
+                    }
+                    viewModel: linkedDynamicModel
+                    dynamicsControls: linkedDynamicModel
+                    dynamicActivity: linkedDynamicActivityModel
+                    QtObject {
+                        id: linkedDynamicActivityModel
+                        readonly property var observation: root.activeModule
+                            ? root.activeModule.linkedActivity : ({})
+                        readonly property bool available: observation.available === true
+                        readonly property var buckets: observation.buckets || []
+                        readonly property int bandCount: observation.bandCount || 0
+                        readonly property var bandSummaries: linkedDynamicModel.committedBands
+                        readonly property bool dynamicsNeutral: bandSummaries.length > 0
+                            && bandSummaries.every(b => !b.enabled || !b.dynamics
+                                || Number(b.dynamics.range) === 0 || Number(b.dynamics.ratio) === 1)
+                        readonly property real audibleFrame: observation.audibleFrame === undefined ? -1 : observation.audibleFrame
+                        readonly property int sampleRateHz: observation.sampleRateHz || 0
+                        readonly property string stateText: observation.stateText || "TELEMETRY UNAVAILABLE"
+                        signal changed()
+                        onObservationChanged: changed()
+                    }
+                    spectrumViewModel: root.spectrumViewModel
+                    showLocalValidation: !root.errorsInGlobalStatusBar
+                }
+            }
+        }
+
+        Loader {
+            id: linkedTransientLoader
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            active: !!root.activeModule && root.activeModule.editorContentKey === "TRANSIENT_SHAPER"
+                && (root.activeModule.linkedReadOnly
+                    ? !!root.activeModule.linkedParameters.instanceId
+                    : root.activeModule.manualEditable === true)
+            visible: active
+            sourceComponent: Component {
+                TransientShaperEditor {
+                    QtObject {
+                        id: linkedTransientModel
+                        readonly property var parameters: root.activeModule
+                            ? root.activeModule.linkedParameters : ({})
+                        readonly property bool manualEditable: false
+                        readonly property real attackAmountDb: parameters.attackAmountDb === undefined ? 0 : parameters.attackAmountDb
+                        readonly property real sustainAmountDb: parameters.sustainAmountDb === undefined ? 0 : parameters.sustainAmountDb
+                        function setAttackAmountDb(value) {}
+                        function setSustainAmountDb(value) {}
+                        function resetToDefault() {}
+                    }
+                    transientModule: root.activeModule && !root.activeModule.linkedReadOnly
+                        ? root.activeModule : linkedTransientModel
+                    activity: root.activeModule ? root.activeModule.linkedActivity : ({})
+                }
+            }
         }
 
         CompressorEditor {
@@ -922,24 +1166,13 @@ Rectangle {
     // M17 popover uses the SAME copper/teal family rule and Studio controls
     // as the parent editor, not a separate accent palette. Memory is a measured
     // per-rate PCM/FIR LOWER BOUND, not peak process RSS or DSP reserve.
-    Popup {
+    StudioEditorPopup {
         id: rateTimePopup
         objectName: "m17RateTimePopup"
         parent: root
-        modal: false
-        focus: true
-        padding: 0
-        width: Math.min(458, root.width - 16)
-        x: Math.max(8, root.width - width - 8)
-        // The popup MUST sit below the action row, not over the Rate &
-        // WAV Export button. The popup overlay must never consume its second click.
-        y: m17ControlsRow.mapToItem(root, 0, m17ControlsRow.height).y + 6
-        // Fixed fit at the 1184x688 Product minimum. No Flickable, scroll
-        // view, deferred button or increased editor minimum dimensions.
-        height: Math.max(120, Math.min(345, root.height - y - 8))
-        // Button toggles open/closed; X and Escape are the other exits.
-        // CloseOnPressOutside can consume the button click then re-open.
-        closePolicy: Popup.CloseOnEscape
+        // Preserve the actual action-row anchor at every editor size.
+        editorTopOffset: m17ControlsRow.mapToItem(root, 0, m17ControlsRow.height).y + 6
+        panelAccent: root.isLimiterEditor ? root.activeFamilyAccent : "#6CBCCF"
         onOpened: if (root.memoryAdvisor) root.memoryAdvisor.refresh()
         readonly property int selectedRateIndex: root.masterRateState
             ? [44100, 48000, 88200, 96000, 176400, 192000]
@@ -948,36 +1181,6 @@ Rectangle {
             && selectedRateIndex >= 0
             && root.memoryAdvisor.recommendations.length === 6
             ? root.memoryAdvisor.recommendations[selectedRateIndex] : null
-        background: Rectangle {
-            radius: 7
-            color: "#101F30"
-            border.color: "#27465F"
-            border.width: 1
-            // The copper stroke follows the *rounded* outer frame,
-            // eliminating the displaced square-ended line at 150% DPI.
-            Canvas {
-                id: copperTopArc
-                anchors.fill: parent
-                onPaint: {
-                    const c = getContext("2d")
-                    c.clearRect(0, 0, width, height)
-                    c.beginPath()
-                    c.moveTo(1, 7)
-                    c.quadraticCurveTo(1, 1, 7, 1)
-                    c.lineTo(width - 7, 1)
-                    c.quadraticCurveTo(width - 1, 1, width - 1, 7)
-                    c.lineWidth = 2
-                    c.strokeStyle = root.activeFamilyAccent.toString()
-                    c.stroke()
-                }
-                Connections {
-                    target: root
-                    function onActiveFamilyAccentChanged() {
-                        copperTopArc.requestPaint()
-                    }
-                }
-            }
-        }
         contentItem: Item {
             objectName: "m17RateTimePanel"
             clip: true
@@ -998,34 +1201,14 @@ Rectangle {
                         font.weight: Font.DemiBold
                     }
                     Item { Layout.fillWidth: true }
-                    Button {
+                    StudioEditorPopupClose {
                         objectName: "m17RatePanelClose"
-                        text: "×"
-                        implicitWidth: 25
-                        implicitHeight: 22
-                        padding: 0
                         onClicked: rateTimePopup.close()
                         Accessible.name: "Close WAV export settings"
                         ToolTip.text: "Close WAV export settings."
                         ToolTip.visible: hovered && panelCloseDwell.ready
                         ToolTip.delay: 0
-                        StudioTooltipDwell {
-                            id: panelCloseDwell
-                            anchors.fill: parent
-                        }
-                        contentItem: Text {
-                            text: "×"
-                            font.family: "Segoe UI"
-                            font.pixelSize: 14
-                            color: "#DDE6F3"
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle {
-                            color: "#142B3C"
-                            radius: 4
-                            border.color: "#33526B"
-                        }
+                        StudioTooltipDwell { id: panelCloseDwell; anchors.fill: parent }
                     }
                 }
                 Text {
@@ -1451,8 +1634,7 @@ Rectangle {
                                         : m.exportReadinessReason)
                                 return "Delivery requires independent WAV readback."
                             }
-                            ToolTip.visible: m18ResultHover.hovered
-                                && m18ResultDwell.ready
+                            ToolTip.visible: m18ResultHover.hovered && m18ResultDwell.ready
                             ToolTip.delay: 0
                             StudioTooltipDwell {
                                 id: m18ResultDwell
@@ -1505,9 +1687,8 @@ Rectangle {
                             selected: true
                             text: "OK"
                             onClicked: {
-                                if (root.masterExportModel
-                                    && root.masterExportModel.acknowledgeExport())
-                                    root.m18SawActiveExport = false
+                                if (root.masterExportModel)
+                                    root.masterExportModel.acknowledgeExport()
                             }
                             Accessible.name: "Acknowledge M18 WAV delivery result"
                             ToolTip.text: "Acknowledge the current WAV result to enable another export."

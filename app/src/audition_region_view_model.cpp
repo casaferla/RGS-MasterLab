@@ -167,6 +167,7 @@ AuditionRegionViewModel::AuditionRegionViewModel(
     , playback_(playback)
     , referenceMode_(referenceMode)
 {
+    connect(this,&AuditionRegionViewModel::changed,this,&AuditionRegionViewModel::presentationChanged);
     if (playback_) {
         connect(
             playback_,
@@ -177,6 +178,19 @@ AuditionRegionViewModel::AuditionRegionViewModel(
 }
 
 bool AuditionRegionViewModel::has_region() const noexcept { return region_.has_value(); }
+bool AuditionRegionViewModel::paired_presentation()const noexcept
+{
+    return !referenceMode_&&playback_&&playback_->paired_audition_active();
+}
+std::optional<core::FrameRange> AuditionRegionViewModel::display_region()const noexcept
+{
+    return paired_presentation()?playback_->paired_audition_loop():region_;
+}
+bool AuditionRegionViewModel::display_has_region()const noexcept{return display_region().has_value();}
+bool AuditionRegionViewModel::display_loop_enabled()const noexcept
+{
+    return paired_presentation()?display_has_region():loopEnabled_;
+}
 std::optional<core::FrameRange> AuditionRegionViewModel::region() const noexcept
 {
     return region_;
@@ -184,66 +198,78 @@ std::optional<core::FrameRange> AuditionRegionViewModel::region() const noexcept
 bool AuditionRegionViewModel::loop_enabled() const noexcept { return loopEnabled_; }
 bool AuditionRegionViewModel::controls_enabled() const noexcept
 {
-    return waveformReady_ && sourceFrames_ > 0;
+    return waveformReady_ && sourceFrames_ > 0 &&
+        (!paired_presentation()||playback_->paired_navigation_available());
 }
 bool AuditionRegionViewModel::can_loop() const noexcept
 {
-    return controls_enabled() && region_.has_value()
+    return !(playback_&&playback_->paired_audition_active()) && controls_enabled() && region_.has_value()
         && playback_ && playback_->playback_available();
 }
 QString AuditionRegionViewModel::start_hours() const
 {
-    const auto value = region_ ? format_segments(region_->begin().value()) : std::nullopt;
+    const auto display=display_region();
+    const auto value = display ? format_segments(display->begin().value()) : std::nullopt;
     return value ? value->hours : QStringLiteral("00");
 }
 QString AuditionRegionViewModel::start_minutes() const
 {
-    const auto value = region_ ? format_segments(region_->begin().value()) : std::nullopt;
+    const auto display=display_region();
+    const auto value = display ? format_segments(display->begin().value()) : std::nullopt;
     return value ? value->minutes : QStringLiteral("00");
 }
 QString AuditionRegionViewModel::start_seconds() const
 {
-    const auto value = region_ ? format_segments(region_->begin().value()) : std::nullopt;
+    const auto display=display_region();
+    const auto value = display ? format_segments(display->begin().value()) : std::nullopt;
     return value ? value->seconds : QStringLiteral("00");
 }
 QString AuditionRegionViewModel::start_fraction() const
 {
-    const auto value = region_ ? format_segments(region_->begin().value()) : std::nullopt;
+    const auto display=display_region();
+    const auto value = display ? format_segments(display->begin().value()) : std::nullopt;
     return value ? value->fraction : QStringLiteral("000000000");
 }
 QString AuditionRegionViewModel::end_hours() const
 {
-    const auto value = region_ ? format_segments(region_->end().value()) : std::nullopt;
+    const auto display=display_region();
+    const auto value = display ? format_segments(display->end().value()) : std::nullopt;
     return value ? value->hours : QStringLiteral("00");
 }
 QString AuditionRegionViewModel::end_minutes() const
 {
-    const auto value = region_ ? format_segments(region_->end().value()) : std::nullopt;
+    const auto display=display_region();
+    const auto value = display ? format_segments(display->end().value()) : std::nullopt;
     return value ? value->minutes : QStringLiteral("00");
 }
 QString AuditionRegionViewModel::end_seconds() const
 {
-    const auto value = region_ ? format_segments(region_->end().value()) : std::nullopt;
+    const auto display=display_region();
+    const auto value = display ? format_segments(display->end().value()) : std::nullopt;
     return value ? value->seconds : QStringLiteral("00");
 }
 QString AuditionRegionViewModel::end_fraction() const
 {
-    const auto value = region_ ? format_segments(region_->end().value()) : std::nullopt;
+    const auto display=display_region();
+    const auto value = display ? format_segments(display->end().value()) : std::nullopt;
     return value ? value->fraction : QStringLiteral("000000000");
 }
 QString AuditionRegionViewModel::duration_text() const
 {
-    return region_ ? format_frame(region_->end().value() - region_->begin().value()) : QStringLiteral("—");
+    const auto display=display_region();
+    return display ? format_frame(display->end().value() - display->begin().value()) : QStringLiteral("—");
 }
 QString AuditionRegionViewModel::start_frame_text() const
 {
-    return region_ ? QString::number(region_->begin().value()) : QStringLiteral("—");
+    const auto display=display_region();
+    return display ? QString::number(display->begin().value()) : QStringLiteral("—");
 }
 QString AuditionRegionViewModel::end_frame_text() const
 {
-    return region_ ? QString::number(region_->end().value()) : QStringLiteral("—");
+    const auto display=display_region();
+    return display ? QString::number(display->end().value()) : QStringLiteral("—");
 }
-QString AuditionRegionViewModel::error_message() const { return errorMessage_; }
+QString AuditionRegionViewModel::error_message() const { return playback_&&playback_->paired_audition_active()?pairedErrorMessage_:errorMessage_; }
 
 core::Status AuditionRegionViewModel::validate(core::FrameRange candidate) const
 {
@@ -260,7 +286,7 @@ bool AuditionRegionViewModel::m18_foreign_owner_thread() const noexcept
 {
     // REFERENCE has no M18 callback but owns Qt signals and DEVICE loop.
     // Its native mutations must remain confined to the Qt owner thread.
-    return (referenceMode_ ||static_cast<bool>(m18RegionMutationAdmission_))
+    return (referenceMode_ ||paired_presentation()||static_cast<bool>(m18RegionMutationAdmission_))
         &&QThread::currentThread()!=thread();
 }
 
@@ -293,6 +319,20 @@ core::Status AuditionRegionViewModel::set_region(core::FrameRange candidate)
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
             "M18_REGION_MUTATION_REQUIRES_QT_OWNER_THREAD"});
+    if(referenceMode_&&playback_&&playback_->paired_audition_active())
+        return invalid_region("REFERENCE region is locked during SOURCE A/B.");
+    if(paired_presentation()){
+        const auto valid=validate(candidate);
+        if(!valid){publish_error(*valid.error());return valid;}
+        const auto status=playback_->set_paired_audition_loop(candidate);
+        if(!status)publish_error(*status.error());
+        else if(paired_presentation()&&!pairedErrorMessage_.isEmpty()){
+            pairedErrorMessage_.clear();emit presentationChanged();
+        }
+        // No canonical region write or extra SEEK: the native queue
+        // enters the new region at its first ungenerated frame.
+        return status;
+    }
     if(m18RegionMutationAdmission_ &&m18RegionOperationActive_)
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
@@ -345,13 +385,14 @@ core::Status AuditionRegionViewModel::set_start(core::FrameIndex start)
     if(m18_foreign_owner_thread())return core::Status::failure(
         core::Error{core::ErrorCode::InvalidState,
                     "M18_REGION_MUTATION_REQUIRES_QT_OWNER_THREAD"});
-    if (!region_) {
+    const auto display=display_region();
+    if (!display) {
         return invalid_region("Create an Audition Region before editing its start.");
     }
     const auto bounded = std::clamp(
-        start.value(), std::int64_t{0}, region_->end().value() - 1);
+        start.value(), std::int64_t{0}, display->end().value() - 1);
     auto candidate = core::FrameRange::create(
-        core::FrameIndex{bounded}, region_->end());
+        core::FrameIndex{bounded}, display->end());
     return candidate ? set_region(*candidate.value()) : invalid_region("Invalid region start.");
 }
 
@@ -360,13 +401,14 @@ core::Status AuditionRegionViewModel::set_end_exclusive(core::FrameIndex end)
     if(m18_foreign_owner_thread())return core::Status::failure(
         core::Error{core::ErrorCode::InvalidState,
                     "M18_REGION_MUTATION_REQUIRES_QT_OWNER_THREAD"});
-    if (!region_) {
+    const auto display=display_region();
+    if (!display) {
         return invalid_region("Create an Audition Region before editing its end.");
     }
     const auto bounded = std::clamp(
-        end.value(), region_->begin().value() + 1, sourceFrames_);
+        end.value(), display->begin().value() + 1, sourceFrames_);
     auto candidate = core::FrameRange::create(
-        region_->begin(), core::FrameIndex{bounded});
+        display->begin(), core::FrameIndex{bounded});
     return candidate ? set_region(*candidate.value()) : invalid_region("Invalid region end.");
 }
 
@@ -375,6 +417,12 @@ core::Status AuditionRegionViewModel::clear_region()
     if(m18_foreign_owner_thread())return core::Status::failure(
         core::Error{core::ErrorCode::InvalidState,
                     "M18_REGION_MUTATION_REQUIRES_QT_OWNER_THREAD"});
+    if(referenceMode_&&playback_&&playback_->paired_audition_active())
+        return invalid_region("REFERENCE region is locked during SOURCE A/B.");
+    if(paired_presentation()){
+        const auto refusal=invalid_region("Paired audition requires a loop; use Stop to leave it.");
+        publish_error(*refusal.error());return refusal;
+    }
     if(m18RegionMutationAdmission_ &&m18RegionOperationActive_)
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
@@ -407,6 +455,13 @@ core::Status AuditionRegionViewModel::set_loop_enabled(bool enabled)
     if(m18_foreign_owner_thread())return core::Status::failure(
         core::Error{core::ErrorCode::InvalidState,
                     "M18_REGION_MUTATION_REQUIRES_QT_OWNER_THREAD"});
+    if(referenceMode_&&playback_&&playback_->paired_audition_active())
+        return invalid_region("REFERENCE region is locked during SOURCE A/B.");
+    if(paired_presentation()){
+        if(enabled&&display_has_region())return core::Status::success();
+        const auto refusal=invalid_region("Paired audition requires a loop; use Stop to leave it.");
+        publish_error(*refusal.error());return refusal;
+    }
     if(m18RegionMutationAdmission_ &&m18RegionOperationActive_)
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
@@ -461,10 +516,10 @@ core::Status AuditionRegionViewModel::set_loop_enabled(bool enabled)
 
 core::Status AuditionRegionViewModel::restore_project_loop_preference(bool enabled)
 {
-    if(m18_foreign_owner_thread())
+    if(m18_foreign_owner_thread()||paired_presentation())
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
-            "PROJECT_LOOP_RESTORE_REQUIRES_QT_OWNER"});
+            "PROJECT_LOOP_RESTORE_REQUIRES_QT_OWNER_AND_ORDINARY_ROUTE"});
     if(enabled &&!region_)
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidArgument,
@@ -506,6 +561,8 @@ core::Status AuditionRegionViewModel::seek(core::FrameIndex position)
         : playback_->seek_source_frame(position));
     if (!result) {
         publish_error(*result.error());
+    } else if(paired_presentation()){
+        if(!pairedErrorMessage_.isEmpty()){pairedErrorMessage_.clear();emit presentationChanged();}
     } else if (!errorMessage_.isEmpty()) {
         errorMessage_.clear();
         emit changed();
@@ -519,7 +576,7 @@ void AuditionRegionViewModel::source_committed(
 {
     // Derived from the already authorized SOURCE/Project transaction.
     // It may not advance its own nested Product epoch.
-    if(m18_foreign_owner_thread())return;
+    if(m18_foreign_owner_thread()||(playback_&&playback_->paired_audition_active()))return;
     sourceFrames_ = frameCount.value();
     sampleRate_ = sampleRate.value();
     waveformReady_ = false;
@@ -532,7 +589,7 @@ void AuditionRegionViewModel::source_committed(
 
 void AuditionRegionViewModel::clear_independent_reference()
 {
-    if(!referenceMode_ ||m18_foreign_owner_thread())return;
+    if(!referenceMode_ ||m18_foreign_owner_thread()||(playback_&&playback_->paired_audition_active()))return;
     sourceFrames_=0;
     sampleRate_=0;
     waveformReady_=false;
@@ -551,13 +608,24 @@ void AuditionRegionViewModel::set_waveform_ready(bool ready)
     }
     waveformReady_ = ready;
     lastCanLoop_ = can_loop();
-    emit changed();
+    if(playback_&&playback_->paired_audition_active())emit presentationChanged();
+    else emit changed();
 }
 
 void AuditionRegionViewModel::synchronize_playback()
 {
     if(m18_foreign_owner_thread())return;
     if (!playback_) {
+        return;
+    }
+    // REFERENCE also receives shared transport notifications. The private
+    // SOURCE route must not publish a canonical REFERENCE change either.
+    const bool paired=playback_->paired_audition_active();
+    if(paired||lastPairedPresentation_){
+        lastPairedPresentation_=paired;
+        if(!paired)pairedErrorMessage_.clear();
+        lastCanLoop_=can_loop();
+        emit presentationChanged();
         return;
     }
     const bool currentCanLoop = can_loop();
@@ -745,6 +813,10 @@ void AuditionRegionViewModel::publish_error(const core::Error& error, bool parti
 
 void AuditionRegionViewModel::publish_error(QString message)
 {
+    if(playback_&&playback_->paired_audition_active()){
+        if(pairedErrorMessage_!=message){pairedErrorMessage_=std::move(message);emit presentationChanged();}
+        return;
+    }
     if (errorMessage_ == message) {
         return;
     }
@@ -761,17 +833,18 @@ void AuditionRegionViewModel::commitStartSegments(
     if(m18_foreign_owner_thread())return;
     const auto parsed = parse_segmented_time(
         hours, minutes, seconds, fraction);
-    if (!parsed || !region_) {
+    const auto display=display_region();
+    if (!parsed || !display) {
         publish_error(parsed ? QStringLiteral("Create an Audition Region before editing its start.")
                              : QString::fromStdString(parsed.error()->message()));
         return;
     }
-    if (parsed.value()->value() >= region_->end().value()) {
+    if (parsed.value()->value() >= display->end().value()) {
         publish_error(QStringLiteral("Region start must be before the exclusive end."));
         return;
     }
     const auto candidate = core::FrameRange::create(
-        *parsed.value(), region_->end());
+        *parsed.value(), display->end());
     if (candidate) {
         static_cast<void>(set_region(*candidate.value()));
     }
@@ -786,17 +859,18 @@ void AuditionRegionViewModel::commitEndSegments(
     if(m18_foreign_owner_thread())return;
     const auto parsed = parse_segmented_time(
         hours, minutes, seconds, fraction);
-    if (!parsed || !region_) {
+    const auto display=display_region();
+    if (!parsed || !display) {
         publish_error(parsed ? QStringLiteral("Create an Audition Region before editing its end.")
                              : QString::fromStdString(parsed.error()->message()));
         return;
     }
-    if (parsed.value()->value() <= region_->begin().value()) {
+    if (parsed.value()->value() <= display->begin().value()) {
         publish_error(QStringLiteral("Region end must be after the start."));
         return;
     }
     const auto candidate = core::FrameRange::create(
-        region_->begin(), *parsed.value());
+        display->begin(), *parsed.value());
     if (candidate) {
         static_cast<void>(set_region(*candidate.value()));
     }
@@ -815,15 +889,15 @@ void AuditionRegionViewModel::requestClearRegion()
 void AuditionRegionViewModel::nudgeStartBackward()
 {
     if(m18_foreign_owner_thread())return;
-    if (region_) {
-        static_cast<void>(set_start(core::FrameIndex{region_->begin().value() - 1}));
+    if (const auto display=display_region()) {
+        static_cast<void>(set_start(core::FrameIndex{display->begin().value() - 1}));
     }
 }
 void AuditionRegionViewModel::nudgeStartForward()
 {
     if(m18_foreign_owner_thread())return;
-    if (region_) {
-        const auto incremented = core::checked_increment(region_->begin().value());
+    if (const auto display=display_region()) {
+        const auto incremented = core::checked_increment(display->begin().value());
         if (incremented) {
             static_cast<void>(set_start(core::FrameIndex{*incremented.value()}));
         }
@@ -832,15 +906,15 @@ void AuditionRegionViewModel::nudgeStartForward()
 void AuditionRegionViewModel::nudgeEndBackward()
 {
     if(m18_foreign_owner_thread())return;
-    if (region_) {
-        static_cast<void>(set_end_exclusive(core::FrameIndex{region_->end().value() - 1}));
+    if (const auto display=display_region()) {
+        static_cast<void>(set_end_exclusive(core::FrameIndex{display->end().value() - 1}));
     }
 }
 void AuditionRegionViewModel::nudgeEndForward()
 {
     if(m18_foreign_owner_thread())return;
-    if (region_) {
-        const auto incremented = core::checked_increment(region_->end().value());
+    if (const auto display=display_region()) {
+        const auto incremented = core::checked_increment(display->end().value());
         if (incremented) {
             static_cast<void>(set_end_exclusive(core::FrameIndex{*incremented.value()}));
         }
@@ -849,6 +923,10 @@ void AuditionRegionViewModel::nudgeEndForward()
 
 void AuditionRegionViewModel::clearError()
 {
+    if(playback_&&playback_->paired_audition_active()){
+        if(!pairedErrorMessage_.isEmpty()){pairedErrorMessage_.clear();emit presentationChanged();}
+        return;
+    }
     if (!errorMessage_.isEmpty()) {
         errorMessage_.clear();
         emit changed();

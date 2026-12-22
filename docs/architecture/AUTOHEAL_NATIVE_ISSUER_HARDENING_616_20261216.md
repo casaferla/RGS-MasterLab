@@ -1,0 +1,5 @@
+# AutoHeal native issuer hardening — CI616 candidate
+Single-Writer chat161 | HOLD unchanged | O2-P1 frozen
+Baseline CI615 run 49914209951, actual HEAD f18a2a6f9a433bc430bf68b1b06248cf0888daa9, ratified SUCCESS. Prior handover SHA was not found; branch and artifact match this exact baseline.
+Owner-thread recursion terminates session admission or refresh. A stale original scope or issuer revokes the existing session even on unrelated queries; unrelated scope alone does not revoke a current session. Issuer identities cannot alias the observation's input or transport owner. Composed policies are not invoked for invalid identities or changed sealed scope and prerequisites are checked again after boundary callbacks.
+Four mandatory software-only witness families add 2880 rows (4 x 6 rates x 2 channels x 15 families x 2 modes x 2 routes). Existing Product-port and grant gates remain. These cases do not authorize actual native installation, physical playback, hardware protection or repair consent. No external authority registration, QML, DSP, O2-P1, FQ, production release or main merge. Windows qualification delegated to CI.

@@ -5,6 +5,7 @@
 #include <rgsml/core/realization_identity.hpp>
 #include <rgsml/core/resource_reference.hpp>
 #include <rgsml/core/result.hpp>
+#include <rgsml/dsp/dc_observation.hpp>
 #include <rgsml/render/render_result.hpp>
 
 #include <QObject>
@@ -19,16 +20,20 @@
 namespace rgsml::app {
 
 class PlaybackTransportViewModel;
+namespace internal { enum class RpPcmPhase; class RpPcmAllocationLease; class RpDcCorrectionCandidate; class RpDcReopenArchiveRequest; class RpOrdinaryProjectCommit; class RpDcReviewCoordinator; template<class Service> class RpDehumFiniteTransport; class RpDehumReviewDecision; class RpPrivateSerialClosure; class RpPrivateWindowsReviewPreflight; }
 
 enum class AuditionTarget {
     PREPARED,
     PROCESSED,
     GOLD,
+    RAW, // separate native source PCM, never a MASTER realization
 };
 
 class AuditionSourceSelector final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(bool rawAvailable READ raw_available NOTIFY changed)
     Q_PROPERTY(bool preparedAvailable READ prepared_available NOTIFY changed)
+    Q_PROPERTY(bool restoredAvailable READ restored_available NOTIFY changed)
     Q_PROPERTY(bool processedAvailable READ processed_available NOTIFY changed)
     Q_PROPERTY(bool goldAvailable READ gold_available NOTIFY changed)
     Q_PROPERTY(QString activeTarget READ active_target_label NOTIFY changed)
@@ -48,7 +53,10 @@ public:
         QObject* parent = nullptr);
     ~AuditionSourceSelector() noexcept override;
 
+    [[nodiscard]] bool raw_available() const noexcept;
     [[nodiscard]] bool prepared_available() const noexcept;
+    // Product provenance: a retained baseline alone is not a restoration.
+    [[nodiscard]] bool restored_available() const noexcept;
     [[nodiscard]] bool processed_available() const noexcept;
     [[nodiscard]] bool gold_available() const noexcept;
     [[nodiscard]] QString active_target_label() const;
@@ -140,8 +148,50 @@ public:
     // never enabled by saved Product projects or M17 terminal sessions.
     void set_research_p2_seamless_target_switch(bool enabled) noexcept
     { researchP2SeamlessTargetSwitch_ = enabled; }
+    // Explicit retention policy: default does not change legacy memory use.
+    // RAW must own the actual immutable pre-restoration decode, not an
+    // alias to a potentially modified PREPARED realization or a re-opened file.
+    enum class RawRetention { discard_after_prepare, retain_immutable };
+    // Synchronous owner policy at the real allocation boundary. The reader's
+    // exact geometry is supplied; this callback is not a PCM/lease owner.
+    // A caller must separately account for scratch and live reservations.
+    struct RawAllocationRequest final {
+        core::ResourceReference resource;
+        std::uint64_t selector_source_epoch;
+        audio::AudioFormat format;
+        core::FrameCount frames;
+        internal::RpPcmPhase phase;
+        // Bounded PCM/encoded payload only; caller must also reserve all
+        // other scratch/IO/allocator and concurrent work envelopes.
+        std::uint64_t known_phase_payload_scratch_bytes;
+    };
+    using RawAllocationAdmission=std::function<core::Status(const RawAllocationRequest&)>;
+    // Lease must cover the actual allocation lifetime, including retained
+    // snapshots. The owner coordinator, not the selector, owns the ledger.
+    using RawAllocationLeaseProvider=std::function<std::shared_ptr<const internal::RpPcmAllocationLease>(const RawAllocationRequest&)>;
+    struct RawSourceSnapshot final {
+        core::ResourceReference resource;
+        std::uint64_t selector_source_epoch;
+        std::shared_ptr<const audio::AudioBuffer> pcm;
+    };
     [[nodiscard]] core::Status source_committed(
-        const core::ResourceReference& source);
+        const core::ResourceReference& source,
+        const dsp::RawDcObservationRequest* raw_dc_request = nullptr,
+        RawRetention raw_retention = RawRetention::discard_after_prepare,
+        RawAllocationAdmission raw_admission = {},
+        RawAllocationLeaseProvider raw_lease_provider = {});
+    // Private owner-thread readback; retaining a snapshot does not confer
+    // permission to publish/modify audio. External M18 freshness must still
+    // be checked by the actual Product owner before any future action.
+    [[nodiscard]] std::optional<RawSourceSnapshot> raw_source_snapshot() const;
+    // Private diagnostic readback only: current must be freshly captured by
+    // the real owner. No source/transport/plan mutation and no QML exposure.
+    [[nodiscard]] std::optional<dsp::RawDcObservation> raw_dc_observation(
+        const dsp::RawDcObservationRequest& current) const;
+    // Explicit owner-only transition before capturing a repair candidate.
+    // Park only a stopped native RAW/PREPARED audition; never interrupt
+    // playback, a private candidate, REFERENCE, or a terminal/MASTER owner.
+    [[nodiscard]] core::Status park_stopped_restore_audition();
     [[nodiscard]] core::Status set_prepared_realization(
         render::RenderResult realization);
     [[nodiscard]] core::Status set_processed_realization(
@@ -164,6 +214,16 @@ public:
         core::RealizationId expectedManualId,
         core::FrameIndex sourceCue);
 
+    // Provisional audition has no published PROCESSED or accepted M12 ID.
+    // Enter from PREPARED only, after any private terminal owner is parked.
+    [[nodiscard]] core::Status begin_private_transfer_audition(
+        std::shared_ptr<const render::RenderResult> candidate,
+        std::shared_ptr<const render::RenderResult> expectedPrepared);
+    [[nodiscard]] core::Status end_private_transfer_audition();
+    [[nodiscard]] bool private_transfer_audition_active() const noexcept {
+        return static_cast<bool>(privateTransferAudition_);
+    }
+    Q_INVOKABLE void selectRaw();
     Q_INVOKABLE void selectPrepared();
     Q_INVOKABLE void selectProcessed();
     Q_INVOKABLE void selectGold();
@@ -172,6 +232,35 @@ signals:
     void changed();
 
 private:
+    friend class internal::RpDcCorrectionCandidate;
+    friend class internal::RpOrdinaryProjectCommit;
+    friend class internal::RpDcReviewCoordinator;
+    template<class Service> friend class internal::RpDehumFiniteTransport;
+    friend class internal::RpDehumReviewDecision;
+    friend class internal::RpPrivateSerialClosure;
+    friend class internal::RpPrivateWindowsReviewPreflight;
+    friend class internal::RpDcReopenArchiveRequest;
+    // Restricted prospective SOURCE adoption. Caller owns the exact archive,
+    // both verified leased PCM owners and the checked physical Project/SOURCE batch.
+    // No disk decode, DSP render, DEVICE activation or public QML entry point.
+    [[nodiscard]] core::Status install_inactive_rp_reopen_pair(
+        const core::ResourceReference& source,std::uint64_t prospectiveEpoch,
+        const std::shared_ptr<const audio::AudioBuffer>& raw,
+        const std::shared_ptr<const render::RenderResult>& prepared);
+    // Restricted first repair transaction: no active device/target, exact
+    // RAW/predecessor and already verified shared candidate. A Product owner
+    // must independently establish consent and coordinate ProjectSession
+    // before ever calling this seam; no QML entry point.
+    [[nodiscard]] core::Status preflight_inactive_rp_prepared_candidate(
+        const RawSourceSnapshot& expected_raw,
+        const std::shared_ptr<const render::RenderResult>& predecessor,
+        const std::shared_ptr<const render::RenderResult>& candidate,
+        bool exactHistoryRoot=false) const;
+    [[nodiscard]] core::Status install_inactive_rp_prepared_candidate(
+        const RawSourceSnapshot& expected_raw,
+        const std::shared_ptr<const render::RenderResult>& predecessor,
+        const std::shared_ptr<const render::RenderResult>& candidate,
+        bool exactHistoryRoot=false);
     // A GOLD clear is one Product epoch; its fallback to PREPARED or
     // PROCESSED must not request a second independent admission.
     [[nodiscard]] core::Status switch_to_after_authorized_mutation(
@@ -183,8 +272,17 @@ private:
         const render::RenderResult& realization,
         std::shared_ptr<const void> lifetime = nullptr,
         std::optional<core::RealizationId> realizationId = std::nullopt);
+    [[nodiscard]] core::Status prepare_source_pcm(
+        audio::AudioBufferView view, core::FrameRange range,
+        std::shared_ptr<const void> lifetime,
+        std::optional<core::RealizationId> realizationId);
     [[nodiscard]] core::Status materialize_prepared(
-        const core::ResourceReference& source);
+        const core::ResourceReference& source,
+        const dsp::RawDcObservationRequest* raw_dc_request,
+        RawRetention raw_retention,
+        const RawAllocationAdmission& raw_admission,
+        const RawAllocationLeaseProvider& raw_lease_provider);
+    [[nodiscard]] core::Status retire_private_transfer_audition();
     void fail_closed(const core::Error& error);
     void publish_error(QString message);
 
@@ -203,6 +301,8 @@ private:
     BeforeIndependentAudition independentAuditionPreflight_;
     BeforeIndependentAudition beforeIndependentAudition_;
     std::optional<core::ResourceReference> source_;
+    std::optional<dsp::RawDcObservation> rawDcObservation_;
+    std::optional<RawSourceSnapshot> rawSource_;
     std::shared_ptr<const render::RenderResult> prepared_;
     std::shared_ptr<const render::RenderResult> processed_;
     std::optional<core::RealizationId> processedRealizationId_;
@@ -212,6 +312,7 @@ private:
     std::optional<core::SampleRate> goldRate_;
     std::optional<core::FrameCount> goldFrames_;
     std::optional<AuditionTarget> activeTarget_;
+    std::shared_ptr<const render::RenderResult> privateTransferAudition_;
     struct OfflineProcessedAuthority {
         std::uint64_t sourceEpoch;
         std::shared_ptr<const render::RenderResult> prepared;

@@ -1,0 +1,53 @@
+{
+  "schema": "AUTOHEAL_M04_FIXTURES_V1",
+  "qualification": "NONFQ",
+  "description": "Deterministic AutoHeal cumulative QA fixture inventory (M02, M03, M04 Local Dry). No productive admission.",
+  "required_modules": ["Dehum", "Dehiss", "Declick", "Decrackle", "DC Offset", "Declip", "Denoise"],
+  "m02": {
+    "runner": "rgsml_autoheal_m02_experimental.exe",
+    "regression_runner": "rgsml_autoheal_m02_fixture_bounds.exe",
+    "regression_marker": "AH_M02_FIXTURE_BOUNDS_PASS",
+    "output": "AUTOHEAL_M02_RESULTS.csv",
+    "expected_rows": 92,
+    "minimum_rows": 92,
+    "closed_finding_m02_dense_oob": "Root cause fixed: dense Decrackle fixture stop sequence exceeded 96000 frames (96795/98771); bounds-checked m02_dense_fixture.hpp + regression rgsml_autoheal_m02_fixture_bounds.",
+    "closed_finding_m02_negative_control_policy": "Negative routing-control row dh_wrong_routing_stereo_48k marked negative_control=1; invariant policy does not treat expected misrouted channel as a violation while preserving all ordinary channel/outside-region guards.",
+    "modules": ["DC Offset", "Dehum", "Denoise", "Dehiss", "Declick", "Decrackle", "Declip", "Combined"],
+    "required_columns": ["case_id", "module", "scenario", "seed", "sample_rate_hz", "channels", "frames", "test_path", "coverage_class", "repair_success", "false_positive", "false_negative", "abstained", "bitexact_outside_region", "notes"],
+    "seeds_note": "Internal deterministic seeds are encoded in test_autoheal_m02.cpp; no runtime seed override exists in baseline M02."
+  },
+  "m03": {
+    "runner": "autoheal_m03_experiment.exe",
+    "independent_runner": "autoheal_m03_independent_findings.exe",
+    "output": "AUTOHEAL_M03_RESULTS.csv",
+    "detectors": ["Dehum", "Dehiss", "Declick", "Decrackle", "Denoise", "DcOffset", "Declip"],
+    "required_columns": ["record_type", "split", "detector", "method", "scenario", "truth", "decision", "score", "note"],
+    "determinism_record_type": "edge",
+    "determinism_scenario": "determinism_repeat",
+    "determinism_note": "deterministic_bit_equal"
+  },
+  "local_dry": {
+    "runner": "rgsml_autoheal_local_dry.exe",
+    "standard_seed": 709,
+    "standard_expected_modules": ["DC Offset", "Dehum", "Dehiss", "Declick", "Decrackle", "Denoise", "Declip"],
+    "standard_fixtures": [
+      "local_dry_dc_offset_repair",
+      "local_dry_dc_clean_zero_bypass",
+      "local_dry_dehum_hum_notch",
+      "local_dry_denoise_white",
+      "local_dry_dehiss_hf_band",
+      "local_dry_declick_single",
+      "local_dry_decrackle_train",
+      "local_dry_declip_short_plateau_sine2000"
+    ],
+    "extended_note": "Adds 44.1/48/96 kHz variants and deterministic repeat rows; repeated fixtures must produce identical PCM digest and status.",
+    "productive_admission_claimed": false
+  },
+  "m05": {
+    "runner": "rgsml_autoheal_m05_e2e.exe",
+    "contract": ["--mode standard|extended", "--output-dir DIRECTORY", "--seed INTEGER"],
+    "outputs": ["summary.json", "results.csv", "report.txt"],
+    "exit_codes": {"0": "complete, mandatory coverage satisfied, no violation", "1": "algorithmic/invariant failure", "2": "infrastructure error or mandatory coverage unavailable"},
+    "presence_policy": "When tests/experimental/autoheal_m05/CMakeLists.txt and runner are absent, report UNAVAILABLE, never PASS; do not create a fake runner."
+  }
+}

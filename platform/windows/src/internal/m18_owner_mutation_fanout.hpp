@@ -7,6 +7,8 @@
 #include "m18_product_epoch_ticket.hpp"
 #include <rgsml/core/error.hpp>
 #include <atomic>
+#include <array>
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -23,12 +25,21 @@ class M18OwnerMutationFanout final {
         Shared(std::shared_ptr<M18ProductEpochTicketAuthority> owner,
                std::uint64_t initialEpoch,M18ProductExportIdentity initialId)
             :authority(std::move(owner)),ownerThread(std::this_thread::get_id()),
-             epoch(initialEpoch),identity(initialId){}
+             epoch(initialEpoch),identity(initialId),lastNonAuditionEpoch(initialEpoch){}
         std::shared_ptr<M18ProductEpochTicketAuthority> authority;
         const std::thread::id ownerThread;
         std::uint64_t epoch;
         M18ProductExportIdentity identity;
+        // Display-only M13 provenance: all admitted mutations except the
+        // exact audition target switch retire previous numerical evidence.
+        std::uint64_t lastNonAuditionEpoch;
+        // Bounded owner-thread diagnostic only; never part of admission.
+        std::array<char,96> lastOperation{};
         bool admitting{false};
+        // Only the synchronous, physical restore transaction below can
+        // admit one selector replacement while the outer owner is held.
+        bool restoreChildPending{false};
+        std::weak_ptr<const void> privateAuditionLease;
         // Owner-thread-only generation of the most recent M17 terminal
         // verification/retention event. A parameter-only MANUAL change
         // may leave chain().revision() unchanged, so the old verified
@@ -40,6 +51,11 @@ class M18OwnerMutationFanout final {
         std::atomic<bool> sourceCommitActive{false};
         std::atomic<bool> retired{false};
     };
+    static void remember_operation(Shared& state,std::string_view op) noexcept {
+        state.lastOperation.fill('\0');
+        const auto size=std::min(op.size(),state.lastOperation.size()-1U);
+        std::copy_n(op.begin(),size,state.lastOperation.begin());
+    }
     // The typed token owns BOTH the exclusive physical Product lease and
     // its nested-child-mode lifetime. Destroy lease before dropping mode.
     struct HeldProjectOpen final {
@@ -100,6 +116,40 @@ public:
            ||state->retired.load(std::memory_order_acquire))
             return std::nullopt;
         return OwnerSnapshot{state->epoch,state->identity};
+    }
+
+    // Read-only, weak-lifetime owner epoch probe for synchronous
+    // canonical ProjectSession preflight. It cannot grant a write lease.
+    [[nodiscard]] std::function<bool(std::uint64_t)> canonical_epoch_probe(bool readbackOnly=false) const {
+        return [weak=std::weak_ptr<Shared>{shared_},readbackOnly](std::uint64_t expected) {
+            const auto state=weak.lock();
+            return state&&expected&&std::this_thread::get_id()==state->ownerThread&&
+                !state->retired.load(std::memory_order_acquire)&&!state->admitting&&
+                !state->projectOpenActive.load(std::memory_order_acquire)&&
+                !state->sourceCommitActive.load(std::memory_order_acquire)&&
+                (state->epoch==expected||(readbackOnly&&expected<=state->epoch&&
+                    state->lastNonAuditionEpoch<=expected))&&state->authority&&state->identity.valid()&&
+                state->authority->can_install_full_product_guards(state->epoch,state->identity);
+        };
+    }
+
+    [[nodiscard]] std::string_view last_admitted_operation() const noexcept {
+        const auto state=shared_;
+        if(!state||std::this_thread::get_id()!=state->ownerThread||
+           state->retired.load(std::memory_order_acquire))return {};
+        return state->lastOperation.data();
+    }
+
+    // Evidence of pure audition switches, never an M18 consent token.
+    // L3 may separately revalidate exact immutable search dependencies;
+    // this predicate alone never authorizes a candidate or export.
+    [[nodiscard]] bool only_audition_switches_since(std::uint64_t prior) const noexcept {
+        const auto state=shared_;
+        return state&&std::this_thread::get_id()==state->ownerThread&&
+            !state->retired.load(std::memory_order_acquire)&&!state->admitting&&
+            !state->projectOpenActive.load(std::memory_order_acquire)&&
+            !state->sourceCommitActive.load(std::memory_order_acquire)&&
+            prior!=0&&prior<=state->epoch&&state->lastNonAuditionEpoch<=prior;
     }
 
     // Product-wide activation is legal only BEFORE consent/ticket minting.
@@ -168,6 +218,8 @@ public:
         if(state->verifiedM17Epoch==state->epoch)
             state->verifiedM17Epoch=nextEpoch;
         state->epoch=nextEpoch;
+        state->lastNonAuditionEpoch=nextEpoch;
+        remember_operation(*state,"acknowledge_delivery");
         return core::Status::success();
     }
 
@@ -214,6 +266,8 @@ public:
             state->epoch,nextEpoch,updated,false);
         if(!allowed)return allowed;
         state->epoch=nextEpoch;
+        state->lastNonAuditionEpoch=nextEpoch;
+        remember_operation(*state,"reconcile_rate_and_chain");
         state->identity=updated;
         state->verifiedM17Epoch=0; // A newly reconciled chain/rate needs a new render.
         return core::Status::success();
@@ -257,7 +311,88 @@ public:
         if(state->verifiedM17Epoch==state->epoch)
             state->verifiedM17Epoch=newEpoch;
         state->epoch=newEpoch;
+        state->lastNonAuditionEpoch=newEpoch;
+        remember_operation(*state,"export_consent");
         return state->authority->capture(verifiedCurrentIdentity);
+    }
+
+    // Restricted ordinary Restore transaction. The exact captured epoch
+    // must still be current BEFORE acquiring the physical writer. The
+    // callback may perform one checked "set_prepared" child only; all
+    // other mutations, including nested Restore, are refused. No event
+    // loop pumping or asynchronous callback; this is not user consent.
+    // Once acquired the old M17 verification stays revoked even if the
+    // action fails. No SOURCE or Project identity is changed.
+    [[nodiscard]] core::Status with_exclusive_restore_commit(
+        OwnerSnapshot expected,const std::function<core::Status()>& action) const
+    {
+        const auto state=shared_;
+        if(!action||!state||!can_install_full_product_guards()||
+           expected.epoch!=state->epoch||expected.identity!=state->identity||
+           state->epoch==(std::numeric_limits<std::uint64_t>::max)()||
+           state->identity.master_generation==(std::numeric_limits<std::uint64_t>::max)())
+            return reject("M18_RESTORE_COMMIT_REQUIRES_EXACT_OWNER");
+        state->admitting=true;
+        struct Unwind final {
+            Shared& state;
+            ~Unwind(){state.restoreChildPending=false;state.admitting=false;}
+        } unwind{*state};
+        auto next=state->identity;
+        ++next.master_generation;
+        const auto epoch=state->epoch+1U;
+        auto physical=state->authority->try_begin_product_mutation(
+            state->epoch,epoch,next,false);
+        if(!physical)return core::Status::failure(*physical.error());
+        state->identity=next;
+        state->epoch=epoch;
+        state->lastNonAuditionEpoch=epoch;
+        state->verifiedM17Epoch=0;
+        remember_operation(*state,"restore_commit");
+        state->restoreChildPending=true;
+        try{
+            const auto result=action();
+            if(!result)return result;
+            if(state->restoreChildPending)
+                return reject("M18_RESTORE_COMMIT_CHILD_NOT_CONSUMED");
+            return core::Status::success();
+        }catch(...){return reject("M18_RESTORE_COMMIT_ACTION_FAILED");}
+    }
+
+    // Read-only private audition reservation; keeps the same canonical
+    // epoch while the exact sink is owned. No nested mutation exceptions.
+    [[nodiscard]] core::Result<std::shared_ptr<const void>>
+    hold_private_audition(OwnerSnapshot expected)const{
+        using R=core::Result<std::shared_ptr<const void>>;
+        const auto state=shared_;
+        if(!state||!can_install_full_product_guards()||
+           expected.epoch!=state->epoch||expected.identity!=state->identity)
+            return R::failure(core::Error{core::ErrorCode::InvalidState,"M18_AUDITION_EXCLUSION_REFUSED"});
+        auto held=state->authority->try_hold_unconsented_audition(expected.epoch,expected.identity);
+        if(!held)return R::failure(*held.error());
+        try{
+            std::shared_ptr<M18EpochCommitBarrier::MutationLease> lease{std::move(*held.value())};
+            auto opaque=std::static_pointer_cast<const void>(std::move(lease));
+            state->privateAuditionLease=opaque;
+            return R::success(std::move(opaque));
+        }catch(const std::bad_alloc&){
+            return R::failure(core::Error{core::ErrorCode::IoFailure,"M18_AUDITION_EXCLUSION_ALLOCATION_FAILED"});
+        }
+    }
+
+    // Readback of an already accepted downstream predecessor under the
+    // exact current audition lease; not fresh guard installation or
+    // consent. Neither a different batch nor an unrelated token works.
+    [[nodiscard]] bool private_audition_readback_current(
+        const std::shared_ptr<const void>& expected)const noexcept{
+        const auto state=shared_;
+        if(!state||!expected||std::this_thread::get_id()!=state->ownerThread||
+           state->retired.load(std::memory_order_acquire)||state->admitting||
+           state->projectOpenActive.load(std::memory_order_acquire)||
+           state->sourceCommitActive.load(std::memory_order_acquire)||
+           !state->authority||!state->epoch||!state->identity.valid())return false;
+        const auto actual=state->privateAuditionLease.lock();
+        return actual&&actual.get()==expected.get()&&
+            !actual.owner_before(expected)&&!expected.owner_before(actual);
     }
 
     [[nodiscard]] StatusAdmission status_admission() const {
@@ -272,10 +407,15 @@ public:
                 return reject("M18_FANOUT_INVALID_PRODUCT_AUTHORITY");
             if(state->retired.load(std::memory_order_acquire))
                 return reject("M18_FANOUT_PRODUCT_OWNER_RETIRED");
-            if(state->admitting)
-                return reject("M18_FANOUT_REENTRANT_MUTATION");
             if(!operation ||!*operation)
                 return reject("M18_FANOUT_OPERATION_REQUIRED");
+            if(state->admitting){
+                if(state->restoreChildPending&&std::string_view{operation}=="set_prepared"){
+                    state->restoreChildPending=false;
+                    return core::Status::success();
+                }
+                return reject("M18_FANOUT_REENTRANT_MUTATION");
+            }
             if(state->projectOpenActive.load(std::memory_order_acquire)) {
                 // The external Project operation already owns the single
                 // exclusive barrier. Do not advance or withdraw a second
@@ -345,6 +485,8 @@ public:
                 &&state->verifiedM17Epoch==state->epoch;
             state->identity=nextIdentity;
             state->epoch=nextEpoch;
+            if(op!="switch_target")state->lastNonAuditionEpoch=nextEpoch;
+            remember_operation(*state,op);
             // M18 still validates the exact staged M17 PCM, SOURCE,
             // current manual revision, rate and ceiling before consent.
             state->verifiedM17Epoch=(op=="renderer_changed"
@@ -417,6 +559,8 @@ public:
             if(!physical)return R::failure(*physical.error());
             state->identity=nextIdentity;
             state->epoch=nextEpoch;
+            state->lastNonAuditionEpoch=nextEpoch;
+            remember_operation(*state,"source_commit_batch");
             state->verifiedM17Epoch=0;
             try {
                 auto token=std::make_shared<HeldSourceCommit>(
@@ -480,6 +624,8 @@ public:
             // subsequent filesystem operation fails: no stale export
             // identity may be resurrected by a failed SaveAs.
             state->epoch=newEpoch;
+            state->lastNonAuditionEpoch=newEpoch;
+            remember_operation(*state,"project_save_batch");
             state->identity=nextIdentity;
             state->verifiedM17Epoch=0;
             try {
@@ -545,6 +691,8 @@ public:
             // An aborted/partial Project may never resurrect the previous
             // M17 export ticket or consent.
             state->epoch=nextEpoch;
+            state->lastNonAuditionEpoch=nextEpoch;
+            remember_operation(*state,"project_open_batch");
             state->identity=nextIdentity;
             state->verifiedM17Epoch=0;
             try {

@@ -38,12 +38,13 @@ bool M18ProductExportViewModel::can_export() const
 {
     // This MUST agree with Product consent authority. M17 READY alone
     // cannot prove that the chain, source or rate still owns its stage.
-    return owner_thread()&&action_->can_begin_verified_export();
+    return owner_thread()&&!rp_diagnostic_active()&&action_->can_begin_verified_export();
 }
 
 QString M18ProductExportViewModel::export_readiness_reason() const
 {
     if(!owner_thread())return QStringLiteral("OWNER THREAD");
+    if(rp_diagnostic_active())return QStringLiteral("AutoHeal diagnostic running");
     return action_->export_readiness_reason();
 }
 
@@ -199,7 +200,7 @@ qulonglong M18ProductExportViewModel::verified_bytes() const
 bool M18ProductExportViewModel::beginExport(
     const QUrl& destination,int formatIndex)
 {
-    if(!owner_thread())return false;
+    if(!owner_thread()||rp_diagnostic_active())return false;
     lastError_.clear();
     const auto path=destination.toLocalFile();
     const auto filename=QFileInfo{path}.fileName();

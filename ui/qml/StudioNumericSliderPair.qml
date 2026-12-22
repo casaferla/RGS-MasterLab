@@ -14,6 +14,7 @@ ColumnLayout {
     property alias labelText: numericField.labelText
     property alias unitText: numericField.unitText
     property alias fieldName: numericField.fieldName
+    property alias emptyCommitsZero: numericField.emptyCommitsZero
     property alias rawText: numericField.rawText
     property alias compactFieldWidth: numericField.compactFieldWidth
     property alias compact: numericField.compact
@@ -53,6 +54,9 @@ ColumnLayout {
         viewModel: control.viewModel
         fieldName: numericField.fieldName
         compact: control.sliderCompact
+        // Default only when the caller has not supplied its own slider hint.
+        interactionHint: numericField.labelText.length > 0
+            ? "Adjust " + numericField.labelText + ". Drag and release to apply." : ""
 
         Layout.fillWidth: false
         Layout.alignment: Qt.AlignLeft

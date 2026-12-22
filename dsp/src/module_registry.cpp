@@ -3,9 +3,14 @@
 #include <rgsml/core/error.hpp>
 #include <rgsml/dsp/compressor_module.hpp>
 #include <rgsml/dsp/compressor_parameters.hpp>
+#include <rgsml/dsp/dynamic_eq_module.hpp>
+#include <rgsml/dsp/dynamic_eq_parameters.hpp>
+#include <rgsml/dsp/transient_shaper_module.hpp>
+#include <rgsml/dsp/transient_shaper_parameters.hpp>
 #include <rgsml/dsp/gain_module.hpp>
 #include <rgsml/dsp/gain_parameters.hpp>
 #include <rgsml/dsp/parametric_eq_module.hpp>
+#include <rgsml/dsp/multiband_eq_module.hpp>
 #include <rgsml/dsp/parametric_eq_parameters.hpp>
 #include <rgsml/dsp/stereo_ms_module.hpp>
 #include <rgsml/dsp/stereo_ms_parameters.hpp>
@@ -44,7 +49,10 @@ using rgsml::core::ErrorCode;
 using rgsml::core::Result;
 
 constexpr auto kGainTypeId = "rgsml.dsp.gain";
+constexpr auto kDynamicEqTypeId = "rgsml.dsp.dynamic-eq";
+constexpr auto kTransientTypeId = "rgsml.dsp.transient-shaper";
 constexpr auto kEqTypeId = "rgsml.dsp.parametric-eq";
+constexpr auto kMbeqTypeId = "rgsml.dsp.multiband-eq";
 constexpr auto kCompressorTypeId = "rgsml.dsp.compressor";
 constexpr auto kStereoMsTypeId = "rgsml.dsp.stereo-ms";
 constexpr auto kLimiterTypeId = "rgsml.dsp.true-peak-limiter";
@@ -106,6 +114,61 @@ public:
         return Result<std::unique_ptr<IModule>>::success(std::move(result));
     }
 
+private:
+    ModuleDescriptor descriptor_;
+};
+
+// Explicit L3 offline factory: unlike a GUI control, a candidate is never
+// generated from implicit random/default parameters. Typed binding required.
+class DynamicEqOfflineFactory final : public IModuleFactory {
+public:
+    explicit DynamicEqOfflineFactory(ModuleDescriptor descriptor)
+        : descriptor_(std::move(descriptor)) {}
+    [[nodiscard]] std::string_view module_type_id() const noexcept override {
+        return descriptor_.type_id();
+    }
+    [[nodiscard]] Result<std::unique_ptr<IModule>> create() const override {
+        return Result<std::unique_ptr<IModule>>::failure(
+            Error{ErrorCode::InvalidArgument,
+                  "Dynamic EQ offline execution requires explicit typed parameters.",
+                  {{"category","DYNAMIC_EQ_TYPED_BINDING_REQUIRED"}}});
+    }
+private:
+    ModuleDescriptor descriptor_;
+};
+
+// Only an explicit, validated typed offline binding may instantiate M03.
+// The frozen default Product registry retains its unbound L1 placeholder.
+class TransientShaperOfflineFactory final:public IModuleFactory {
+public:
+    explicit TransientShaperOfflineFactory(ModuleDescriptor descriptor)
+        :descriptor_(std::move(descriptor)) {}
+    [[nodiscard]] std::string_view module_type_id() const noexcept override {
+        return descriptor_.type_id();
+    }
+    [[nodiscard]] Result<std::unique_ptr<IModule>> create() const override {
+        return Result<std::unique_ptr<IModule>>::failure(
+            Error{ErrorCode::InvalidArgument,
+                "Transient Shaper offline needs typed two-control binding.",
+                {{"category","TRANSIENT_SHAPER_TYPED_BINDING_REQUIRED"}}});
+    }
+private:
+    ModuleDescriptor descriptor_;
+};
+
+class MultiBandEqTypedFactory final : public IModuleFactory {
+public:
+    explicit MultiBandEqTypedFactory(ModuleDescriptor descriptor)
+        : descriptor_(std::move(descriptor)) {}
+    [[nodiscard]] std::string_view module_type_id() const noexcept override {
+        return descriptor_.type_id();
+    }
+    [[nodiscard]] Result<std::unique_ptr<IModule>> create() const override {
+        return Result<std::unique_ptr<IModule>>::failure(
+            Error{ErrorCode::InvalidArgument,
+                "MBEQ requires explicit typed band identities and parameters.",
+                {{"category","MBEQ_TYPED_BINDING_REQUIRED"}}});
+    }
 private:
     ModuleDescriptor descriptor_;
 };
@@ -571,6 +634,83 @@ Result<ModuleRegistry> ModuleRegistry::create_dsp_package_v1()
     return create(std::move(registrations));
 }
 
+Result<ModuleRegistry> ModuleRegistry::with_dynamic_eq_offline(
+    ModuleRegistry baseline)
+{
+    // L1 package_v1 already freezes a Dynamic EQ descriptor as a
+    // factory-less placeholder. Never add a second registration: that
+    // would fail DUPLICATE_MODULE_TYPE and could diverge from the frozen
+    // placement/ordering/capability authority.
+    auto registrations=std::move(baseline.registrations_);
+    const auto iter=std::find_if(
+        registrations.begin(),registrations.end(),
+        [](const ModuleRegistration& entry) {
+            return entry.descriptor.type_id()==kDynamicEqTypeId;
+        });
+    if(iter==registrations.end())
+        return Result<ModuleRegistry>::failure(registry_error(
+            ErrorCode::ResourceNotFound,"DYNAMIC_EQ_PLACEHOLDER_MISSING",
+            "Frozen package-v1 Dynamic EQ descriptor is absent."));
+    if(iter->factory)
+        return Result<ModuleRegistry>::failure(registry_error(
+            ErrorCode::InvalidState,"DYNAMIC_EQ_ALREADY_ACTIVATED",
+            "Opt-in Dynamic EQ implementation is already attached."));
+    if(iter->descriptor.algorithm_version()!=std::optional<std::string_view>{"1.0.0"} ||
+       iter->descriptor.parameter_schema_id()!=
+           std::optional<std::string_view>{"rgsml.dsp.dynamic-eq.parameters/1.0.0"})
+        return Result<ModuleRegistry>::failure(registry_error(
+            ErrorCode::InvalidState,"DYNAMIC_EQ_FROZEN_IDENTITY_MISMATCH",
+            "Existing descriptor does not match the accepted C01 identity."));
+    iter->factory=std::make_shared<DynamicEqOfflineFactory>(iter->descriptor);
+    return create(std::move(registrations));
+}
+
+Result<ModuleRegistry> ModuleRegistry::with_transient_shaper_offline(
+    ModuleRegistry baseline)
+{
+    auto registrations=std::move(baseline.registrations_);
+    const auto iter=std::find_if(
+        registrations.begin(),registrations.end(),
+        [](const ModuleRegistration& entry) {
+            return entry.descriptor.type_id()==kTransientTypeId;
+        });
+    if(iter==registrations.end())
+        return Result<ModuleRegistry>::failure(registry_error(
+            ErrorCode::ResourceNotFound,"TRANSIENT_SHAPER_PLACEHOLDER_MISSING",
+            "Frozen L1 Transient Shaper descriptor is absent."));
+    if(iter->factory)
+        return Result<ModuleRegistry>::failure(registry_error(
+            ErrorCode::InvalidState,"TRANSIENT_SHAPER_ALREADY_ACTIVATED",
+            "M03 opt-in factory already installed."));
+    if(iter->descriptor.algorithm_version()!=
+           std::optional<std::string_view>{"1.0.0"}
+       ||iter->descriptor.parameter_schema_id()!=
+           std::optional<std::string_view>{
+               "rgsml.dsp.transient-shaper.parameters/1.0.0"})
+        return Result<ModuleRegistry>::failure(registry_error(
+            ErrorCode::InvalidState,"TRANSIENT_SHAPER_FROZEN_IDENTITY_MISMATCH",
+            "Existing M03 descriptor identity differs from accepted freeze."));
+    iter->factory=std::make_shared<TransientShaperOfflineFactory>(
+        iter->descriptor);
+    return create(std::move(registrations));
+}
+
+Result<ModuleRegistry> ModuleRegistry::with_multiband_eq(ModuleRegistry baseline)
+{
+    auto descriptor = ModuleDescriptor::create(make_spec(
+        kMbeqTypeId, {ModuleCategory::FILTER_EQ}, {ProcessingStage::MASTER},
+        {ChainSegment::MANUAL, ChainSegment::REF_LINKED}, true,
+        PlacementClass::INLINE_CHAIN, std::nullopt, {}, false, false,
+        "1.0.0", "rgsml.dsp.multiband-eq.parameters/1.0.0"));
+    if (!descriptor)
+        return Result<ModuleRegistry>::failure(*descriptor.error());
+    auto registrations = std::move(baseline.registrations_);
+    auto value = std::move(*descriptor.value());
+    auto factory = std::make_shared<MultiBandEqTypedFactory>(value);
+    registrations.push_back(ModuleRegistration{std::move(value), std::move(factory)});
+    return create(std::move(registrations));
+}
+
 Result<ModuleRegistry> ModuleRegistry::with_streaming_true_peak_preview(
     ModuleRegistry baseline)
 {
@@ -590,6 +730,43 @@ Result<ModuleRegistry> ModuleRegistry::with_streaming_true_peak_preview(
     auto factory = std::make_shared<StreamingP2PreviewFactory>(value);
     auto registrations = std::move(baseline.registrations_);
     registrations.push_back(ModuleRegistration{std::move(value), std::move(factory)});
+    return create(std::move(registrations));
+}
+
+Result<ModuleRegistry> ModuleRegistry::with_streaming_true_peak_automatch(
+    ModuleRegistry baseline)
+{
+    // Reuse the canonical preview registration instead of defining a
+    // second algorithm/schema or replacing an unrelated existing factory.
+    const auto canonical=with_streaming_true_peak_preview(
+        ModuleRegistry{std::vector<ModuleRegistration>{}});
+    if(!canonical)return Result<ModuleRegistry>::failure(*canonical.error());
+    const auto& expected=canonical.value()->registrations_.front().descriptor;
+    auto spec=make_spec(
+        kStreamingPreviewTypeId,{ModuleCategory::DYNAMICS},
+        {ProcessingStage::MASTER},{ChainSegment::MANUAL,ChainSegment::REF_LINKED},
+        false,PlacementClass::INLINE_CHAIN,std::nullopt,{},true,true,
+        std::string(*expected.algorithm_version()),
+        std::string(*expected.parameter_schema_id()));
+    auto descriptor=ModuleDescriptor::create(std::move(spec));
+    if(!descriptor)return Result<ModuleRegistry>::failure(*descriptor.error());
+    auto registrations=std::move(baseline.registrations_);
+    const auto iter=std::find_if(registrations.begin(),registrations.end(),
+        [](const ModuleRegistration& entry){return entry.descriptor.type_id()==kStreamingPreviewTypeId;});
+    if(iter!=registrations.end()) {
+        if(iter->descriptor==*descriptor.value()&&iter->factory)
+            return create(std::move(registrations));
+        if(iter->descriptor!=expected||!iter->factory)
+            return Result<ModuleRegistry>::failure(registry_error(
+                ErrorCode::InvalidState,"P2_AUTOMATCH_DESCRIPTOR_MISMATCH",
+                "Existing P2 registration differs from the native preview identity."));
+        iter->descriptor=*descriptor.value();
+        iter->factory=std::make_shared<StreamingP2PreviewFactory>(iter->descriptor);
+    } else {
+        auto value=std::move(*descriptor.value());
+        auto factory=std::make_shared<StreamingP2PreviewFactory>(value);
+        registrations.push_back(ModuleRegistration{std::move(value),std::move(factory)});
+    }
     return create(std::move(registrations));
 }
 
@@ -737,6 +914,17 @@ ModuleRegistry::create_module(
             return Result<std::unique_ptr<IModule>>::success(std::move(result));
         }
 
+        if (type_id == kMbeqTypeId) {
+            const auto* params = std::get_if<MultiBandEqParameters>(&payload);
+            if (!params) return Result<std::unique_ptr<IModule>>::failure(registry_error(
+                ErrorCode::InvalidArgument, "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                "MBEQ requires MultiBandEqParameters payload."));
+            auto module = MultiBandEqModule::create(iterator->descriptor, *params);
+            if (!module) return Result<std::unique_ptr<IModule>>::failure(*module.error());
+            std::unique_ptr<IModule> result = std::move(*module.value());
+            return Result<std::unique_ptr<IModule>>::success(std::move(result));
+        }
+
         if (type_id == kEqTypeId) {
             const auto* eq_params = std::get_if<ParametricEqParameters>(&payload);
             if (eq_params == nullptr) {
@@ -751,6 +939,33 @@ ModuleRegistry::create_module(
             }
             std::unique_ptr<IModule> result = std::move(*module.value());
             return Result<std::unique_ptr<IModule>>::success(std::move(result));
+        }
+
+        if (type_id == kDynamicEqTypeId) {
+            const auto* parameters=std::get_if<DynamicEqParameters>(&payload);
+            if(!parameters) {
+                return Result<std::unique_ptr<IModule>>::failure(registry_error(
+                    ErrorCode::InvalidArgument,
+                    "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                    "Dynamic EQ requires typed DynamicEqParameters."));
+            }
+            auto module=DynamicEqModule::create(iterator->descriptor,*parameters);
+            if(!module)return Result<std::unique_ptr<IModule>>::failure(*module.error());
+            std::unique_ptr<IModule> output=std::move(*module.value());
+            return Result<std::unique_ptr<IModule>>::success(std::move(output));
+        }
+
+        if(type_id==kTransientTypeId) {
+            const auto* params=std::get_if<TransientShaperParameters>(&payload);
+            if(!params)return Result<std::unique_ptr<IModule>>::failure(
+                registry_error(ErrorCode::InvalidArgument,
+                    "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                    "Transient Shaper requires two-control typed parameters."));
+            auto module=TransientShaperModule::create(iterator->descriptor,*params);
+            if(!module)return Result<std::unique_ptr<IModule>>::failure(
+                *module.error());
+            std::unique_ptr<IModule> output=std::move(*module.value());
+            return Result<std::unique_ptr<IModule>>::success(std::move(output));
         }
 
         if (type_id == kCompressorTypeId) {

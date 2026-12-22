@@ -1,4 +1,5 @@
 #include <rgsml/render/render_result.hpp>
+#include <rgsml/render/linked_activity_render_capture.hpp>
 
 #include <rgsml/core/error.hpp>
 
@@ -22,6 +23,54 @@ RenderResult::RenderResult(
     , compressor_telemetry_sidecar_(std::move(compressor_telemetry_sidecar))
     , stereo_ms_stage_output_sidecars_(std::move(stereo_ms_stage_output_sidecars))
 {
+}
+
+core::Result<RenderResult> RenderResult::wrap_native_prepared_candidate(
+    audio::AudioBuffer&& buffer, audio::AudioFormat expected_format,
+    core::FrameRange expected_range, std::uint64_t predecessor_chain_revision)
+{
+    using R=core::Result<RenderResult>;
+    const auto view=buffer.view();
+    if(view.format()!=expected_format||view.absolute_range()!=expected_range||
+       expected_range.begin().value()!=0||expected_range.end()<=expected_range.begin()||
+       view.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE)
+        return R::failure(core::Error{core::ErrorCode::InvalidArgument,
+            "RP_PREPARED_CANDIDATE_GEOMETRY"});
+    RenderResult candidate{std::move(buffer),expected_range,
+        audio::FrameDomainId::SOURCE_PROCESSING_RATE,predecessor_chain_revision,{}};
+    candidate.runtimeRestoreCandidate_=true;
+    return R::success(std::move(candidate));
+}
+
+bool RenderResult::adopt_linked_activity(
+    std::unique_ptr<linked_activity::LinkedActivityRenderCapture> capture,
+    std::string_view exact_plan_checksum) noexcept
+{
+    if(linked_activity_sidecar_||!capture||!capture->sealed()||
+       exact_plan_checksum.empty()||
+       frame_domain_id_!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+       view().absolute_start_frame().value()!=0||
+       capture->frame_count()!=static_cast<std::uint64_t>(view().frame_count().value())||
+       capture->sample_rate_hz()!=static_cast<std::uint32_t>(view().format().sample_rate().value()))
+        return false;
+    try {
+        linked_activity_sidecar_.emplace(LinkedDspActivitySidecar{
+            std::shared_ptr<const linked_activity::LinkedActivityRenderCapture>{std::move(capture)},
+            std::string{exact_plan_checksum},std::nullopt});
+        return true;
+    } catch(...) {return false;}
+}
+
+void RenderResult::bind_linked_activity_realization_id(core::RealizationId id) noexcept
+{
+    if(!linked_activity_sidecar_)return;
+    auto& evidence=*linked_activity_sidecar_;
+    if(id.value==0||(evidence.realization_id&&*evidence.realization_id!=id)) {
+        // Optional evidence never prevents a legitimate PCM publication.
+        linked_activity_sidecar_.reset();
+        return;
+    }
+    evidence.realization_id=id;
 }
 
 const rgsml::audio::AudioBuffer& RenderResult::buffer() const noexcept

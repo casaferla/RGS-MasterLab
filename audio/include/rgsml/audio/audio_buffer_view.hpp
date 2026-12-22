@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <span>
 
+namespace rgsml::app::internal { class RpDehumAP2NativePair; class RpPrivateReviewPin; }
+
 namespace rgsml::audio {
 
 class AudioBuffer;
@@ -33,6 +35,10 @@ public:
 private:
     friend class AudioBuffer;
     friend class MutableAudioBufferView;
+    // Narrow private bridge to immutable, leased AP2 monitoring storage.
+    friend class rgsml::app::internal::RpDehumAP2NativePair;
+    // Narrow owner-issued native review bridge; no public view constructor.
+    friend class rgsml::app::internal::RpPrivateReviewPin;
 
     AudioBufferView(
         AudioFormat format,

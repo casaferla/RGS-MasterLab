@@ -1,4 +1,8 @@
 #include "mastering_chain_state.hpp"
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
+#include "internal/l3_canonical_ordinary_additions.hpp"
+#include "internal/l3_manual_match_dsp_conflict.hpp"
+#include "internal/dsp_manual_preset_bundle.hpp"
 #include "internal/m18_product_controller_binding.hpp"
 #include "internal/m18_product_terminal_candidate_binding.hpp"
 #include "internal/m18_product_private_session_binding.hpp"
@@ -65,6 +69,13 @@ class MasteringChainStateTest final : public QObject {
 
 private slots:
     void defaultTopologyAndCanonicalOrder();
+    void ordinaryAdditionalInstancesHaveIndependentPayloadsAndEdits();
+    void multibandEqOrdinaryOwnerAndExactIdentity();
+    void ordinaryAdditionStateRejectsChangedBaseAndProtectedIdentity();
+    void productP2SlotAcquisitionAndReleaseAreAtomic();
+    void manualMatchDspsRequireRealFactoriesAndRetainTypedBindings();
+    void manualMatchDspsNativeSixRates_data();
+    void manualMatchDspsNativeSixRates();
     void productStartupHasFourModulesWithStereoMsInitiallyBypassed();
     void stableInstanceIdsDuringEdits();
     void m18OptInChainEpochBlocksAllFiveEdits();
@@ -80,6 +91,7 @@ void m18TerminalStateAuthorityCannotSelfUninstallOrCrossThread();
     void gainAndEqParameterUpdates();
     void bypassAndActiveState();
     void executionBindingsGeneration();
+    void explicitUserPresetIsOneAtomicM18GatedDspTransaction();
     void optInStereoMsStateAndBindings();
     void restoredFourNodeStereoMsPreservesTypedIdentityAndBypass();
     void terminalLimiterProductStateAndActualPcm();
@@ -90,6 +102,604 @@ void m18TerminalStateAuthorityCannotSelfUninstallOrCrossThread();
     void terminalPrivateEndToEndRenderInstallAndRollback();
 };
 
+void MasteringChainStateTest::multibandEqOrdinaryOwnerAndExactIdentity()
+{
+    namespace can=app::l3_automatch::canonical;
+    namespace m10=app::l3_automatch::m10_frozen;
+    auto baseline=ModuleRegistry::create_dsp_package_v1();QVERIFY(baseline);
+    auto registry=ModuleRegistry::with_multiband_eq(*baseline.value());QVERIFY(registry);
+    const auto gain=test_instance_id("ad420000-0000-4000-8000-000000000001");
+    const auto peq=test_instance_id("ad420000-0000-4000-8000-000000000002");
+    const auto comp=test_instance_id("ad420000-0000-4000-8000-000000000003");
+    const auto stereo=test_instance_id("ad420000-0000-4000-8000-000000000004");
+    const auto mb=test_instance_id("ad420000-0000-4000-8000-000000000005");
+    const auto chainId=test_uuid("ad420000-0000-4000-8000-000000000010");
+    auto state=MasteringChainState::create_product_default(*registry.value(),chainId,gain,peq,comp,stereo);
+    QVERIFY(state);
+    QCOMPARE(state.value()->module_count(),std::size_t{4}); // no default insertion
+    QVERIFY(!can::slot_for_type(can::multiband_eq_type)); // legacy seven-slot ABI untouched
+    std::vector<EqBandParameters> bands;
+    for(std::size_t i=0;i<32U;++i){
+        Uuid::Bytes bytes{};bytes[0]=0xad;bytes[1]=0x42;bytes[6]=0x40;bytes[8]=0x80;
+        bytes[14]=0x01;bytes[15]=static_cast<std::uint8_t>(i+1U);
+        auto band=EqBandParameters::create(Uuid{bytes},i%3U!=0U,EqFilterType::BELL,
+            EqRouting::STEREO,BellPayload{100.0+100.0*static_cast<double>(i),-1.0,1.0});
+        QVERIFY(band);bands.push_back(*band.value());
+    }
+    const auto params=MultiBandEqParameters::create(bands);QVERIFY(params);
+    const auto prior=state.value()->execution_bindings();
+    const auto reg=state.value()->registry_snapshot();
+    const std::vector<can::OrdinaryAddition> additions{{2U,mb,std::string(can::multiband_eq_type),*params.value()}};
+    const auto staged=can::stage_ordinary_additions(reg,state.value()->chain(),prior,additions);
+    QVERIFY(staged);QVERIFY(!staged->authorizes_apply());
+    QVERIFY(staged->before_identity!=staged->after_identity);
+    auto owner=state.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings);
+    QVERIFY(owner);
+    QCOMPARE(owner.value()->module_count(),std::size_t{5});
+    QVERIFY(owner.value()->execution_binding(mb)->parameters==ModuleParameterPayload{*params.value()});
+    QVERIFY(owner.value()->execution_binding(peq)==state.value()->execution_binding(peq));
+    QVERIFY(state.value()->execution_bindings()==prior);
+    const auto before=m10::exact_native_graph_content(owner.value()->chain(),owner.value()->execution_bindings(),*reg);
+    QVERIFY(before);
+    auto editedBand=EqBandParameters::create(bands.front().band_id(),true,EqFilterType::BELL,
+        EqRouting::STEREO,BellPayload{100.0,-2.0,1.0});
+    QVERIFY(editedBand);bands.front()=*editedBand.value();
+    const auto edited=MultiBandEqParameters::create(bands);QVERIFY(edited);
+    QVERIFY(owner.value()->set_instance_parameters(mb,*edited.value()));
+    const auto after=m10::exact_native_graph_content(owner.value()->chain(),owner.value()->execution_bindings(),*reg);
+    QVERIFY(after&&*after!=*before);
+    QVERIFY(!owner.value()->set_instance_parameters(mb,state.value()->parametric_eq_parameters()));
+    const auto collision=MultiBandEqParameters::create(state.value()->parametric_eq_parameters().bands());
+    QVERIFY(collision);QVERIFY(!owner.value()->set_instance_parameters(mb,*collision.value()));
+    const std::vector<can::OrdinaryAddition> bad{{2U,mb,std::string(can::multiband_eq_type),*collision.value()}};
+    QVERIFY(!can::stage_ordinary_additions(reg,state.value()->chain(),prior,bad));
+    const std::vector<core::Uuid> protectedIds{bands.back().band_id()};
+    QVERIFY(!can::stage_ordinary_additions(reg,state.value()->chain(),prior,additions,protectedIds));
+    QVERIFY(owner.value()->set_user_bypass(mb,true));
+    QVERIFY(*owner.value()->is_bypassed(mb).value());
+    const MasteringChainState::OrdinaryPrimaryIds primary{gain,peq,comp,std::nullopt,std::nullopt,stereo,std::nullopt};
+    auto restored=MasteringChainState::restore_ordinary_instance_graph(
+        reg,chainId,owner.value()->chain(),owner.value()->execution_bindings(),primary,{});
+    QVERIFY(restored);
+    QVERIFY(restored.value()->execution_bindings()==owner.value()->execution_bindings());
+    QVERIFY(*restored.value()->is_bypassed(mb).value());
+    QVERIFY(!MasteringChainState::restore_ordinary_instance_graph(
+        reg,chainId,owner.value()->chain(),owner.value()->execution_bindings(),primary,protectedIds));
+    std::vector<Uuid> ids;
+    for(const auto& band:bands)ids.push_back(band.band_id());
+    const auto neutral=native_mbeq_neutral(ids);QVERIFY(neutral);
+    auto native=MasteringChainState::with_native_mbeq(*state.value(),mb,*neutral.value());
+    QVERIFY(native&&native.value()->native_mbeq_instance_id()==mb);
+    QVERIFY(native.value()->chain().instances().back().instance_id()==mb);
+    QVERIFY(*native.value()->is_bypassed(mb).value());
+    QVERIFY(!native.value()->is_removable_ordinary_addition(mb));
+    QVERIFY(!native.value()->prepare_ordinary_removal_state(mb));
+    auto nativePrimary=primary;nativePrimary.native_mbeq=mb;
+    auto reopened=MasteringChainState::restore_ordinary_instance_graph(
+        reg,chainId,native.value()->chain(),native.value()->execution_bindings(),nativePrimary,{});
+    QVERIFY(reopened&&reopened.value()->native_mbeq_instance_id()==mb);
+    QVERIFY(reopened.value()->execution_bindings()==native.value()->execution_bindings());
+    QVERIFY(!reopened.value()->is_removable_ordinary_addition(mb));
+    // Native reset preserves the 32-band identity and produces one revision.
+    QVERIFY(native.value()->set_instance_parameters(mb,*edited.value()));
+    QVERIFY(native.value()->set_user_bypass(mb,false));
+    const auto resetBefore=native.value()->execution_bindings();
+    const auto resetRevision=native.value()->chain().revision();
+    auto reset=native.value()->prepare_ordinary_reset_state();
+    QVERIFY(reset);
+    QCOMPARE(reset.value()->chain().revision(),resetRevision+1U);
+    QCOMPARE(native.value()->chain().revision(),resetRevision);
+    QVERIFY(native.value()->execution_bindings()==resetBefore);
+    QCOMPARE(reset.value()->module_count(),native.value()->module_count());
+    QVERIFY(reset.value()->native_mbeq_instance_id()==mb);
+    QVERIFY(reset.value()->execution_binding(mb)->parameters==ModuleParameterPayload{*neutral.value()});
+    QVERIFY(*reset.value()->is_bypassed(mb).value());
+    const auto resetAgain=reset.value()->prepare_ordinary_reset_state();
+    QVERIFY(resetAgain);
+    QCOMPARE(resetAgain.value()->chain().revision(),reset.value()->chain().revision());
+    QVERIFY(resetAgain.value()->execution_bindings()==reset.value()->execution_bindings());
+    nativePrimary.native_mbeq=peq;
+    QVERIFY(!MasteringChainState::restore_ordinary_instance_graph(
+        reg,chainId,native.value()->chain(),native.value()->execution_bindings(),nativePrimary,{}));
+}
+
+void MasteringChainStateTest::ordinaryAdditionalInstancesHaveIndependentPayloadsAndEdits()
+{
+    namespace can=app::l3_automatch::canonical;
+    auto registry=ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    const auto id=[](int n){
+        return test_instance_id(n==1?"ad410000-0000-4000-8000-000000000001":
+            n==2?"ad410000-0000-4000-8000-000000000002":
+            n==3?"ad410000-0000-4000-8000-000000000003":
+            n==4?"ad410000-0000-4000-8000-000000000004":
+            n==5?"ad410000-0000-4000-8000-000000000005":
+                 "ad410000-0000-4000-8000-000000000006");
+    };
+    auto state=MasteringChainState::create_product_default(*registry.value(),
+        test_uuid("ad410000-0000-4000-8000-000000000010"),id(1),id(2),id(3),id(4));
+    QVERIFY(state);
+    const auto before=state.value()->execution_bindings();
+    const auto bandId=test_uuid("ad410000-0000-4000-8000-000000000011");
+    const auto makeEq=[&](double gain){
+        auto band=EqBandParameters::create(bandId,true,EqFilterType::BELL,
+            EqRouting::STEREO,BellPayload{1200.0,gain,0.707});
+        Q_ASSERT(band);return ParametricEqParameters::create({*band.value()});
+    };
+    const auto eq=makeEq(2.0),editedEq=makeEq(-3.0);
+    const auto lateGain=GainParameters::create(4.0),editedGain=GainParameters::create(-1.0);
+    QVERIFY(eq&&editedEq&&lateGain&&editedGain);
+    const std::vector<can::OrdinaryAddition> additions{
+        {2U,id(5),"rgsml.dsp.parametric-eq",*eq.value()},
+        {4U,id(6),"rgsml.dsp.gain",*lateGain.value()}};
+    const auto staged=can::stage_ordinary_additions(state.value()->registry_snapshot(),
+        state.value()->chain(),before,additions);
+    QVERIFY(staged);
+    auto extra=state.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings);
+    QVERIFY(extra);
+    QCOMPARE(extra.value()->module_count(),std::size_t{6});
+    QVERIFY(extra.value()->execution_bindings()==staged->bindings);
+    QVERIFY(state.value()->execution_bindings()==before);
+    QVERIFY(extra.value()->eq_instance_id()==id(2));
+    QVERIFY(extra.value()->gain_instance_id()==id(1));
+    QCOMPARE(extra.value()->chain().instances()[2].instance_id(),id(5));
+    QCOMPARE(extra.value()->chain().instances()[5].instance_id(),id(6));
+
+    int admissions=0;bool allow=false;
+    extra.value()->set_private_m18_chain_mutation_admission([&](const char*){
+        ++admissions;
+        return allow?core::Status::success():core::Status::failure(
+            core::Error{core::ErrorCode::InvalidState,"test gate"});
+    });
+    QVERIFY(!extra.value()->set_instance_parameters(id(5),*editedEq.value()));
+    QCOMPARE(admissions,1);
+    QVERIFY(extra.value()->execution_bindings()==staged->bindings);
+    allow=true;
+    QVERIFY(extra.value()->set_instance_parameters(id(5),*editedEq.value()));
+    QCOMPARE(admissions,2);
+    QVERIFY(extra.value()->execution_binding(id(5))->parameters==ModuleParameterPayload{*editedEq.value()});
+    QVERIFY(extra.value()->execution_binding(id(2))==state.value()->execution_binding(id(2)));
+    QVERIFY(extra.value()->execution_binding(id(6))->parameters==ModuleParameterPayload{*lateGain.value()});
+    QVERIFY(!extra.value()->set_instance_parameters(id(5),*editedGain.value())); // wrong DSP type
+    QVERIFY(!extra.value()->set_instance_parameters(id(5),state.value()->parametric_eq_parameters())); // band identity collision
+    QCOMPARE(admissions,2);
+    QVERIFY(extra.value()->set_user_bypass(id(5),true));
+    QVERIFY(*extra.value()->is_bypassed(id(5)).value());
+    QVERIFY(!*extra.value()->is_bypassed(id(2)).value());
+
+    auto nextChain=extra.value()->chain();
+    QVERIFY(nextChain.set_user_bypass(id(5),false));
+    auto nextBindings=extra.value()->execution_bindings();
+    nextBindings.back().parameters=*editedGain.value();
+    QVERIFY(extra.value()->apply_explicit_manual_preset_draft(nextChain,nextBindings));
+    QCOMPARE(admissions,4);
+    QVERIFY(extra.value()->execution_bindings()==nextBindings);
+    QVERIFY(extra.value()->execution_binding(id(1))==state.value()->execution_binding(id(1)));
+    QVERIFY(extra.value()->execution_binding(id(6))->parameters==ModuleParameterPayload{*editedGain.value()});
+    QVERIFY(!*extra.value()->is_bypassed(id(5)).value());
+    const auto* typed=extra.value()->parameters_for_instance<ParametricEqParameters>(id(5));
+    QVERIFY(typed&&*typed==*editedEq.value());
+    QVERIFY(!extra.value()->parameters_for_instance<GainParameters>(id(5)));
+    QVERIFY(!state.value()->parameters_for_instance<ParametricEqParameters>(id(5)));
+    const auto priorBindings=extra.value()->execution_bindings();
+    const auto priorRevision=extra.value()->chain().revision();
+    allow=false;
+    QVERIFY(!extra.value()->set_instance_state(id(5),*eq.value(),true));
+    QCOMPARE(admissions,5);
+    QVERIFY(extra.value()->execution_bindings()==priorBindings);
+    QCOMPARE(extra.value()->chain().revision(),priorRevision);
+    QVERIFY(!*extra.value()->is_bypassed(id(5)).value());
+    allow=true;
+    QVERIFY(extra.value()->set_instance_state(id(5),*eq.value(),true));
+    QCOMPARE(admissions,6);
+    QCOMPARE(extra.value()->chain().revision(),priorRevision+1U);
+    QVERIFY(*extra.value()->is_bypassed(id(5)).value());
+    QVERIFY(!*extra.value()->is_bypassed(id(2)).value());
+    QVERIFY(extra.value()->execution_binding(id(2))==state.value()->execution_binding(id(2)));
+    QVERIFY(extra.value()->execution_binding(id(5))->parameters==ModuleParameterPayload{*eq.value()});
+
+    // Restore from the actual expanded graph, not from stale primary payloads
+    // or a previously retained copy of the additional bindings.
+    const MasteringChainState::OrdinaryPrimaryIds primary{id(1),id(2),id(3),std::nullopt,std::nullopt,id(4),std::nullopt};
+    const auto graph=extra.value()->chain();
+    const auto saved=extra.value()->execution_bindings();
+    const auto restore=[&](const auto& candidate,const auto& bindings,const auto& ids,
+                           std::span<const core::Uuid> protectedIds={}){
+        return MasteringChainState::restore_ordinary_instance_graph(
+            extra.value()->registry_snapshot(),extra.value()->chain_id(),candidate,bindings,ids,protectedIds);
+    };
+    auto reopened=restore(graph,saved,primary);
+    QVERIFY(reopened);
+    QVERIFY(!reopened.value()->m18_chain_admission_installed());
+    QVERIFY(reopened.value()->execution_bindings()==saved);
+    QCOMPARE(reopened.value()->chain().revision(),graph.revision());
+    QCOMPARE(reopened.value()->gain_instance_id(),id(1));
+    QCOMPARE(reopened.value()->eq_instance_id(),id(2));
+    QVERIFY(*reopened.value()->is_bypassed(id(5)).value());
+    QVERIFY(!*reopened.value()->is_bypassed(id(2)).value());
+    QVERIFY(reopened.value()->set_instance_parameters(id(5),*editedEq.value()));
+    QVERIFY(reopened.value()->execution_binding(id(2))==state.value()->execution_binding(id(2)));
+    QVERIFY(reopened.value()->execution_binding(id(5))->parameters==ModuleParameterPayload{*editedEq.value()});
+    auto badIds=primary;badIds.eq=id(6);QVERIFY(!restore(graph,saved,badIds));
+    badIds=primary;badIds.compressor=id(2);QVERIFY(!restore(graph,saved,badIds));
+    auto badBindings=saved;std::swap(badBindings[0],badBindings[1]);
+    QVERIFY(!restore(graph,badBindings,primary));
+    badBindings=saved;badBindings[2].parameters=state.value()->parametric_eq_parameters();
+    QVERIFY(!restore(graph,badBindings,primary));
+    const std::vector<core::Uuid> protectedIds{id(5).uuid()};
+    QVERIFY(!restore(graph,saved,primary,protectedIds));
+    // Nothing above publishes to the current project or owner.
+    QVERIFY(extra.value()->execution_bindings()==saved);
+    QCOMPARE(admissions,6);
+}
+
+void MasteringChainStateTest::ordinaryAdditionStateRejectsChangedBaseAndProtectedIdentity()
+{
+    namespace can=app::l3_automatch::canonical;
+    auto registry=ModuleRegistry::create_dsp_package_v1();QVERIFY(registry);
+    auto state=MasteringChainState::create_default(*registry.value(),
+        test_uuid("ad420000-0000-4000-8000-000000000001"),
+        test_instance_id("ad420000-0000-4000-8000-000000000002"),
+        test_instance_id("ad420000-0000-4000-8000-000000000003"),
+        test_instance_id("ad420000-0000-4000-8000-000000000004"));
+    QVERIFY(state);
+    const auto before=state.value()->execution_bindings();
+    const auto newId=test_instance_id("ad420000-0000-4000-8000-000000000005");
+    const auto gain=GainParameters::create(3.0);QVERIFY(gain);
+    const std::vector<can::OrdinaryAddition> additions{
+        {3U,newId,"rgsml.dsp.gain",*gain.value()}};
+    const auto staged=can::stage_ordinary_additions(state.value()->registry_snapshot(),
+        state.value()->chain(),before,additions);
+    QVERIFY(staged);
+    QVERIFY(state.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings));
+    auto changed=staged->bindings;
+    changed[0].parameters=*gain.value();
+    QVERIFY(!state.value()->prepare_ordinary_additions_state(staged->chain,changed));
+    auto reordered=staged->bindings;
+    std::swap(reordered[0],reordered[1]);
+    QVERIFY(!state.value()->prepare_ordinary_additions_state(staged->chain,reordered));
+    const std::vector<core::Uuid> protectedIds{newId.uuid()};
+    QVERIFY(!state.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings,protectedIds));
+    auto stale=staged->chain;
+    QVERIFY(stale.set_user_bypass(newId,true));
+    QVERIFY(!state.value()->prepare_ordinary_additions_state(stale,staged->bindings));
+    QCOMPARE(state.value()->module_count(),std::size_t{3});
+    QVERIFY(state.value()->execution_bindings()==before);
+    QVERIFY(!state.value()->execution_binding(newId));
+}
+
+void MasteringChainStateTest::productP2SlotAcquisitionAndReleaseAreAtomic()
+{
+    auto base=ModuleRegistry::create_dsp_package_v1();QVERIFY(base);
+    auto registry=ModuleRegistry::with_streaming_true_peak_automatch(std::move(*base.value()));
+    QVERIFY(registry);
+    auto state=MasteringChainState::create_product_default(*registry.value(),
+        test_uuid("ad400000-0000-4000-8000-000000000001"),
+        test_instance_id("ad400000-0000-4000-8000-000000000002"),
+        test_instance_id("ad400000-0000-4000-8000-000000000003"),
+        test_instance_id("ad400000-0000-4000-8000-000000000004"),
+        test_instance_id("ad400000-0000-4000-8000-000000000005"));
+    QVERIFY(state);
+    const auto p2=test_instance_id("ad400000-0000-4000-8000-000000000006");
+    auto params=StreamingTruePeakLimiterParameters::create(-1.5,2.0,5);QVERIFY(params);
+    const auto before=state.value()->execution_bindings();
+    const auto revision=state.value()->chain().revision();
+    int admissions=0;
+    bool allow=false;
+    state.value()->set_private_m18_chain_mutation_admission([&](const char*){
+        ++admissions;
+        return allow?rgsml::core::Status::success():rgsml::core::Status::failure(
+            rgsml::core::Error{rgsml::core::ErrorCode::InvalidState,"test gate"});
+    });
+    QVERIFY(!state.value()->acquire_manual_p2(p2,*params.value()));
+    QVERIFY(!state.value()->streaming_p2_preview_instance_id());
+    QCOMPARE(state.value()->chain().revision(),revision);
+    allow=true;
+    QVERIFY(state.value()->acquire_manual_p2(p2,*params.value()));
+    QCOMPARE(state.value()->module_count(),std::size_t{5});
+    QVERIFY(state.value()->chain().instances().back().instance_id()==p2);
+    QVERIFY(state.value()->chain().instances().back().active());
+    QVERIFY(!state.value()->acquire_manual_p2(p2,*params.value()));
+    QCOMPARE(admissions,2);
+    // Reset staging never requests a lease or changes the real P2 terminal.
+    const auto p2Before=state.value()->execution_binding(p2);
+    const auto p2Node=state.value()->chain().instances().back();
+    const auto reset=state.value()->prepare_ordinary_reset_state();
+    QVERIFY(reset);
+    QVERIFY(reset.value()->execution_binding(p2)==p2Before);
+    QVERIFY(reset.value()->chain().instances().back()==p2Node);
+    QVERIFY(reset.value()->streaming_p2_preview_instance_id()==p2);
+    QCOMPARE(admissions,2);
+    allow=false;
+    QVERIFY(!state.value()->release_manual_p2());
+    QVERIFY(state.value()->streaming_p2_preview_instance_id());
+    allow=true;
+    QVERIFY(state.value()->release_manual_p2());
+    QVERIFY(!state.value()->streaming_p2_preview_instance_id());
+    QVERIFY(!state.value()->streaming_p2_preview_parameters());
+    QVERIFY(state.value()->execution_bindings()==before);
+    QCOMPARE(state.value()->chain().revision(),revision+2U);
+    QCOMPARE(admissions,4);
+    QVERIFY(state.value()->release_manual_p2());
+    QCOMPARE(admissions,4);
+}
+
+void MasteringChainStateTest::manualMatchDspsNativeSixRates_data()
+{
+    QTest::addColumn<int>("rateHz");
+    for(const int rate:{44100,48000,88200,96000,176400,192000})
+        QTest::newRow(QByteArray::number(rate).constData())<<rate;
+}
+void MasteringChainStateTest::manualMatchDspsNativeSixRates()
+{
+    QFETCH(int,rateHz);
+    auto base=ModuleRegistry::create_dsp_package_v1();QVERIFY(base);
+    auto c01=ModuleRegistry::with_dynamic_eq_offline(std::move(*base.value()));QVERIFY(c01);
+    auto c00=ModuleRegistry::with_transient_shaper_offline(std::move(*c01.value()));QVERIFY(c00);
+    const auto gain=test_instance_id("be100000-0000-4000-8000-000000000011");
+    const auto eq=test_instance_id("be100000-0000-4000-8000-000000000012");
+    const auto comp=test_instance_id("be100000-0000-4000-8000-000000000013");
+    const auto dynamic=test_instance_id("be100000-0000-4000-8000-000000000014");
+    const auto transient=test_instance_id("be100000-0000-4000-8000-000000000015");
+    auto baseline=MasteringChainState::create_default(*c00.value(),
+        test_uuid("be100000-0000-4000-8000-000000000001"),gain,eq,comp);
+    QVERIFY(baseline);
+    DynamicEqBandSpec spec;
+    spec.band_id=test_uuid("be100000-0000-4000-8000-000000000021");
+    spec.shape=DynamicEqBellShape{1000.0,0.707};
+    spec.control.base_gain_db=3.0;
+    spec.control.range_db=-2.0;
+    spec.control.threshold_dbfs=-40.0;
+    auto band=DynamicEqBandParameters::create(spec);QVERIFY(band);
+    auto de=DynamicEqParameters::create({*band.value()});QVERIFY(de);
+    auto ts=TransientShaperParameters::create(4.0,-2.0);QVERIFY(ts);
+    auto extended=MasteringChainState::with_manual_match_dsps(*baseline.value(),
+        dynamic,*de.value(),transient,*ts.value());QVERIFY(extended);
+    auto& state=*extended.value();
+    const auto rate=core::SampleRate::create(rateHz);QVERIFY(rate);
+    const auto format=audio::AudioFormat::create(*rate.value(),audio::ChannelLayout::STEREO_LR);
+    const auto frames=core::FrameCount::create(8192);
+    const auto block=core::FrameCount::create(256);
+    QVERIFY(format&&frames&&block);
+    auto pcm=audio::AudioBuffer::create(*format.value(),audio::FrameDomainId::SOURCE_PROCESSING_RATE,
+        core::FrameIndex{0},*frames.value());QVERIFY(pcm);
+    for(std::size_t c=0;c<2;++c) {
+        auto channel=pcm.value()->mutable_view().channel(c);QVERIFY(channel);
+        for(std::size_t i=0;i<channel.value()->size();++i)
+            (*channel.value())[i]=(i%1024<256?0.2:0.04)*std::sin(
+                6.283185307179586*1000.0*static_cast<double>(i)/rateHz+0.3*c);
+    }
+    const auto execute=[&](const MasteringChainState& chain) {
+        auto request=render::RenderRequest::create(pcm.value()->view(),
+            pcm.value()->view().absolute_range(),chain.chain(),chain.execution_bindings(),*block.value());
+        if(!request)return core::Result<render::RenderResult>::failure(*request.error());
+        return render::render_preview(*request.value(),*chain.registry_snapshot());
+    };
+    const auto original=execute(*baseline.value());QVERIFY(original);
+    const auto bypassed=execute(state);QVERIFY(bypassed);
+    QCOMPARE(original.value()->view().format(),bypassed.value()->view().format());
+    QCOMPARE(bypassed.value()->view().absolute_range(),pcm.value()->view().absolute_range());
+    for(std::size_t c=0;c<2;++c) {
+        const auto a=original.value()->view().channel(c),b=bypassed.value()->view().channel(c);
+        QVERIFY(a&&b);QCOMPARE(a.value()->size(),b.value()->size());
+        for(std::size_t i=0;i<a.value()->size();++i)
+            QCOMPARE(std::bit_cast<std::uint64_t>((*a.value())[i]),std::bit_cast<std::uint64_t>((*b.value())[i]));
+    }
+    QVERIFY(state.set_user_bypass(dynamic,false));
+    const auto eqOnly=execute(state);QVERIFY(eqOnly);
+    QVERIFY(state.set_user_bypass(transient,false));
+    const auto both=execute(state);QVERIFY(both);
+    QCOMPARE(both.value()->view().format(),*format.value());
+    QCOMPARE(both.value()->view().absolute_range(),pcm.value()->view().absolute_range());
+    QCOMPARE(both.value()->signatures().size(),std::size_t{5});
+    QVERIFY(both.value()->signatures()[2].disposition==render::ModuleExecutionDisposition::PROCESSED);
+    QVERIFY(both.value()->signatures()[3].disposition==render::ModuleExecutionDisposition::PROCESSED);
+    bool changedEq=false,changedTransient=false;
+    for(std::size_t c=0;c<2;++c) {
+        auto a=original.value()->view().channel(c),b=eqOnly.value()->view().channel(c),
+            d=both.value()->view().channel(c);
+        QVERIFY(a&&b&&d);
+        for(std::size_t i=0;i<d.value()->size();++i) {
+            QVERIFY(std::isfinite((*d.value())[i]));
+            changedEq|=std::abs((*a.value())[i]-(*b.value())[i])>1e-10;
+            changedTransient|=std::abs((*b.value())[i]-(*d.value())[i])>1e-10;
+        }
+    }
+    QVERIFY(changedEq&&changedTransient);
+    QVERIFY(state.set_user_bypass(dynamic,true));
+    QVERIFY(state.set_user_bypass(transient,true));
+    const auto returned=execute(state);QVERIFY(returned);
+    for(std::size_t c=0;c<2;++c) {
+        auto a=original.value()->view().channel(c),b=returned.value()->view().channel(c);
+        QVERIFY(a&&b);
+        for(std::size_t i=0;i<a.value()->size();++i)
+            QCOMPARE(std::bit_cast<std::uint64_t>((*a.value())[i]),std::bit_cast<std::uint64_t>((*b.value())[i]));
+    }
+}
+
+void MasteringChainStateTest::manualMatchDspsRequireRealFactoriesAndRetainTypedBindings()
+{
+    auto registry=ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto chain=test_uuid("be000000-0000-4000-8000-000000000001");
+    const auto gain=test_instance_id("be000000-0000-4000-8000-000000000011");
+    const auto eq=test_instance_id("be000000-0000-4000-8000-000000000012");
+    const auto comp=test_instance_id("be000000-0000-4000-8000-000000000013");
+    const auto dynamic=test_instance_id("be000000-0000-4000-8000-000000000014");
+    const auto transient=test_instance_id("be000000-0000-4000-8000-000000000015");
+    auto de=DynamicEqParameters::create_default(test_uuid("be000000-0000-4000-8000-000000000016"));
+    auto ts=TransientShaperParameters::create_default();
+    QVERIFY(de && ts);
+    auto baseline=MasteringChainState::create_default(*registry.value(),chain,gain,eq,comp);
+    QVERIFY(baseline);
+    QVERIFY(!MasteringChainState::with_manual_match_dsps(*baseline.value(),dynamic,*de.value(),transient,*ts.value()));
+    auto c01=ModuleRegistry::with_dynamic_eq_offline(std::move(*registry.value()));
+    QVERIFY(c01);
+    auto c00=ModuleRegistry::with_transient_shaper_offline(std::move(*c01.value()));
+    QVERIFY(c00);
+    baseline=MasteringChainState::create_default(*c00.value(),chain,gain,eq,comp);
+    QVERIFY(baseline);
+    QVERIFY(!MasteringChainState::with_manual_match_dsps(*baseline.value(),eq,*de.value(),transient,*ts.value()));
+    auto extended=MasteringChainState::with_manual_match_dsps(*baseline.value(),dynamic,*de.value(),transient,*ts.value());
+    QVERIFY(extended);
+    QCOMPARE(baseline.value()->module_count(),std::size_t{3});
+    auto& state=*extended.value();
+    QCOMPARE(state.module_count(),std::size_t{5});
+    const auto nodes=state.instances();
+    const auto bindings=state.execution_bindings();
+    QCOMPARE(bindings.size(),nodes.size());
+    for(std::size_t i=0;i<nodes.size();++i) {
+        QVERIFY(bindings[i].instance_id==nodes[i].instance_id());
+        QVERIFY(nodes[i].owner()==ModuleOwner::USER);
+        QVERIFY(nodes[i].provenance()==ModuleProvenance::MANUAL);
+        QVERIFY(nodes[i].link_state()==ModuleLinkState::UNLINKED);
+    }
+    QVERIFY(nodes[2].instance_id()==dynamic && nodes[2].user_bypass());
+    QVERIFY(nodes[3].instance_id()==transient && nodes[3].user_bypass());
+    QVERIFY(nodes[4].instance_id()==comp);
+    QVERIFY(std::holds_alternative<DynamicEqParameters>(bindings[2].parameters));
+    QVERIFY(std::holds_alternative<TransientShaperParameters>(bindings[3].parameters));
+    // An empty/bypassed permanent manual slot is not an ownership conflict.
+    using namespace rgsml::app::l3_automatch;
+    auto linkedDynamic=ModuleInstance::create({
+        test_instance_id("be000000-0000-4000-8000-000000000031"),
+        "rgsml.dsp.dynamic-eq",true,false,false,false,
+        ModuleProvenance::REFERENCE_MATCH,ModuleOwner::REFERENCE_MATCH,
+        ModuleLinkState::REF_LINKED,test_uuid("be000000-0000-4000-8000-000000000032"),{}});
+    QVERIFY(linkedDynamic);
+    std::vector<ModuleInstance> linked{*linkedDynamic.value()};
+    QVERIFY(!conflicting_active_match_dsps(state.instances(),linked));
+    QVERIFY(state.set_user_bypass(dynamic,false));
+    QVERIFY(protected_manual_match_type(state.instances(),"rgsml.dsp.dynamic-eq"));
+    QVERIFY(!protected_manual_match_type(state.instances(),"rgsml.dsp.transient-shaper"));
+    QVERIFY(conflicting_active_match_dsps(state.instances(),linked));
+    QVERIFY(state.set_user_bypass(dynamic,true));
+    QVERIFY(!conflicting_active_match_dsps(state.instances(),linked));
+    auto edit=TransientShaperParameters::create(2.0,-1.0);
+    QVERIFY(edit);
+    QVERIFY(state.set_transient_shaper_parameters(*edit.value()));
+    QVERIFY(*state.transient_shaper_parameters()==*edit.value());
+    QVERIFY(std::get<TransientShaperParameters>(state.execution_bindings()[3].parameters)==*edit.value());
+    // Verify the shared preset codec and one admitted restore preserve
+    // the actual new DSP payloads instead of dropping or reinterpreting them.
+    namespace presets=rgsml::app::dsp_presets;
+    const auto reg=state.registry_snapshot();
+    auto preset=presets::capture(state.chain(),state.execution_bindings(),*reg);
+    QVERIFY(preset);
+    auto encoded=presets::encode_json(*preset.value());
+    QVERIFY(encoded);
+    auto decoded=presets::decode_json(*encoded.value(),*reg);
+    QVERIFY(decoded);
+    QVERIFY(state.set_transient_shaper_parameters(*ts.value()));
+    auto proposed=presets::prepare_explicit_manual_preset_restore(
+        *decoded.value(),state.chain(),state.execution_bindings(),*reg);
+    QVERIFY(proposed);
+    QVERIFY(state.apply_explicit_manual_preset_draft(
+        proposed.value()->proposed_manual_chain,proposed.value()->proposed_bindings));
+    QVERIFY(*state.transient_shaper_parameters()==*edit.value());
+    // Restore uses the exact persisted order, identities, flags and payloads.
+    auto snapshotRegistry=state.registry_snapshot();
+    std::vector<ModuleInstance> savedNodes(state.instances().begin(),state.instances().end());
+    auto savedChain=ProcessingChain::restore(*snapshotRegistry,state.chain().context(),
+        state.chain().revision(),savedNodes);
+    QVERIFY(savedChain);
+    auto restored=MasteringChainState::restore(snapshotRegistry,chain,*savedChain.value(),
+        gain,state.gain_parameters(),eq,state.parametric_eq_parameters(),comp,state.compressor_parameters(),
+        std::nullopt,std::nullopt,std::nullopt,std::nullopt,
+        dynamic,*state.dynamic_eq_parameters(),transient,*state.transient_shaper_parameters());
+    QVERIFY(restored);
+    QVERIFY(restored.value()->execution_bindings()==state.execution_bindings());
+    QCOMPARE(restored.value()->chain().revision(),state.chain().revision());
+    QVERIFY(restored.value()->is_bypassed(dynamic) && *restored.value()->is_bypassed(dynamic).value());
+    QVERIFY(!MasteringChainState::restore(snapshotRegistry,chain,*savedChain.value(),
+        gain,state.gain_parameters(),eq,state.parametric_eq_parameters(),comp,state.compressor_parameters(),
+        std::nullopt,std::nullopt,std::nullopt,std::nullopt,
+        dynamic,*state.dynamic_eq_parameters(),std::nullopt,std::nullopt));
+    state.set_private_m18_chain_mutation_admission([](const char*) {
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"TEST_EPOCH_BLOCKED"});
+    });
+    QVERIFY(!state.set_transient_shaper_parameters(*ts.value()));
+    QVERIFY(*state.transient_shaper_parameters()==*edit.value());
+    QVERIFY(!state.set_user_bypass(transient,false));
+    QVERIFY(state.is_bypassed(transient) && *state.is_bypassed(transient).value());
+    QVERIFY(!MasteringChainState::with_manual_match_dsps(state,dynamic,*de.value(),transient,*ts.value()));
+}
+
+void MasteringChainStateTest::
+explicitUserPresetIsOneAtomicM18GatedDspTransaction() {
+    namespace p=rgsml::app::dsp_presets;
+    auto registry=ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto chainId=test_uuid("da000000-0000-4000-8000-000000000001");
+    const auto gain=test_instance_id(
+        "da000000-0000-4000-8000-000000000002");
+    const auto eq=test_instance_id(
+        "da000000-0000-4000-8000-000000000003");
+    const auto comp=test_instance_id(
+        "da000000-0000-4000-8000-000000000004");
+    auto state=MasteringChainState::create_default(
+        *registry.value(),chainId,gain,eq,comp);
+    QVERIFY(state);
+    const auto originalGain=state.value()->gain_parameters();
+    const auto originalRevision=state.value()->chain().revision();
+    const auto bindings=state.value()->execution_bindings();
+    auto preset=p::capture(
+        state.value()->chain(),bindings,*registry.value());
+    QVERIFY(preset);
+    auto changed=GainParameters::create(-6.0);
+    QVERIFY(changed);
+    preset.value()->modules[0].parameters=*changed.value();
+    preset.value()->modules[0].user_bypass=true;
+    const auto draft=p::prepare_explicit_manual_preset_restore(
+        *preset.value(),state.value()->chain(),bindings,*registry.value());
+    QVERIFY(draft);
+    std::size_t admissionCalls=0;
+    state.value()->set_private_m18_chain_mutation_admission(
+        [&](const char*)->core::Status {
+            ++admissionCalls;
+            return core::Status::failure(core::Error{
+                core::ErrorCode::InvalidState,
+                "TEST_BUSY_EPOCH"});
+        });
+    const auto staged=state.value()->prepare_explicit_manual_preset_state(
+        draft.value()->proposed_manual_chain,draft.value()->proposed_bindings);
+    QVERIFY(staged);
+    QCOMPARE(admissionCalls,std::size_t{0});
+    QCOMPARE(staged.value()->gain_parameters(),*changed.value());
+    QCOMPARE(staged.value()->chain().revision(),originalRevision+1U);
+    QVERIFY(*staged.value()->is_bypassed(gain).value());
+    QCOMPARE(state.value()->gain_parameters(),originalGain);
+    QCOMPARE(state.value()->chain().revision(),originalRevision);
+    QVERIFY(!*state.value()->is_bypassed(gain).value());
+    QVERIFY(!state.value()->apply_explicit_manual_preset_draft(
+        draft.value()->proposed_manual_chain,
+        draft.value()->proposed_bindings));
+    QCOMPARE(admissionCalls,std::size_t{1});
+    QCOMPARE(state.value()->gain_parameters(),originalGain);
+    QCOMPARE(state.value()->chain().revision(),originalRevision);
+    QVERIFY(!*state.value()->is_bypassed(gain).value());
+    state.value()->set_private_m18_chain_mutation_admission(
+        [&](const char*)->core::Status {
+            ++admissionCalls;
+            return core::Status::success();
+        });
+    QVERIFY(state.value()->apply_explicit_manual_preset_draft(
+        draft.value()->proposed_manual_chain,
+        draft.value()->proposed_bindings));
+    QCOMPARE(admissionCalls,std::size_t{2});
+    QCOMPARE(state.value()->gain_parameters(),*changed.value());
+    QCOMPARE(state.value()->chain().revision(),originalRevision+1U);
+    QVERIFY(*state.value()->is_bypassed(gain).value());
+    QCOMPARE(state.value()->chain_id(),chainId);
+    QCOMPARE(state.value()->eq_instance_id(),eq);
+    QCOMPARE(state.value()->compressor_instance_id(),comp);
+    // Reapplying the same stale draft must NOT cross M18 again.
+    QVERIFY(!state.value()->apply_explicit_manual_preset_draft(
+        draft.value()->proposed_manual_chain,
+        draft.value()->proposed_bindings));
+    QCOMPARE(admissionCalls,std::size_t{2});
+    QCOMPARE(state.value()->execution_bindings()[1].parameters,
+             bindings[1].parameters);
+}
 void MasteringChainStateTest::defaultTopologyAndCanonicalOrder()
 {
     auto registry = ModuleRegistry::create_dsp_package_v1();
@@ -440,7 +1050,7 @@ m18ActualChainAndTerminalShareOneProductWorkerBarrier()
     const auto deniedLimiter=terminal.value()->set_ceiling_db_tp(-4.0);
     QVERIFY(!deniedLimiter);
     QCOMPARE(chain.value()->gain_parameters().gain_db(),0.0);
-    QCOMPARE(terminal.value()->parameters().ceiling_db_tp(),-1.0);
+    QCOMPARE(terminal.value()->parameters().ceiling_db_tp(),0.0);
     QVERIFY((*held.value())->revalidate_current());
     held.value()->reset();
     QVERIFY(chain.value()->set_gain_parameters(*updatedGain.value()));
@@ -1269,18 +1879,18 @@ void MasteringChainStateTest::limiterCeilingViewModelDraftAndValidation()
         &TerminalLimiterViewModel::changed};
     QVERIFY(acceptedSignals.isValid());
     QVERIFY(visualSignals.isValid());
-    QCOMPARE(vm.ceiling_db_tp(),-1.0);
+    QCOMPARE(vm.ceiling_db_tp(),0.0);
     QCOMPARE(product.value()->parameter_revision(),std::uint64_t{0});
-    QCOMPARE(vm.ceiling_db_tp_text(),QStringLiteral("-1.00"));
+    QCOMPARE(vm.ceiling_db_tp_text(),QStringLiteral("0.00"));
     QVERIFY(vm.bypass());
     QCOMPARE(acceptedChanges,0);
     QVERIFY(vm.setDraftFieldValue(QStringLiteral("ceilingDbTp"),-6.0));
     QCOMPARE(vm.draft_ceiling_db_tp(),-6.0);
     QCOMPARE(vm.ceiling_db_tp_text(),QStringLiteral("-6.00"));
-    QCOMPARE(vm.ceiling_db_tp(),-1.0);
+    QCOMPARE(vm.ceiling_db_tp(),0.0);
     QCOMPARE(product.value()->execution_bindings()[0].instance_id,id);
     QCOMPARE(std::get<TruePeakLimiterParameters>(
-        product.value()->execution_bindings()[0].parameters).ceiling_db_tp(),-1.0);
+        product.value()->execution_bindings()[0].parameters).ceiling_db_tp(),0.0);
     QCOMPARE(acceptedChanges,0);
     QCOMPARE(acceptedSignals.count(),0);
     QVERIFY(visualSignals.count()>0);
@@ -1290,14 +1900,14 @@ void MasteringChainStateTest::limiterCeilingViewModelDraftAndValidation()
     QCOMPARE(vm.validation_field(),QStringLiteral("ceilingDbTp"));
     QVERIFY(!vm.validation_message().isEmpty());
     QVERIFY(!vm.commitDraft());
-    QCOMPARE(vm.ceiling_db_tp(),-1.0);
+    QCOMPARE(vm.ceiling_db_tp(),0.0);
     QCOMPARE(acceptedChanges,0);
     QCOMPARE(acceptedSignals.count(),0);
     QVERIFY(!vm.setDraftFieldValue(QStringLiteral("ceilingDbTp"),-13.0));
     QVERIFY(!vm.commitDraft());
-    QCOMPARE(vm.ceiling_db_tp(),-1.0);
+    QCOMPARE(vm.ceiling_db_tp(),0.0);
     vm.cancelDraft();
-    QCOMPARE(vm.draft_ceiling_db_tp(),-1.0);
+    QCOMPARE(vm.draft_ceiling_db_tp(),0.0);
     QVERIFY(vm.validation_field().isEmpty());
     QVERIFY(vm.validation_message().isEmpty());
 

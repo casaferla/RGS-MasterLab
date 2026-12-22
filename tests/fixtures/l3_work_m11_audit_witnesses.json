@@ -1,0 +1,437 @@
+{
+  "schema": "rgsml.work-m11-research-witnesses/1",
+  "archive_sha256": "f7521caf6196f0976db59c5001ad2836d9550b510937c8903caae55023ae7a11",
+  "source_commit": "da12da117659925053451c72b369afb5e71c342f",
+  "input_sha256": {
+    "prepared": "7b7c734f79c76e6e5b5559a54a37f932a898a8a9a3de3259d8ddf02f760b4f8d",
+    "reference": "59343c55dec42e08544280af2e019be66d6cf2cb4c6911b17253d1b4f4a9c5f7"
+  },
+  "effective_amount": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "domain_order": [
+    "Tonal",
+    "Dynamics",
+    "Stereo",
+    "Loudness"
+  ],
+  "stage_order": [
+    "G",
+    "P",
+    "D",
+    "T",
+    "C",
+    "S",
+    "L"
+  ],
+  "config_encoding": "Original mission-4 archive compact graph encoding, not persisted Product parameters. S array ordering defined in research native_bridge.cpp. Preserve without translating until native witness harness.",
+  "authorizes_product_apply": false,
+  "notes": "All witnesses passed offline independent stereo and ceiling. Non-Strict policies never authorize application. P2 graphs require isolated test or existing authorized P2. Full native Windows measurement pending. No audio or listening key.",
+  "witnesses": [
+    {
+      "id": "music_replay-211",
+      "ceiling_db_tp": -1,
+      "config": {
+        "L": [
+          -1.1,
+          3.9018643328470057
+        ]
+      },
+      "achieved": [
+        -0.14263897454296348,
+        6.462280548478317,
+        -0.3992630188043078,
+        42.3504554237573
+      ],
+      "tp_db": -1.2017333411002926,
+      "strict_vetoes": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "scope": "strict_loudness"
+    },
+    {
+      "id": "music_replay-112",
+      "ceiling_db_tp": -1,
+      "config": {
+        "G": [
+          0.796357867307961
+        ],
+        "D": [
+          [
+            65,
+            0.9,
+            15.211242583533748,
+            -24.909020941088063,
+            4,
+            20,
+            4,
+            110,
+            -4.056331355608999,
+            1
+          ]
+        ],
+        "T": [
+          -1.98,
+          1.32
+        ],
+        "P": [
+          [
+            4507.608027567533,
+            6.573982768692076,
+            0.9327725978288799,
+            2
+          ],
+          [
+            1812.846914678812,
+            1.0608089636564255,
+            0.8,
+            0
+          ]
+        ]
+      },
+      "achieved": [
+        3.9094161800259375,
+        5.102316995542577,
+        12.764319291652304,
+        10.829582316962084
+      ],
+      "tp_db": -1.2212180136779316,
+      "strict_vetoes": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "scope": "moderate_maximin"
+    },
+    {
+      "id": "music_replay-181",
+      "ceiling_db_tp": -1,
+      "config": {
+        "S": [
+          0,
+          -0.22,
+          0,
+          0,
+          120,
+          100
+        ],
+        "L": [
+          -1.1,
+          5
+        ]
+      },
+      "achieved": [
+        -0.03189043425857463,
+        7.8165126220663295,
+        -1.9969995194208279,
+        52.44726913609558
+      ],
+      "tp_db": -1.1967648965318778,
+      "strict_vetoes": [
+        0,
+        9,
+        0,
+        0
+      ],
+      "scope": "d12_only_3x"
+    },
+    {
+      "id": "music_replay_targeted-020",
+      "ceiling_db_tp": -1,
+      "config": {
+        "S": [
+          0,
+          0.25,
+          0,
+          2,
+          250,
+          92
+        ],
+        "L": [
+          -1.12,
+          7.52397724
+        ],
+        "T": [
+          -0.99,
+          0.66
+        ],
+        "D": [
+          [
+            65,
+            0.9,
+            15,
+            -25.148703210836363,
+            4,
+            20,
+            4,
+            110,
+            -4,
+            1
+          ]
+        ]
+      },
+      "achieved": [
+        1.689486591061684,
+        13.280312858099986,
+        2.61123017274435,
+        76.05040329489309
+      ],
+      "tp_db": -1.1871455600438654,
+      "strict_vetoes": [
+        0,
+        22,
+        0,
+        0
+      ],
+      "scope": "d12_only_unrestricted"
+    },
+    {
+      "id": "music_replay_refined-052",
+      "ceiling_db_tp": -1,
+      "config": {
+        "S": [
+          0,
+          -0.48,
+          0,
+          2,
+          250,
+          92
+        ],
+        "L": [
+          -1.11,
+          11.8
+        ],
+        "T": [
+          -1.98,
+          1.32
+        ]
+      },
+      "achieved": [
+        0.9202551241314416,
+        3.490345850006238,
+        -3.4699774513783366,
+        91.0890886464111
+      ],
+      "tp_db": -1.1846494213240328,
+      "strict_vetoes": [
+        0,
+        32,
+        3,
+        0
+      ],
+      "scope": "exploratory_loudness"
+    },
+    {
+      "id": "music_replay-138",
+      "ceiling_db_tp": 0,
+      "config": {
+        "P": [
+          [
+            4300,
+            7,
+            0.65,
+            2
+          ]
+        ],
+        "L": [
+          -0.1,
+          5
+        ]
+      },
+      "achieved": [
+        0.6463384412423001,
+        6.636939073815917,
+        13.735540160499827,
+        59.80751477640433
+      ],
+      "tp_db": -0.19082548666261398,
+      "strict_vetoes": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "scope": "strict_loudness"
+    },
+    {
+      "id": "music_replay-106",
+      "ceiling_db_tp": 0,
+      "config": {
+        "G": [
+          1.677826756052673
+        ],
+        "D": [
+          [
+            65,
+            0.9,
+            17.735368787264452,
+            -25.219734198728663,
+            4,
+            20,
+            4,
+            110,
+            -4.729431676603854,
+            1
+          ]
+        ],
+        "T": [
+          -1.98,
+          1.32
+        ],
+        "P": [
+          [
+            3197.7302170428875,
+            6.033416826277971,
+            0.5882720189448446,
+            2
+          ],
+          [
+            1355.2392676472664,
+            1.166288390338421,
+            0.8,
+            0
+          ]
+        ]
+      },
+      "achieved": [
+        4.115910378436604,
+        6.320022315530682,
+        15.498624973968578,
+        21.625725756049874
+      ],
+      "tp_db": -0.3529731548079764,
+      "strict_vetoes": [
+        1,
+        0,
+        1,
+        0
+      ],
+      "scope": "moderate_maximin"
+    },
+    {
+      "id": "music_replay-176",
+      "ceiling_db_tp": 0,
+      "config": {
+        "S": [
+          0,
+          -0.22,
+          0,
+          0,
+          120,
+          100
+        ],
+        "L": [
+          -0.1,
+          6.2
+        ]
+      },
+      "achieved": [
+        0.003105781461942847,
+        7.966076680415879,
+        -2.101566177695724,
+        69.32512813513733
+      ],
+      "tp_db": -0.19575388980790404,
+      "strict_vetoes": [
+        0,
+        13,
+        0,
+        0
+      ],
+      "scope": "d12_only_3x"
+    },
+    {
+      "id": "music_replay_targeted-055",
+      "ceiling_db_tp": 0,
+      "config": {
+        "S": [
+          0,
+          0.25,
+          0,
+          2,
+          250,
+          92
+        ],
+        "L": [
+          -0.12,
+          7.52397724
+        ],
+        "T": [
+          -1.98,
+          1.32
+        ]
+      },
+      "achieved": [
+        0.35395636066486436,
+        9.013210573124242,
+        1.0740108687157246,
+        87.88182099173815
+      ],
+      "tp_db": -0.19956308626790464,
+      "strict_vetoes": [
+        0,
+        20,
+        0,
+        0
+      ],
+      "scope": "d12_only_unrestricted"
+    },
+    {
+      "id": "music_replay_targeted-074",
+      "ceiling_db_tp": 0,
+      "config": {
+        "S": [
+          0,
+          0.25,
+          0,
+          2,
+          250,
+          92
+        ],
+        "L": [
+          -0.12,
+          10.81571729
+        ],
+        "T": [
+          -0.99,
+          0.66
+        ],
+        "D": [
+          [
+            65,
+            0.9,
+            15,
+            -25.148703210836363,
+            4,
+            20,
+            4,
+            110,
+            -4,
+            1
+          ]
+        ]
+      },
+      "achieved": [
+        1.8938796878368525,
+        10.134935924683353,
+        2.0953904983650684,
+        99.45514328908935
+      ],
+      "tp_db": -0.1895515293203352,
+      "strict_vetoes": [
+        0,
+        32,
+        1,
+        0
+      ],
+      "scope": "exploratory_loudness"
+    }
+  ]
+}

@@ -80,19 +80,19 @@ bool PlaybackTransportViewModel::is_paused() const noexcept
 
 bool PlaybackTransportViewModel::can_play() const noexcept
 {
-    return playbackAvailable_
+    return playbackAvailable_ && (!pairGate_||pairNavigation_)
         && (state_ == core::PlaybackState::STOPPED
             || state_ == core::PlaybackState::PAUSED);
 }
 
 bool PlaybackTransportViewModel::can_pause() const noexcept
 {
-    return playbackAvailable_ && state_ == core::PlaybackState::PLAYING;
+    return playbackAvailable_ && (!pairGate_||pairNavigation_) && state_ == core::PlaybackState::PLAYING;
 }
 
 bool PlaybackTransportViewModel::can_stop() const noexcept
 {
-    return playbackAvailable_ && state_ != core::PlaybackState::NO_SOURCE;
+    return pairGate_ || (playbackAvailable_ && state_ != core::PlaybackState::NO_SOURCE);
 }
 
 qint64 PlaybackTransportViewModel::position_frames() const noexcept
@@ -141,6 +141,8 @@ void PlaybackTransportViewModel::set_pcm_handoff_handler(
 
 core::Status PlaybackTransportViewModel::stop_and_clear()
 {
+    if(pairGate_)return core::Status::failure(core::Error{
+        core::ErrorCode::InvalidState,"AH_PAIR_REQUIRES_EXACT_STOP"});
     // Source switches must not erase a successor after M17 ownership or
     // liveness has expired. Only an exact live gate can authorize clearing.
     if (terminalGate_ && (terminalLease_.expired()
@@ -172,6 +174,7 @@ core::Status PlaybackTransportViewModel::stop_and_clear()
     }
     terminalLease_.reset();
     terminalGate_ = nullptr;
+    linkedPcmDomain_.reset();
     sampleRateHz_ = 0;
     errorMessage_.clear();
     refresh();
@@ -224,6 +227,7 @@ core::Status PlaybackTransportViewModel::prepare_pcm(
         publish_failure(*prepared.error());
         return prepared;
     }
+    linkedPcmDomain_=source.timebase().frame_domain_id();
     sampleRateHz_ = source.format().sample_rate().value();
     errorMessage_.clear();
     refresh();
@@ -235,10 +239,10 @@ core::Status PlaybackTransportViewModel::handoff_pcm(
     std::shared_ptr<const void> lifetime,
     std::optional<core::RealizationId> realizationId)
 {
-    if (terminalGate_) {
+    if (terminalGate_||pairGate_) {
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
-            "SOURCE PCM handoff requires retiring the terminal session."});
+            "SOURCE PCM handoff requires retiring the private session."});
     }
     if (!pcmHandoffHandler_) {
         return core::Status::failure(core::Error{
@@ -251,6 +255,7 @@ core::Status PlaybackTransportViewModel::handoff_pcm(
         publish_failure(*handedOff.error());
         return handedOff;
     }
+    linkedPcmDomain_=source.timebase().frame_domain_id();
     sampleRateHz_ = source.format().sample_rate().value();
     errorMessage_.clear();
     refresh();
@@ -259,13 +264,13 @@ core::Status PlaybackTransportViewModel::handoff_pcm(
 
 void PlaybackTransportViewModel::set_source_derived_active(bool active) noexcept
 {
-    sourceDerivedActive_ = active;
+    if(!pairGate_)sourceDerivedActive_ = active;
 }
 
 core::Status PlaybackTransportViewModel::bind_private_terminal_source_controls(
     TerminalSourceTransportPort& gate)
 {
-    if (!service_ || terminalGate_ || !sourceDerivedActive_
+    if (!service_ || terminalGate_ || pairGate_ || !sourceDerivedActive_
         || !gate.has_session() || !gate.owns_playback(*service_)) {
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
@@ -313,6 +318,110 @@ core::Status PlaybackTransportViewModel::detach_private_terminal_source_controls
     return core::Status::success();
 }
 
+core::Status PlaybackTransportViewModel::bind_private_paired_controls(PairedAuditionTransportPort& gate)
+{
+    const auto fail=[] {return core::Status::failure(core::Error{
+        core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_BIND_REFUSED"});};
+    if(QThread::currentThread()!=thread()||!service_||terminalGate_||pairGate_||
+       pairCommandActive_||pairRefreshActive_||!gate.owns_playback(*service_))return fail();
+    auto lease=gate.session_liveness();
+    if(lease.expired())return fail();
+    const auto rate=gate.source_rate();
+    const auto snap=gate.installation_snapshot();
+    const auto device=service_->snapshot();
+    if(!rate||!snap||!device||snap.value()->state!=core::PlaybackState::STOPPED||
+       !snap.value()->duration||!snap.value()->loop||
+       snap.value()->audibleRealization.realizationId||
+       snap.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+       *snap.value()!=*device.value())return fail();
+    pairGate_=&gate;pairLease_=std::move(lease);
+    sampleRateHz_=rate.value()->value();
+    linkedPcmDomain_.reset();
+    errorMessage_.clear();
+    refresh();
+    // Attachment itself is a presentation change, even if an unusual
+    // service reports the same stopped labels as the preceding snapshot.
+    emit playbackChanged();
+    return core::Status::success();
+}
+
+core::Status PlaybackTransportViewModel::detach_private_paired_controls(const PairedAuditionTransportPort& expected)
+{
+    if(QThread::currentThread()!=thread()||pairRefreshActive_||pairGate_!=&expected||!service_||
+       !expected.owns_playback(*service_))
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_DETACH_OWNER"});
+    const auto sink=service_->snapshot();
+    if(!sink||sink.value()->state!=core::PlaybackState::NO_SOURCE||
+       sink.value()->audibleRealization.realizationId||
+       sink.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE)
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_DEVICE_NOT_RETIRED"});
+    pairGate_=nullptr;pairLease_.reset();pairDisplayLoop_.reset();pairNavigation_=false;pairSelector_.clear();
+    sampleRateHz_=0;linkedPcmDomain_.reset();errorMessage_.clear();
+    refresh();
+    emit playbackChanged();
+    return core::Status::success();
+}
+
+core::Status PlaybackTransportViewModel::paired_command(PairedAuditionTransportPort::Request request)
+{
+    using Action=PairedAuditionTransportPort::Action;
+    if(QThread::currentThread()!=thread()||!pairGate_||pairLease_.expired()||
+       pairCommandActive_||pairRefreshActive_||!service_||!pairGate_->owns_playback(*service_))
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_COMMAND_REFUSED"});
+    // Navigation revalidation itself can revoke a port or emit Qt signals.
+    // Guard before that callback; never issue a command to a successor.
+    pairCommandActive_=true;
+    struct Reset final {bool& flag;~Reset(){flag=false;}} reset{pairCommandActive_};
+    auto* const expected=pairGate_;
+    const auto lifetime=pairLease_;
+    if((request.action!=Action::stop&&!expected->navigation_allowed())||
+       lifetime.expired()||pairGate_!=expected||pairLease_.expired()||
+       !service_||!expected->owns_playback(*service_))
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_COMMAND_STALE"});
+    const auto result=expected->command(request);
+    if(!result)publish_failure(*result.error());
+    else if(!errorMessage_.isEmpty()){errorMessage_.clear();emit playbackChanged();}
+    refresh();
+    return result;
+}
+
+bool PlaybackTransportViewModel::paired_selector_command(const QString& owner,const QString& session,
+    const QString& arm,std::optional<bool> automatic)
+{
+    if(QThread::currentThread()!=thread()||!pairGate_||pairLease_.expired()||
+       pairCommandActive_||pairRefreshActive_||!service_||!pairGate_->owns_playback(*service_))return false;
+    pairCommandActive_=true;
+    struct Reset final {bool& flag;~Reset(){flag=false;}} reset{pairCommandActive_};
+    auto* const expected=pairGate_;
+    const auto lifetime=pairLease_;
+    if(!expected->navigation_allowed()||lifetime.expired()||pairGate_!=expected||
+       pairLease_.expired()||!service_||!expected->owns_playback(*service_))return false;
+    const auto result=automatic?expected->request_automatic(owner,session,*automatic):
+        expected->request_toggle(owner,session,arm);
+    if(!result)publish_failure(*result.error());
+    else if(!errorMessage_.isEmpty()){errorMessage_.clear();emit playbackChanged();}
+    refresh();
+    return bool(result);
+}
+
+bool PlaybackTransportViewModel::requestPairedAuditionToggle(const QString& owner,const QString& session,const QString& arm)
+{
+    return paired_selector_command(owner,session,arm,std::nullopt);
+}
+
+bool PlaybackTransportViewModel::requestPairedAuditionAutomatic(const QString& owner,const QString& session,bool automatic)
+{
+    return paired_selector_command(owner,session,QString{},automatic);
+}
+
+core::Status PlaybackTransportViewModel::set_paired_audition_loop(core::FrameRange loop)
+{
+    PairedAuditionTransportPort::Request request;
+    request.action=PairedAuditionTransportPort::Action::set_loop;
+    request.loop=loop;
+    return paired_command(request);
+}
+
 core::Result<PlaybackTransportViewModel::SourceDisplaySnapshot>
 PlaybackTransportViewModel::source_display_snapshot() const
 {
@@ -341,10 +450,10 @@ PlaybackTransportViewModel::source_display_snapshot() const
 core::Status PlaybackTransportViewModel::seek_target_frame(
     core::FrameIndex position)
 {
-    if (!service_ || terminalGate_) {
+    if (!service_ || terminalGate_ || pairGate_) {
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
-            "Raw target seek forbidden during terminal OUTPUT_RATE session."});
+            "Raw target seek forbidden during a private playback session."});
     }
     auto result = service_->seek(position);
     if (!result) {
@@ -359,6 +468,12 @@ core::Status PlaybackTransportViewModel::seek_target_frame(
 core::Status PlaybackTransportViewModel::seek_source_frame(
     core::FrameIndex position)
 {
+    if(pairGate_){
+        PairedAuditionTransportPort::Request request;
+        request.action=PairedAuditionTransportPort::Action::seek;
+        request.frame=position;
+        return paired_command(request);
+    }
     if (terminalGate_) {
         if (!sourceDerivedActive_ || terminalLease_.expired())
             return core::Status::failure(core::Error{
@@ -379,6 +494,8 @@ core::Status PlaybackTransportViewModel::seek_source_frame(
 core::Status PlaybackTransportViewModel::set_loop_source_range(
     std::optional<core::FrameRange> loop)
 {
+    if(pairGate_)return core::Status::failure(core::Error{
+        core::ErrorCode::InvalidState,"AH_PAIR_CANONICAL_LOOP_LOCKED"});
     if (terminalGate_) {
         if (!sourceDerivedActive_ || terminalLease_.expired())
             return core::Status::failure(core::Error{
@@ -418,7 +535,7 @@ core::Status PlaybackTransportViewModel::set_loop_reference_range(
             "REFERENCE_LOOP_REQUIRES_QT_OWNER_THREAD"});
     // No SOURCE loop may be redirected to an independent REFERENCE file.
     // In particular, a terminal M17 OUTPUT_RATE owner must not be touched.
-    if(!service_ ||terminalGate_ ||sourceDerivedActive_
+    if(!service_ ||terminalGate_ ||pairGate_ ||sourceDerivedActive_
        ||(referenceAuditionChecker_ &&!referenceAuditionChecker_()))
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
@@ -441,6 +558,13 @@ core::Status PlaybackTransportViewModel::set_loop_reference_range(
 core::Result<core::PlaybackSnapshot>
 PlaybackTransportViewModel::playback_snapshot() const
 {
+    if(pairGate_){
+        if(QThread::currentThread()!=thread()||pairLease_.expired()||
+           !service_||!pairGate_->owns_playback(*service_))
+            return core::Result<core::PlaybackSnapshot>::failure(core::Error{
+                core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_OWNER_STALE"});
+        return pairGate_->snapshot();
+    }
     if (!service_) {
         return core::Result<core::PlaybackSnapshot>::failure(core::Error{
             core::ErrorCode::InvalidState,
@@ -449,8 +573,23 @@ PlaybackTransportViewModel::playback_snapshot() const
     return service_->snapshot();
 }
 
+std::optional<std::uint32_t> PlaybackTransportViewModel::linked_activity_source_rate() const noexcept
+{
+    if(terminalGate_||pairGate_||!sourceDerivedActive_||
+       linkedPcmDomain_!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+       sampleRateHz_<=0||sampleRateHz_>192000)return {};
+    return static_cast<std::uint32_t>(sampleRateHz_);
+}
+
 void PlaybackTransportViewModel::playOrResume()
 {
+    if(pairGate_){
+        PairedAuditionTransportPort::Request request;
+        request.action=PairedAuditionTransportPort::Action::play;
+        const auto result=paired_command(request);
+        if(!result)publish_failure(*result.error());
+        return;
+    }
     if (!service_) {
         return;
     }
@@ -472,6 +611,13 @@ void PlaybackTransportViewModel::playOrResume()
 
 void PlaybackTransportViewModel::pause()
 {
+    if(pairGate_){
+        PairedAuditionTransportPort::Request request;
+        request.action=PairedAuditionTransportPort::Action::pause;
+        const auto result=paired_command(request);
+        if(!result)publish_failure(*result.error());
+        return;
+    }
     if (!service_) {
         return;
     }
@@ -494,6 +640,13 @@ void PlaybackTransportViewModel::pause()
 
 void PlaybackTransportViewModel::stop()
 {
+    if(pairGate_){
+        PairedAuditionTransportPort::Request request;
+        request.action=PairedAuditionTransportPort::Action::stop;
+        const auto result=paired_command(request);
+        if(!result)publish_failure(*result.error());
+        return;
+    }
     if (!service_) {
         return;
     }
@@ -514,16 +667,66 @@ void PlaybackTransportViewModel::stop()
     refresh();
 }
 
+void PlaybackTransportViewModel::refresh_paired()
+{
+    if(pairRefreshActive_)return;
+    pairRefreshActive_=true;
+    struct Reset final {bool& flag;~Reset(){flag=false;}} reset{pairRefreshActive_};
+    using Presentation=PairedAuditionTransportPort::Presentation;
+    const auto readback=(!pairGate_||pairLease_.expired()||!service_||
+        !pairGate_->owns_playback(*service_))
+        ? core::Result<Presentation>::failure(core::Error{
+            core::ErrorCode::InvalidState,"AH_PAIR_TRANSPORT_OWNER_STALE"})
+        : pairGate_->presentation_snapshot();
+    const auto* snap=readback?&readback.value()->transport:nullptr;
+    const bool live=snap&&snap->duration&&snap->loop&&snap->state!=core::PlaybackState::NO_SOURCE;
+    const auto oldState=state_;
+    const auto oldPosition=positionFrames_;
+    const auto oldDuration=durationFrames_;
+    const auto oldAvailable=playbackAvailable_;
+    const auto oldLoop=pairDisplayLoop_;
+    const auto oldNavigation=pairNavigation_;
+    const auto oldSelector=pairSelector_;
+    state_=live?snap->state:core::PlaybackState::NO_SOURCE;
+    positionFrames_=live?snap->position.value():0;
+    durationFrames_=live?snap->duration->value():0;
+    playbackAvailable_=live;
+    pairDisplayLoop_=live?snap->loop:std::nullopt;
+    pairNavigation_=live&&readback.value()->navigationAllowed;
+    pairSelector_=live?readback.value()->selector:QVariantMap{};
+    if(lastLinkedClock_||lastLinkedRate_){
+        lastLinkedClock_.reset();lastLinkedRate_.reset();
+        emit linkedActivityClockChanged();
+    }
+    if(!readback)publish_failure(*readback.error());
+    if(oldState!=state_||oldPosition!=positionFrames_||oldDuration!=durationFrames_||
+       oldAvailable!=playbackAvailable_||oldLoop!=pairDisplayLoop_||oldNavigation!=pairNavigation_||oldSelector!=pairSelector_)
+        emit playbackChanged();
+}
+
 void PlaybackTransportViewModel::refresh()
 {
+    if(pairGate_){refresh_paired();return;}
     if (!service_) {
         return;
     }
     auto snapshot = service_->snapshot();
     if (!snapshot) {
+        if(lastLinkedClock_||lastLinkedRate_) {
+            lastLinkedClock_.reset();lastLinkedRate_.reset();
+            emit linkedActivityClockChanged();
+        }
         publish_failure(*snapshot.error());
         return;
     }
+
+    // Identity/seek/loop/handoff transitions may happen without a position
+    // change. Notify Activity separately even when the transport labels match.
+    const auto rate=linked_activity_source_rate();
+    const bool linkedClockChanged=lastLinkedClock_!=*snapshot.value()||lastLinkedRate_!=rate;
+    lastLinkedClock_=*snapshot.value();
+    lastLinkedRate_=rate;
+    if(linkedClockChanged)emit linkedActivityClockChanged();
 
     // Never present OUTPUT_RATE positions or duration as SOURCE frames.
     auto mapped=source_display_snapshot();

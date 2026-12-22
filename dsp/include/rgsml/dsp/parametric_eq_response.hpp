@@ -3,6 +3,7 @@
 #include <rgsml/core/frame_time.hpp>
 #include <rgsml/core/result.hpp>
 #include <rgsml/dsp/parametric_eq_parameters.hpp>
+#include <rgsml/dsp/multiband_eq_parameters.hpp>
 
 #include <complex>
 #include <vector>
@@ -30,6 +31,13 @@ struct EqResponsePoint final {
 
 [[nodiscard]] core::Result<std::vector<EqResponsePoint>> evaluate_parametric_eq_response(
     const ParametricEqParameters& params,
+    const std::vector<double>& frequencies_hz,
+    core::SampleRate sample_rate);
+
+// Same scalar cascade display convention as PEQ. Mixed routing is not
+// a scalar model of both output channels.
+[[nodiscard]] core::Result<std::vector<EqResponsePoint>> evaluate_multiband_eq_response(
+    const MultiBandEqParameters& params,
     const std::vector<double>& frequencies_hz,
     core::SampleRate sample_rate);
 

@@ -10,6 +10,10 @@ Window {
     id: root
     objectName: "dspFloatingModuleWindow"
     property Item editorTarget: null
+    // AutoHeal uses the same native shell, with its existing single
+    // editor explicitly reparented instead of the Mastering proxy.
+    property bool directEditorParenting: false
+    readonly property alias directEditorSurface: directSurface
     property string moduleInstanceId: ""
     property string moduleTitle: "Module"
     property color familyAccent: "#718092"
@@ -20,8 +24,11 @@ Window {
     // Extra fixed-size header and controls need a real per-module minimum.
     readonly property int safeEditorWidth: {
         switch (editorKind) {
+        case "AUTOHEAL": return 480
         case "INPUT_GAIN": return 700
-        case "PARAMETRIC_EQ": return 940
+        case "PARAMETRIC_EQ":
+        case "DYNAMIC_EQ": return 940
+        case "TRANSIENT_SHAPER": return 760
         case "COMPRESSOR": return 940
         case "STEREO_MS": return 920
         case "TRUE_PEAK_METER": return 760
@@ -32,8 +39,11 @@ Window {
     }
     readonly property int safeEditorHeight: {
         switch (editorKind) {
+        case "AUTOHEAL": return 300
         case "INPUT_GAIN": return 500
-        case "PARAMETRIC_EQ": return 620
+        case "PARAMETRIC_EQ":
+        case "DYNAMIC_EQ": return 620
+        case "TRANSIENT_SHAPER": return 570
         case "COMPRESSOR": return 600
         case "STEREO_MS": return 585
         case "TRUE_PEAK_METER": return 590
@@ -43,6 +53,8 @@ Window {
         }
     }
     property bool detached: false
+    // Presentation suspension is not redock; preserve window/editor identity.
+    property bool workspaceVisible: true
     signal redockRequested(string moduleInstanceId)
     // Retained as no-op compatibility interfaces for existing fixtures.
     signal headerDragged(real globalX, real globalY)
@@ -51,7 +63,7 @@ Window {
     property bool wasMovedByGrip: false
 
     title: moduleTitle + " — RGS MasterLab"
-    visible: detached && editorTarget !== null
+    visible: detached && workspaceVisible && editorTarget !== null
     flags: Qt.Window
     // An owned transient Qt window remains above Main even when Main
     // is focused. Independent top-level DSP windows follow native Z order.
@@ -70,7 +82,7 @@ Window {
         if (detached) redockRequested(moduleInstanceId)
     }
     function focusExisting() {
-        if (!detached) return
+        if (!detached || !workspaceVisible) return
         if (visibility === Window.Minimized) showNormal()
         raise()
         requestActivate()
@@ -92,12 +104,19 @@ Window {
             color: root.familyAccent
         }
     }
+    Item {
+        id: directSurface
+        objectName: "directFloatingEditorSurface"
+        anchors.fill: parent
+        anchors.margins: 10
+        visible: root.directEditorParenting
+    }
     LayoutItemProxy {
         id: floatingProxy
         objectName: "dspFloatingEditorProxy"
         anchors.fill: parent
         anchors.margins: 10
-        visible: root.detached && root.editorTarget !== null
-        target: root.editorTarget
+        visible: !root.directEditorParenting && root.detached && root.editorTarget !== null
+        target: root.directEditorParenting ? null : root.editorTarget
     }
 }

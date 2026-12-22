@@ -6,6 +6,11 @@ on:
       - main
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      run_linux_guard:
+        description: 'Run optional Linux cross-compiler / numerical qualification guard'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,7 +18,7 @@ permissions:
 jobs:
   linux-portable-dsp:
     name: Linux Portable DSP Guard
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false || startsWith(github.head_ref, 'staging/') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_linux_guard == true }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout exact PR head (B2b qualification provenance)

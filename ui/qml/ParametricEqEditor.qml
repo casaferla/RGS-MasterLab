@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 
 Rectangle {
@@ -24,10 +25,13 @@ Rectangle {
         "#4F7CFF", // 5 Cobalt Blue
         "#F5F8FC"  // 6 Neutral White
     ]
-    readonly property color selectedBandHue: bandColors[
-        root.viewModel ? Math.max(0, Math.min(5, root.viewModel.selectedIndex)) : 0]
+    readonly property bool multiBand: !!root.viewModel
+        && typeof root.viewModel.maximumBandCount === "number" && root.viewModel.maximumBandCount > 6
+    // MBEQ has no per-band hue; the shared accent follows the selection.
+    readonly property color selectedBandHue: root.multiBand ? "#2ED3FF" : bandColors[
+        root.viewModel ? Math.max(0, root.viewModel.selectedIndex) % bandColors.length : 0]
     readonly property bool whiteSelectedBand:
-        root.viewModel && root.viewModel.selectedIndex === 5
+        !root.multiBand && !!root.viewModel && root.viewModel.selectedIndex % bandColors.length === 5
 
     function getFilterAbbrev(token) {
         if (token === "BELL") return "BELL"
@@ -55,6 +59,13 @@ Rectangle {
 
             StudioToggle {
                 objectName: "bandEnabledToggle"
+                ToolTip.text: "Enable or disable the selected EQ band without deleting its settings."
+                ToolTip.visible: bandEnabledToggleDwell.ready
+                ToolTip.delay: 0
+                StudioTooltipDwell {
+                    id: bandEnabledToggleDwell
+                    anchors.fill: parent
+                }
                 text: "Band " + (root.viewModel ? root.viewModel.selectedIndex + 1 : 1) + " Enabled"
                 checked: root.viewModel ? root.viewModel.enabled : true
                 onClicked: if (root.viewModel) root.viewModel.setEnabled(checked)
@@ -62,22 +73,6 @@ Rectangle {
             }
 
             Item { Layout.fillWidth: true }
-
-            StudioButton {
-                objectName: "eqResetFlatButton"
-                text: "Reset Flat"
-                minimumControlWidth: 88
-                enabled: root.viewModel !== null && root.viewModel !== undefined
-                onClicked: if (root.viewModel) root.viewModel.resetToFlat()
-                Accessible.name: "Reset EQ to Flat"
-                ToolTip.text: "Reset all EQ parameters to Flat baseline"
-                ToolTip.visible: (hovered) && stationaryTooltipDwell1.ready
-                ToolTip.delay: 0
-                StudioTooltipDwell {
-                    id: stationaryTooltipDwell1
-                    anchors.fill: parent
-                }
-            }
 
             StudioButton {
                 objectName: "eqOverallToggleButton"
@@ -133,7 +128,9 @@ Rectangle {
                 }
             }
 
-            Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: "#2C5A78" }
+            Rectangle {
+                Layout.preferredWidth: 1; Layout.preferredHeight: 20; color: "#2C5A78"
+            }
 
             StudioButton {
                 objectName: "addBandButton"
@@ -143,7 +140,9 @@ Rectangle {
                 enabled: root.viewModel !== null && root.viewModel !== undefined && root.viewModel.addAvailable
                 onClicked: if (root.viewModel) root.viewModel.addBand()
                 Accessible.name: "Add Band"
-                ToolTip.text: "Add a new EQ band"
+                ToolTip.text: root.viewModel && root.viewModel.fixedBandBank
+                    ? "Native Multi-Band EQ has a fixed 32-band layout. Use Band Enabled to enable or disable individual bands."
+                    : "Add a new EQ band"
                 ToolTip.visible: (hovered) && stationaryTooltipDwell4.ready
                 ToolTip.delay: 0
                 StudioTooltipDwell {
@@ -160,7 +159,9 @@ Rectangle {
                 enabled: root.viewModel !== null && root.viewModel !== undefined && root.viewModel.removeAvailable
                 onClicked: if (root.viewModel) root.viewModel.removeSelectedBand()
                 Accessible.name: "Remove Band"
-                ToolTip.text: "Remove the selected EQ band"
+                ToolTip.text: root.viewModel && root.viewModel.fixedBandBank
+                    ? "Native Multi-Band EQ has a fixed 32-band layout. Use Band Enabled to enable or disable individual bands."
+                    : "Remove the selected EQ band"
                 ToolTip.visible: (hovered) && stationaryTooltipDwell5.ready
                 ToolTip.delay: 0
                 StudioTooltipDwell {
@@ -187,8 +188,132 @@ Rectangle {
                 anchors.rightMargin: 12
                 spacing: 4
 
+                // Keep the original PEQ six-button strip intact. MBEQ uses
+                // one compact selector, with bounded navigation, not 32 buttons.
+                StudioButton {
+                    objectName: "mbEqPreviousBand"
+                    visible: root.multiBand
+                    text: "‹"
+                    minimumControlWidth: 42
+                    enabled: root.multiBand && root.viewModel.selectedIndex > 0
+                    onClicked: root.viewModel.selectBand(root.viewModel.selectedIndex - 1)
+                    Accessible.name: "Previous MBEQ band"
+                    ToolTip.text: "Select the previous band"
+                    ToolTip.visible: hovered && previousDwell.ready
+                    ToolTip.delay: 0
+                    StudioTooltipDwell { id: previousDwell; anchors.fill: parent }
+                }
+
+                Basic.ComboBox {
+                    id: mbEqBandSelector
+                    objectName: "mbEqBandSelector"
+                    visible: root.multiBand
+                    Layout.preferredWidth: 250
+                    Layout.preferredHeight: 32
+                    model: root.multiBand ? root.viewModel.bandSummaries.map((band, index) =>
+                        (index + 1) + "  " + root.getFilterAbbrev(band.filter) + "  " +
+                        band.routing + (band.enabled ? "" : " (disabled)")) : []
+                    currentIndex: root.multiBand ? root.viewModel.selectedIndex : -1
+                    onActivated: function(index) { if (root.multiBand) root.viewModel.selectBand(index) }
+                    Accessible.name: "Select MBEQ band"
+                    font.family: "Segoe UI"
+                    font.pixelSize: 12
+                    leftPadding: 12
+                    rightPadding: 34
+                    contentItem: Text {
+                        text: mbEqBandSelector.displayText
+                        font: mbEqBandSelector.font
+                        color: "#DDE6F3"
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                    background: Rectangle {
+                        radius: 6
+                        color: mbEqBandSelector.down ? "#0B151E"
+                            : mbEqBandSelector.hovered ? "#132433" : "#0E1A24"
+                        border.width: 1
+                        border.color: mbEqBandSelector.activeFocus || mbEqBandSelector.popup.visible
+                            ? "#00C8FF" : "#2A3F4F"
+                    }
+                    indicator: Canvas {
+                        x: mbEqBandSelector.width - width - 12
+                        y: (mbEqBandSelector.height - height) / 2
+                        width: 12
+                        height: 8
+                        onPaint: {
+                            const ctx = getContext("2d")
+                            ctx.reset()
+                            ctx.strokeStyle = "#DDE6F3"
+                            ctx.lineWidth = 1.6
+                            ctx.lineCap = "round"
+                            ctx.lineJoin = "round"
+                            ctx.beginPath()
+                            ctx.moveTo(1,1); ctx.lineTo(6,6); ctx.lineTo(11,1)
+                            ctx.stroke()
+                        }
+                    }
+                    delegate: Basic.ItemDelegate {
+                        required property int index
+                        required property string modelData
+                        width: mbEqBandSelector.width - 2
+                        height: 30
+                        highlighted: mbEqBandSelector.highlightedIndex === index
+                        contentItem: Text {
+                            text: modelData
+                            font: mbEqBandSelector.font
+                            color: index === mbEqBandSelector.currentIndex ? "#2ED3FF" : "#DDE6F3"
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
+                        }
+                        background: Rectangle {
+                            color: parent.highlighted || parent.hovered ? "#173B50" : "#0E1A24"
+                            radius: 3
+                        }
+                    }
+                    popup: Basic.Popup {
+                        y: mbEqBandSelector.height + 2
+                        width: mbEqBandSelector.width
+                        implicitHeight: Math.min(contentItem.implicitHeight + 4, 364)
+                        padding: 2
+                        onOpened: contentItem.positionViewAtIndex(mbEqBandSelector.currentIndex, ListView.Center)
+                        contentItem: ListView {
+                            clip: true
+                            implicitHeight: contentHeight
+                            model: mbEqBandSelector.popup.visible ? mbEqBandSelector.delegateModel : null
+                            currentIndex: mbEqBandSelector.highlightedIndex
+                            ScrollBar.vertical: ScrollBar { }
+                        }
+                        background: Rectangle {
+                            color: "#0E1A24"
+                            border.color: "#2C5A78"
+                            radius: 6
+                        }
+                    }
+                }
+
+                StudioButton {
+                    objectName: "mbEqNextBand"
+                    visible: root.multiBand
+                    text: "›"
+                    minimumControlWidth: 42
+                    enabled: root.multiBand && root.viewModel.selectedIndex + 1 < root.viewModel.bandCount
+                    onClicked: root.viewModel.selectBand(root.viewModel.selectedIndex + 1)
+                    Accessible.name: "Next MBEQ band"
+                    ToolTip.text: "Select the next band"
+                    ToolTip.visible: hovered && nextDwell.ready
+                    ToolTip.delay: 0
+                    StudioTooltipDwell { id: nextDwell; anchors.fill: parent }
+                }
+
+                Text {
+                    visible: root.multiBand
+                    color: "#F5F8FC"
+                    font.pixelSize: 13
+                    text: root.multiBand ? (root.viewModel.selectedIndex + 1) + " / " + root.viewModel.bandCount : ""
+                }
+
                 Repeater {
-                    model: root.viewModel ? root.viewModel.bandCount : 0
+                    model: root.viewModel && !root.multiBand ? root.viewModel.bandCount : 0
                     delegate: StudioButton {
                         required property int index
 
@@ -484,7 +609,8 @@ Rectangle {
                             labelText: "GAIN"
                             unitText: "dB"
                             fieldName: "gain"
-                            rawText: root.viewModel ? root.viewModel.gainText : "0"
+                            emptyCommitsZero: true
+                            rawText: root.viewModel ? root.viewModel.gainText : "0.0"
                             value: root.viewModel ? root.viewModel.gain : 0.0
                             viewModel: root.viewModel
                             visible: root.viewModel ? root.viewModel.gainApplicable : true

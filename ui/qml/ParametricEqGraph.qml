@@ -4,6 +4,7 @@ import QtQuick.Controls
 Rectangle {
     id: root
     property var viewModel: null
+    property bool readOnly: false
     property var spectrumViewModel: null
 
     color: "#081824"
@@ -17,15 +18,15 @@ Rectangle {
     }
 
     readonly property double minFreq: 20.0
+    // A selected band's response may be absent (disabled band). The axis
+    // belongs to the source format, not to the selected filter.
     readonly property double maxFreq: {
-        if (root.viewModel !== null && root.viewModel !== undefined && root.viewModel.selectedBandResponsePoints) {
+        if (root.viewModel && root.viewModel.maximumFrequencyHz > minFreq)
+            return root.viewModel.maximumFrequencyHz
+        if (root.viewModel && root.viewModel.selectedBandResponsePoints) {
             const points = root.viewModel.selectedBandResponsePoints
-            if (points.length > 0) {
-                const lastPt = points[points.length - 1]
-                if (lastPt && lastPt.frequency > minFreq) {
-                    return lastPt.frequency
-                }
-            }
+            if (points.length > 0 && points[points.length - 1].frequency > minFreq)
+                return points[points.length - 1].frequency
         }
         return 20000.0
     }
@@ -35,7 +36,7 @@ Rectangle {
     // Board04 plotRect specifications
     readonly property real plotX: 52
     readonly property real plotY: 10
-    readonly property real plotW: width - plotX - 12
+    readonly property real plotW: Math.max(1, width - plotX - 12)
     readonly property real plotH: height - plotY - 22
 
     function freqToX(freq) {
@@ -71,7 +72,14 @@ Rectangle {
         return maxGain - ((y - plotY) / plotH) * (maxGain - minGain)
     }
 
-    // Frozen Band Color Tokens (1:1 with band selector buttons)
+    // Only the six-band PEQ uses identity colors. MBEQ uses numbered,
+    // neutral handles and one fixed selection accent, never a cyclic palette.
+    readonly property bool multiBand: !!root.viewModel
+        && typeof root.viewModel.maximumBandCount === "number" && root.viewModel.maximumBandCount > 6
+    readonly property string multiBandSelectionHex: "#2ED3FF"
+    readonly property color multiBandNeutral: "#A6B2BF"
+
+    // Frozen PEQ Band Color Tokens (1:1 with band selector buttons)
     readonly property var bandColors: [
         "#2ED3FF", // Band 1 Cyan
         "#2FD98F", // Band 2 Emerald
@@ -103,7 +111,7 @@ Rectangle {
             anchors.fill: parent
 
             Text {
-                x: parent.lineX - implicitWidth / 2
+                x: Math.max(2, Math.min(root.width - implicitWidth - 2, parent.lineX - implicitWidth / 2))
                 y: root.plotY + root.plotH + 4
                 text: {
                     if (parent.isEndpoint) {
@@ -123,7 +131,8 @@ Rectangle {
                 color: "#A1B5C9"
                 font.family: "Consolas"
                 font.pixelSize: 10
-                visible: parent.isMajor || parent.isEndpoint || root.plotW >= 700
+                visible: (parent.isEndpoint || parent.modelData < root.maxFreq)
+                    && (parent.isMajor || parent.isEndpoint || parent.modelData === 20 || root.plotW >= 420)
             }
         }
     }
@@ -255,18 +264,39 @@ Rectangle {
         // Response Curve Canvas
         Canvas {
             id: curveCanvas
+            objectName: "eqResponseCurveCanvas"
             anchors.fill: parent
+            readonly property var responseModel: root.viewModel
+            readonly property real responseMaximumFrequency: root.maxFreq
+            // Witness set by actual paint, not inferred from the toggle.
+            property bool overallStrokePainted: false
+            property var paintedResponseModel: null
+            // A replacement/reparented host may not receive the new model's
+            // earlier changed() signal. Repaint on its own lifecycle as well.
+            function refreshResponse() {
+                if (available && visible) requestPaint()
+            }
+            onResponseModelChanged: refreshResponse()
+            onResponseMaximumFrequencyChanged: refreshResponse()
+            onAvailableChanged: refreshResponse()
+            onVisibleChanged: refreshResponse()
+            onWidthChanged: refreshResponse()
+            onHeightChanged: refreshResponse()
+            Component.onCompleted: refreshResponse()
 
             Connections {
-                target: root.viewModel
-                function onChanged() { curveCanvas.requestPaint() }
+                target: curveCanvas.responseModel
+                function onChanged() { curveCanvas.refreshResponse() }
             }
 
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.clearRect(0, 0, width, height)
+                overallStrokePainted = false
+                paintedResponseModel = null
 
                 if (!root.viewModel) return
+                paintedResponseModel = root.viewModel
 
                 const isBypassed = root.viewModel.bypass
 
@@ -302,6 +332,7 @@ Rectangle {
                             else ctx.lineTo(px, py)
                         }
                         ctx.stroke()
+                        overallStrokePainted = true
                     }
                 }
 
@@ -311,7 +342,7 @@ Rectangle {
                 if (points.length < 2) return
 
                 const selectedBandIdx = root.viewModel.selectedIndex
-                const bandHex = root.bandColors[selectedBandIdx % root.bandColors.length]
+                const bandHex = root.multiBand ? root.multiBandSelectionHex : root.bandColors[selectedBandIdx % root.bandColors.length]
 
                 const zeroY = root.gainToY(0) - root.plotY
                 const fillAlpha = isBypassed ? "#10" + bandHex.substring(1) : "#24" + bandHex.substring(1)
@@ -384,6 +415,7 @@ Rectangle {
             y: handleY - handleCircle.height / 2
             width: isSelected ? 24 : 20
             height: isSelected ? 24 : 20
+            z: root.multiBand && isSelected ? 1 : 0
 
             // Hover ring
             Rectangle {
@@ -402,7 +434,9 @@ Rectangle {
                 anchors.fill: parent
                 radius: width / 2
                 color: !isEnabled ? "#992A3A49" : "#FF0E2233"
-                border.color: !isEnabled ? "#99566676" : root.bandColors[index % root.bandColors.length]
+                border.color: !isEnabled ? "#99566676" : (root.multiBand
+                    ? (isSelected ? root.multiBandSelectionHex : root.multiBandNeutral)
+                    : root.bandColors[index % root.bandColors.length])
                 border.width: isSelected ? 3 : 2
 
                 // Outer selection white ring emphasis (retaining identity border color underneath)
@@ -429,6 +463,7 @@ Rectangle {
 
             MouseArea {
                 id: handleMouse
+                enabled: !root.readOnly
                 anchors.fill: parent
                 hoverEnabled: true
 

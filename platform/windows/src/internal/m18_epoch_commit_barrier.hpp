@@ -145,6 +145,27 @@ public:
         }
     }
 
+    // Temporary, read-only paired audition exclusion. Same epoch: no
+    // canonical mutation, no export ticket, no old consent resurrection.
+    // Called only through the unconsented Product authority below.
+    [[nodiscard]] core::Result<std::unique_ptr<MutationLease>>
+    try_hold_current_mutation_exclusion(std::uint64_t expectedEpoch)const{
+        using R=core::Result<std::unique_ptr<MutationLease>>;
+        std::lock_guard guard{state_->mutex};
+        if(!expectedEpoch||state_->epoch!=expectedEpoch||state_->active||
+           state_->mutation_active||state_->retired)
+            return R::failure(core::Error{core::ErrorCode::InvalidState,
+                "M18_AUDITION_EXCLUSION_BUSY_OR_STALE"});
+        try{
+            auto held=std::unique_ptr<MutationLease>(new MutationLease{state_,expectedEpoch});
+            state_->mutation_active=true;
+            return R::success(std::move(held));
+        }catch(const std::bad_alloc&){
+            return R::failure(core::Error{core::ErrorCode::IoFailure,
+                "M18_AUDITION_EXCLUSION_ALLOCATION_FAILED"});
+        }
+    }
+
     // The owner cannot destruct/rebind Project while a commit is held.
     // Must be called before final Product retirement, never after.
     [[nodiscard]] core::Status try_retire(std::uint64_t expectedEpoch) const {

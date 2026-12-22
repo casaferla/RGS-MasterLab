@@ -13,6 +13,48 @@ Item {
     // spectrum expands into spare vertical space.
     property int panelIndex: 0
     property string lifecycle: "MISSING"
+    property string selectedRole: "PREPARED"
+    property int spectrumMode: 0 // absolute / overlay / peak-relative / band delta / correlation
+    property int spectrumSpan: 96
+    property int spectrumTop: -20
+    property int bandDeltaSpan: 6
+    property bool supplementalMetrics: false
+    readonly property var psdByRole: observedReadouts && observedReadouts.m20PsdByRole
+        ? observedReadouts.m20PsdByRole : ({})
+    readonly property var bandDeltaByRole: observedReadouts && observedReadouts.m20BandDeltaByRole
+        ? observedReadouts.m20BandDeltaByRole : ({})
+    readonly property var correlationByRole: observedReadouts && observedReadouts.m20CorrelationByRole
+        ? observedReadouts.m20CorrelationByRole : ({})
+    readonly property var bandDeltaPoints: bandDeltaByRole[selectedRole] || []
+    readonly property var correlationDistribution: correlationByRole[selectedRole] || ({})
+    readonly property var supplementalRows: observedReadouts && observedReadouts.m21SupplementaryRows
+        ? observedReadouts.m21SupplementaryRows : []
+    function roleSpectrum(role) {
+        // A role-indexed packet is authoritative, including a missing role.
+        // Never paint a previous selected-role PSD for a different signal.
+        if (observedReadouts && observedReadouts.m20PsdByRole !== undefined)
+            return psdByRole[role] || []
+        return role === selectedRole ? spectrumPoints : []
+    }
+    function peakPsdDb(points) {
+        let peak=-Infinity
+        for(let i=0;i<points.length;++i) {
+            const p=points[i]
+            if(p.hz>=20 && p.hz<=20000 && Number.isFinite(p.linearPower) && p.linearPower>0)
+                peak=Math.max(peak,10*Math.log10(p.linearPower))
+        }
+        return peak
+    }
+    function hasPositivePsd(points) {
+        return Number.isFinite(peakPsdDb(points))
+    }
+    readonly property real selectedSpectrumPeakDb: peakPsdDb(roleSpectrum(selectedRole))
+    readonly property real selectedSpectrumDisplayTopDb: spectrumMode===2 ? selectedSpectrumPeakDb : spectrumTop
+    readonly property bool spectrumViewHasData: spectrumMode===3 ? bandDeltaPoints.length>0
+        : spectrumMode===4 ? Number(correlationDistribution.valid)>0
+        : spectrumMode===1 ? hasPositivePsd(roleSpectrum("PREPARED"))
+          ||hasPositivePsd(roleSpectrum("PROCESSED"))||hasPositivePsd(roleSpectrum("REFERENCE"))
+        : hasPositivePsd(roleSpectrum(selectedRole))
     // These are observed, authentic M19–M21 Product measurements under
     // the PO's development GO. Official Phase-6 Gate G remains separate.
     property var observedReadouts: ({})
@@ -69,14 +111,14 @@ Item {
         case "rms": return 6.0
         case "samplePeak": return 6.0
         case "truePeak": return 6.0
-        case "crest": return 6.0
+        case "crest": case "plr": case "shortP50": return 6.0
         case "width": return 1.0
         case "P10": case "P50": case "P90": return 2.0
         default: return NaN
         }
     }
     function deltaDisplayUnit(key) {
-        return key === "lufs" ? "LU"
+        return key === "lufs" || key === "shortP50" ? "LU"
             : key === "width" || key === "P10"
               || key === "P50" || key === "P90"
               ? "ratio" : "dB"
@@ -88,6 +130,8 @@ Item {
         case "samplePeak": return "Largest discrete PCM sample magnitude, in dBFS. Not interpolated True Peak."
         case "truePeak": return "M16 True Peak, in dBTP. No numeric substitute is permitted without its own supported measurement."
         case "crest": return "Discrete sample peak minus full-scope RMS, in dB."
+        case "plr": return "Peak-to-loudness ratio: genuine M16 dBTP minus integrated LUFS. Development observation, not formal M16 qualification."
+        case "shortP50": return "Native median of finite complete ungated 3 s short-term loudness windows at 100 ms steps. Not LRA or momentary loudness."
         case "width": return "Stereo side/mid energy ratio on the retained gated scope; may exceed unity."
         case "P10": return "10th percentile of local 400 ms centred stereo correlations, at 100 ms intervals."
         case "P50": return "Median of local Grid100 stereo correlations, not a global full-track correlation."
@@ -102,9 +146,10 @@ Item {
         return false
     }
     function anyRowValue() {
-        if(!m21Rows || !m21Rows.length) return false
-        for(let i=0;i<m21Rows.length;++i) {
-            const row=m21Rows[i]
+        const rows=supplementalMetrics ? m21Rows.slice(5).concat(supplementalRows.slice(1)) : m21Rows.slice(0,5).concat(supplementalRows.slice(0,1))
+        if(!rows || !rows.length) return false
+        for(let i=0;i<rows.length;++i) {
+            const row=rows[i]
             if(hasNumber(row.prepared)||hasNumber(row.reference)
                 ||hasNumber(row.processed)
                 ||hasNumber(row.deltaPrepared)
@@ -129,7 +174,7 @@ Item {
     // M21: each row grows gently 23..36 logical px, never further.
     // The whole comparison page centers after its final natural size.
     readonly property real m21RowHeight: Math.max(23,
-        Math.min(36, (root.height - 66) / 9))
+        Math.min(36, (root.height - 66) / 6))
     // M21 six semantic groups, common to header and each metric row.
     // Five equal 8px gutters; narrower single-number columns make room
     // for two (number + deviation bar) groups at minimum width.
@@ -144,11 +189,64 @@ Item {
     readonly property color ink: "#E6EEF0"
     readonly property color dim: "#92A5B2"
     readonly property color cyan: "#00C8FF"
-    readonly property color copper: "#D19562"
+    SignalPalette { id: signalPalette }
+    readonly property color referenceAccent: signalPalette.reference
     readonly property color amber: "#F2B632"
     readonly property color edge: "#2C5A78"
     readonly property color panel: "#0E1A24"
     readonly property color raised: "#12243F"
+
+    component AnalysisSelector: ComboBox {
+        id: selector
+        font.family: "Segoe UI"
+        font.pixelSize: 10
+        palette.button: "#13222F"
+        palette.buttonText: "#E6EEF0"
+        palette.base: "#13222F"
+        palette.text: "#E6EEF0"
+        palette.window: "#0F1820"
+        palette.windowText: "#E6EEF0"
+        palette.highlight: "#2C5A78"
+        palette.highlightedText: "#FFFFFF"
+        background: Rectangle {
+            radius: 4
+            color: selector.down ? "#0F1820" : "#13222F"
+            border.color: selector.activeFocus || selector.hovered ? "#00C8FF" : "#2C5A78"
+        }
+        popup: Popup {
+            y: selector.height
+            width: selector.width
+            padding: 1
+            implicitHeight: Math.min(contentItem.implicitHeight+2, 220)
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: selector.popup.visible ? selector.delegateModel : null
+                currentIndex: selector.highlightedIndex
+            }
+            background: Rectangle {
+                color: "#0F1820"
+                border.color: "#2C5A78"
+                radius: 4
+            }
+        }
+        delegate: ItemDelegate {
+            width: selector.width
+            text: modelData
+            font: selector.font
+            highlighted: selector.highlightedIndex === index
+            contentItem: Text {
+                text: parent.text
+                font: selector.font
+                color: "#E6EEF0"
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+            background: Rectangle {
+                color: parent.highlighted ? "#2C5A78" : "#13222F"
+            }
+        }
+    }
 
     // Every displayed number comes from the existing authenticated inbox:
     // current owner, real source, live PCM and finite cell are mandatory.
@@ -247,7 +345,7 @@ Item {
                 color: root.panel
                 border.color: root.edge
                 radius: 7
-                ToolTip.text: "Integrated LUFS for each independent PREPARED, REFERENCE or PROCESSED scope. REFERENCE is its own WAV and sample rate; displayed values are not automatically time-aligned."
+                ToolTip.text: "Integrated LUFS for each independent SOURCE, REFERENCE or PROCESSED scope. REFERENCE is its own WAV and sample rate; displayed values are not automatically time-aligned."
                 ToolTip.visible: relationDwell.ready
                 ToolTip.delay: 0
                 StudioTooltipDwell {
@@ -270,9 +368,9 @@ Item {
                     }
                     Repeater {
                         model: [
-                            {name:"PREPARED",tone:"#76CDE9"},
-                            {name:"PROCESSED",tone:"#7CDDC8"},
-                            {name:"REFERENCE",tone:"#D19562"}
+                            {name:"SOURCE",key:"prepared",tone:signalPalette.source},
+                            {name:"PROCESSED",key:"processed",tone:signalPalette.processed},
+                            {name:"REFERENCE",key:"reference",tone:signalPalette.reference}
                         ]
                         delegate: Row {
                             width: parent.width
@@ -287,7 +385,7 @@ Item {
                             Text {
                                 width: 100
                                 text: modelData.name
-                                color: root.dim
+                                color: modelData.tone
                                 font.family: "Segoe UI"
                                 font.pixelSize: 11
                             }
@@ -295,13 +393,13 @@ Item {
                                 width: Math.max(20,parent.width-125)
                                 text: root.m21Rows.length > 0
                                     && root.hasNumber(root.m21Rows[0][
-                                        modelData.name.toLowerCase()])
+                                        modelData.key])
                                     ? root.metricText(root.m21Rows[0][
-                                        modelData.name.toLowerCase()],"lufs") + " LUFS"
+                                        modelData.key],"lufs") + " LUFS"
                                     : "UNAVAILABLE"
                                 color: root.m21Rows.length > 0
                                     && root.hasNumber(root.m21Rows[0][
-                                        modelData.name.toLowerCase()])
+                                        modelData.key])
                                     ? root.ink : root.amber
                                 font.family: "Consolas"
                                 font.pixelSize: 10
@@ -331,7 +429,11 @@ Item {
                 color: root.panel
                 border.color: root.edge
                 Text {
-                    text: "AVERAGE SPECTRUM  /  STATIC PSD"
+                    text: root.spectrumMode===3 ? "BAND ENERGY Δ"
+                        : root.spectrumMode===4 ? "CORRELATION DISTRIBUTION"
+                        : root.spectrumMode===2 ? "PSD · RELATIVE dB"
+                        : root.spectrumMode===1 ? "PSD · OVERLAY"
+                        : "PSD · dB re FS²/Hz"
                     anchors.left: parent.left
                     anchors.top: parent.top
                     anchors.margins: 11
@@ -340,11 +442,60 @@ Item {
                     font.pixelSize: 12
                     font.bold: true
                 }
+                Row {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 5
+                    spacing: 4
+                    AnalysisSelector {
+                        objectName: "amQaSpectrumSpan"
+                        width: 70; height: 28
+                        font.pixelSize: 10
+                        visible: root.spectrumMode<3
+                        model: ["24 dB","48 dB","72 dB","96 dB","120 dB"]
+                        currentIndex: [24,48,72,96,120].indexOf(root.spectrumSpan)
+                        onActivated: root.spectrumSpan=[24,48,72,96,120][currentIndex]
+                    }
+                    AnalysisSelector {
+                        objectName: "amQaSpectrumTop"
+                        width: 74; height: 28
+                        font.pixelSize: 10
+                        visible: root.spectrumMode<2
+                        model: ["0 dB","−20 dB","−40 dB","−60 dB"]
+                        currentIndex: [0,-20,-40,-60].indexOf(root.spectrumTop)
+                        onActivated: root.spectrumTop=[0,-20,-40,-60][currentIndex]
+                    }
+                    AnalysisSelector {
+                        objectName: "amQaDeltaSpan"
+                        width: 74; height: 28
+                        font.pixelSize: 10
+                        visible: root.spectrumMode===3
+                        model: ["±3 dB","±6 dB","±12 dB"]
+                        currentIndex: [3,6,12].indexOf(root.bandDeltaSpan)
+                        onActivated: root.bandDeltaSpan=[3,6,12][currentIndex]
+                    }
+                    Text {
+                        visible: root.spectrumMode===4
+                        height: 28
+                        verticalAlignment: Text.AlignVCenter
+                        color: root.dim
+                        font.pixelSize: 10
+                        text: "valid " + Number(root.correlationDistribution.valid || 0) + "/" + Number(root.correlationDistribution.total || 0)
+                    }
+                    AnalysisSelector {
+                        objectName: "amQaSpectrumMode"
+                        width: 124; height: 28
+                        font.pixelSize: 10
+                        model: ["Absolute PSD","Role overlay","Relative peak","Band Δ","Correlation"]
+                        currentIndex: root.spectrumMode
+                        onActivated: root.spectrumMode=currentIndex
+                    }
+                }
                 Canvas {
                     id: spectrumCanvas
                     objectName: "m20WorkbenchSpectrum"
                     anchors.fill: parent
-                    anchors.leftMargin: 37
+                    anchors.leftMargin: 47
                     anchors.rightMargin: 13
                     anchors.topMargin: 37
                     anchors.bottomMargin: 31
@@ -352,9 +503,15 @@ Item {
                     onHeightChanged: requestPaint()
                     Connections {
                         target: root
-                        function onSpectrumPointsChanged() {
-                            spectrumCanvas.requestPaint()
-                        }
+                        function onSpectrumPointsChanged() { spectrumCanvas.requestPaint() }
+                        function onPsdByRoleChanged() { spectrumCanvas.requestPaint() }
+                        function onBandDeltaPointsChanged() { spectrumCanvas.requestPaint() }
+                        function onCorrelationDistributionChanged() { spectrumCanvas.requestPaint() }
+                        function onSelectedRoleChanged() { spectrumCanvas.requestPaint() }
+                        function onSpectrumModeChanged() { spectrumCanvas.requestPaint() }
+                        function onSpectrumSpanChanged() { spectrumCanvas.requestPaint() }
+                        function onSpectrumTopChanged() { spectrumCanvas.requestPaint() }
+                        function onBandDeltaSpanChanged() { spectrumCanvas.requestPaint() }
                     }
                     onPaint: {
                         const ctx=getContext("2d")
@@ -367,57 +524,76 @@ Item {
                             ctx.lineTo(width,height*i/4)
                             ctx.stroke()
                         }
-                        for(const x of [0.0,0.233,0.566,0.899,1.0]) {
+                        for(const x of (root.spectrumMode===4?[0,0.25,0.5,0.75,1]:[0.0,0.233,0.566,0.899,1.0])) {
                             ctx.beginPath()
                             ctx.moveTo(width*x,0)
                             ctx.lineTo(width*x,height)
                             ctx.stroke()
                         }
-                        // Authentic mean-channel PSD. Convert power to dB
-                        // ONLY for axis rendering, not Phase-6 output data.
-                        const points=root.spectrumPoints
-                        if(!root.hasSpectrum || !points.length)return
-                        const hiHz=20000
-                        const loHz=20
+                        const hiHz=20000, loHz=20
                         const logSpan=Math.log10(hiHz/loHz)
-                        let maxDb=-Infinity
-                        for(let i=0;i<points.length;++i) {
-                            const p=points[i]
-                            if(p.hz<loHz || p.hz>hiHz || p.linearPower<=0)
-                                continue
-                            const db=10*Math.log10(p.linearPower)
-                            if(Number.isFinite(db))maxDb=Math.max(maxDb,db)
+                        if(root.spectrumMode===4) {
+                            const h=root.correlationDistribution
+                            if(!h.bins || Number(h.valid)<=0)return
+                            ctx.fillStyle=root.cyan
+                            for(let i=0;i<h.bins.length;++i) {
+                                const ratio=Number(h.bins[i])/Number(h.valid)
+                                const w=width/h.bins.length
+                                ctx.fillRect(i*w+1,height*(1-ratio),Math.max(1,w-2),height*ratio)
+                            }
+                            return
                         }
-                        if(!Number.isFinite(maxDb))return
-                        // 72 dB display-only vertical span, no fabricated
-                        // normalized values or substitute P02 energy.
-                        const floorDb=maxDb-72
-                        ctx.save()
-                        ctx.strokeStyle=root.cyan
-                        ctx.lineWidth=1.6
-                        ctx.beginPath()
-                        let started=false
-                        for(let i=0;i<points.length;++i) {
-                            const p=points[i]
-                            if(p.hz<loHz || p.hz>hiHz || p.linearPower<=0)
-                                continue
-                            const db=10*Math.log10(p.linearPower)
-                            if(!Number.isFinite(db))continue
-                            const x=Math.log10(p.hz/loHz)/logSpan*width
-                            const y=height*(1-Math.max(0,Math.min(1,
-                                (db-floorDb)/72)))
-                            if(!started) {ctx.moveTo(x,y);started=true}
-                            else ctx.lineTo(x,y)
+                        if(root.spectrumMode===3) {
+                            const points=root.bandDeltaPoints
+                            ctx.strokeStyle=root.dim
+                            ctx.beginPath();ctx.moveTo(0,height/2);ctx.lineTo(width,height/2);ctx.stroke()
+                            ctx.fillStyle=root.cyan
+                            for(const p of points) {
+                                const x=Math.log10(p.hz/loHz)/logSpan*width
+                                const v=Math.max(-root.bandDeltaSpan,Math.min(root.bandDeltaSpan,p.db))
+                                const y=height/2*(1-v/root.bandDeltaSpan)
+                                ctx.fillRect(x-1.5,Math.min(y,height/2),3,Math.max(1,Math.abs(y-height/2)))
+                            }
+                            return
                         }
-                        if(started)ctx.stroke()
-                        ctx.restore()
+                        const roles=root.spectrumMode===1?["PREPARED","PROCESSED","REFERENCE"]:[root.selectedRole]
+                        const colors={"PREPARED":signalPalette.source,"PROCESSED":signalPalette.processed,"REFERENCE":root.referenceAccent}
+                        for(const role of roles) {
+                            const points=root.roleSpectrum(role)
+                            const top=root.spectrumMode===2 ? root.selectedSpectrumDisplayTopDb : root.spectrumTop
+                            if(!Number.isFinite(top))continue
+                            ctx.save()
+                            ctx.strokeStyle=colors[role] || root.cyan
+                            ctx.lineWidth=1.6
+                            ctx.beginPath()
+                            let started=false
+                            for(const p of points) {
+                                if(p.hz<loHz||p.hz>hiHz)continue
+                                if(p.linearPower<=0){started=false;continue}
+                                const db=10*Math.log10(p.linearPower)
+                                if(!Number.isFinite(db)){started=false;continue}
+                                const x=Math.log10(p.hz/loHz)/logSpan*width
+                                const y=height*(1-Math.max(0,Math.min(1,(db-top+root.spectrumSpan)/root.spectrumSpan)))
+                                if(!started){ctx.moveTo(x,y);started=true}
+                                else ctx.lineTo(x,y)
+                            }
+                            ctx.stroke()
+                            ctx.restore()
+                        }
+
                     }
                 }
                 Text {
                     objectName: "m20MissingSpectrumNotice"
-                    visible: !root.hasSpectrum
+                    visible: !root.spectrumViewHasData
                     anchors.centerIn: spectrumCanvas
-                    text: root.lifecycle === "STALE"
+                    text: root.spectrumMode===3 && root.selectedRole==="REFERENCE"
+                        ? "SELECT SOURCE OR PROCESSED FOR Δ"
+                        : root.spectrumMode===3 ? "NO COMMON MEASURED BAND Δ"
+                        : root.spectrumMode===4 ? "NO VALID STEREO CORRELATIONS"
+                        : root.lifecycle === "PENDING"
+                        ? "SPECTRUM MEASUREMENT PENDING"
+                        : root.lifecycle === "STALE"
                         ? "SPECTRUM STALE\nREANALYSIS REQUIRED"
                         : "SPECTRUM UNAVAILABLE\nAUTHENTICATED PCM REQUIRED"
                     color: root.amber
@@ -426,12 +602,50 @@ Item {
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
                 }
-                ToolTip.text: "Static mean power spectral density from the selected real PCM. Logarithmic frequency axis, display-only 72 dB vertical scale relative to its measured maximum. Not a live spectrum or normalized octave-band profile."
-                ToolTip.visible: spectrumDwell.ready
-                ToolTip.delay: 0
+                ToolTip {
+                    id: spectrumHelp
+                    width: Math.min(360, Math.max(180, root.width-32))
+                    contentItem: Text {
+                        text: spectrumHelp.text
+                        color: root.ink
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
+                    background: Rectangle { color: root.panel; border.color: root.edge; radius: 4 }
+                    text: root.spectrumMode===3
+                    ? "REFERENCE minus selected role, 10 log10 of independently measured 1/12-octave energy ratio. Shared fully supported positive bands only. Not a filter response or normalized tonal score."
+                    : root.spectrumMode===4
+                    ? "Actual 400 ms Grid100 L/R correlation observations, 20 equal bins over −1 to +1. Fractions use valid windows only."
+                    : root.spectrumMode===2
+                    ? "Static PSD relative to the selected signal peak within 20 Hz–20 kHz. Shape display only; not a normalized Phase-6 profile."
+                    : "Static mean-channel PSD in dB relative to 1 FS²/Hz. Fixed common absolute axis; SOURCE cyan, PROCESSED violet, REFERENCE green. Display clipping does not alter values. Not a live spectrum."
+                    visible: spectrumDwell.ready
+                    delay: 0
+                }
                 StudioTooltipDwell {
                     id: spectrumDwell
                     anchors.fill: parent
+                }
+                Item {
+                    anchors.top: spectrumCanvas.top
+                    anchors.bottom: spectrumCanvas.bottom
+                    anchors.left: parent.left
+                    anchors.leftMargin: 3
+                    width: 42
+                    Repeater {
+                        model: 5
+                        delegate: Text {
+                            width: 42
+                            height: 12
+                            y: index*spectrumCanvas.height/4-height/2
+                            text: root.spectrumMode===4 ? String(100-index*25)+"%"
+                                : root.spectrumMode===3 ? (root.bandDeltaSpan*(1-index/2)).toFixed(1)+" dB"
+                                : String((root.spectrumMode===2?0:root.spectrumTop)-index*root.spectrumSpan/4)+" dB"
+                            font.pixelSize: 9
+                            color: root.dim
+                            horizontalAlignment: Text.AlignRight
+                        }
+                    }
                 }
                 // The canvas uses a fixed 20..20000 Hz logarithmic axis.
                 // Labels must be placed on those SAME log-frequency grid
@@ -442,6 +656,7 @@ Item {
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 7
                     height: 16
+                    visible: root.spectrumMode!==4
                     Repeater {
                         model: [
                             {label:"20 Hz",hz:20},
@@ -465,6 +680,35 @@ Item {
                                 : index===4 ? Text.AlignRight
                                 : Text.AlignHCenter
                         }
+                    }
+                }
+                Row {
+                    anchors.left: spectrumCanvas.left
+                    anchors.top: spectrumCanvas.top
+                    anchors.margins: 5
+                    spacing: 8
+                    visible: root.spectrumMode===1
+                    Repeater {
+                        model: [{role:"PREPARED",name:"SOURCE",accent:signalPalette.source},
+                                {role:"PROCESSED",name:"PROCESSED",accent:signalPalette.processed},
+                                {role:"REFERENCE",name:"REFERENCE",accent:root.referenceAccent}]
+                        delegate: Text {
+                            text: modelData.name + (root.hasPositivePsd(root.roleSpectrum(modelData.role)) ? "" : " —")
+                            font.pixelSize: 9; font.bold: true; color: modelData.accent
+                        }
+                    }
+                }
+                Repeater {
+                    model: [{v:"−1",x:0},{v:"0",x:0.5},{v:"+1",x:1}]
+                    delegate: Text {
+                        required property var modelData
+                        visible: root.spectrumMode===4
+                        x: spectrumCanvas.x + modelData.x*spectrumCanvas.width - width/2
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 7
+                        text: modelData.v
+                        font.pixelSize: 10
+                        color: root.dim
                     }
                 }
             }
@@ -612,7 +856,9 @@ Item {
                     anchors.leftMargin: 10
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: 9
-                    text: root.lifecycle === "STALE"
+                    text: root.lifecycle === "PENDING"
+                        ? "BAND ENERGY MEASUREMENT PENDING"
+                        : root.lifecycle === "STALE"
                         ? "BAND ENERGY STALE · REANALYZE"
                         : "NO MEASURED BAND ENERGY"
                     color: root.dim
@@ -623,7 +869,7 @@ Item {
         }
 
         // M21 approved nine-metric table: the six display columns are
-        // metric / PREPARED / PROCESSED / REFERENCE / two deltas.
+        // metric / SOURCE / PROCESSED / REFERENCE / two deltas.
         // M21 occupies its normal height at minimum. Rows grow continuously
         // to 36 px; any additional space goes ABOVE and BELOW the complete
         // table, keeping its vertical center fixed. Text remains unscaled.
@@ -649,15 +895,15 @@ Item {
                         anchors.fill: parent
                         spacing: root.m21ColumnGap
                         Repeater {
-                            model: ["METRIC","PREPARED","PROCESSED","REFERENCE",
-                                    "Δ PREPARED → REFERENCE",
+                            model: ["METRIC","SOURCE","PROCESSED","REFERENCE",
+                                    "Δ SOURCE → REFERENCE",
                                     "Δ PROCESSED → REFERENCE"]
                             delegate: Text {
                                 objectName: "m21Header_" + index
                                 width: root.m21ColumnWidth(index,parent.width)
                                 height: parent.height
                                 text: modelData
-                                color: index === 3 ? root.copper : root.ink
+                                color: index === 3 ? root.referenceAccent : root.ink
                                 font.family: "Segoe UI"
                                 font.pixelSize: 10
                                 font.bold: true
@@ -672,7 +918,10 @@ Item {
                     objectName: "m21MissingComparisonNotice"
                     width: parent.width
                     height: 22
-                    text: root.anyRowValue()
+                    text: root.lifecycle === "PENDING"
+                        ? (root.anyRowValue() ? "CURRENT MEASUREMENTS · ANALYSIS UPDATING"
+                                             : "METRICS MEASUREMENT PENDING")
+                        : root.anyRowValue()
                         ? "CURRENT MEASUREMENTS · MISSING CELLS SHOWN AS —"
                         : root.lifecycle === "STALE"
                         ? "METRICS STALE · REANALYZE ALL SELECTED SOURCES"
@@ -694,14 +943,17 @@ Item {
                     Repeater {
                         model: ["Integrated LUFS","RMS Level","Sample Peak",
                                 "True Peak · M16","Crest Factor","Stereo Width",
-                                "Correlation P10","Correlation P50","Correlation P90"]
+                                "Correlation P10","Correlation P50","Correlation P90",
+                                "LOUDNESS · PLR (dB)","DYNAMICS · ST P50 (LUFS)"]
                         delegate: Rectangle {
                             id: m21MetricRow
                             objectName: "m21MetricRow_" + index
                             readonly property int metricIndex: index
                             readonly property string metricName: modelData
-                            readonly property var observed: root.m21Rows.length > metricIndex
-                                ? root.m21Rows[metricIndex] : ({})
+                            visible: root.supplementalMetrics ? (index >= 5 && index <= 8 || index === 10) : (index < 5 || index === 9)
+                            readonly property var rows: metricIndex < 9 ? root.m21Rows : root.supplementalRows
+                            readonly property int rowIndex: metricIndex < 9 ? metricIndex : metricIndex-9
+                            readonly property var observed: rows.length > rowIndex ? rows[rowIndex] : ({})
                             width: m21.width
                             height: root.m21RowHeight
                             color: index%2===0 ? "#14232F" : "#0E1C26"
@@ -763,7 +1015,7 @@ Item {
                                             font.family: index===0 ? "Segoe UI" : "Consolas"
                                             font.pixelSize: 10
                                             font.bold: index===0
-                                            color: index===3 ? root.copper
+                                            color: index===3 ? root.referenceAccent
                                                 : index===0 ? root.ink : root.dim
                                             horizontalAlignment: index===0
                                                 ? Text.AlignLeft : Text.AlignHCenter
@@ -852,9 +1104,9 @@ Item {
                             }
                             ToolTip.text: m21MetricRow.metricName + " · "
                                 + root.metricExplanation(m21MetricRow.observed.key)
-                                + " PREPARED, independent REFERENCE and PROCESSED "
+                                + " SOURCE, independent REFERENCE and PROCESSED "
                                 + "are separate real measurements. Delta columns "
-                                + "are REFERENCE minus PREPARED or PROCESSED, "
+                                + "are REFERENCE minus SOURCE or PROCESSED, "
                                 + "calculated from unrounded operands. "
                                 + "Signed zero-centered bars use per-metric "
                                 + "visual scales, not audio-quality scores. "

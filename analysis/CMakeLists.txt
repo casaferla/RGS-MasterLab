@@ -2,6 +2,7 @@ add_library(rgsml_analysis STATIC
     src/spectrum_config.cpp
     src/hann.cpp
     src/fft.cpp
+    src/dehum_h1.cpp
     src/psd.cpp
     src/log_binning.cpp
     src/smoothing.cpp

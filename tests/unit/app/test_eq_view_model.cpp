@@ -1,4 +1,6 @@
 #include "eq_view_model.hpp"
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
+#include "internal/l3_canonical_ordinary_additions.hpp"
 
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/core/uuid.hpp>
@@ -53,6 +55,8 @@ class EqViewModelTest final : public QObject {
 
 private slots:
     void testInvalidTextDraftAndCommitRejection();
+    void testQFixedDisplayPreservesNativePrecision();
+    void multibandSelectedEditorOwns32BandsWithoutPrimaryMutation();
     void testMonoPreparedRoutingRejection();
     void testAllSixFilterTypesAndApplicability();
     void testStableBandIds();
@@ -88,6 +92,174 @@ private slots:
     void testAttachingToExistingAuthorityPreservesState();
     void testResetToFlatWhenBypassedClearsBypass();
 };
+
+void EqViewModelTest::testQFixedDisplayPreservesNativePrecision()
+{
+    EqViewModel vm;
+    vm.setDraftQ(4.0);
+    QCOMPARE(vm.q_text(),QStringLiteral("4.000"));
+    QVERIFY(vm.commitDraft());
+    QCOMPARE(vm.q_text(),QStringLiteral("4.000"));
+    vm.setDraftQText(QStringLiteral("0.70012345"));
+    QCOMPARE(vm.q_text(),QStringLiteral("0.70012345"));
+    QVERIFY(vm.commitDraft());
+    QCOMPARE(vm.q_text(),QStringLiteral("0.700"));
+    QCOMPARE(vm.q(),0.70012345);
+    const auto exact=vm.committed_parameters();
+    vm.setDraftGain(1.0);
+    QVERIFY(vm.commitDraft());
+    QCOMPARE(vm.q(),0.70012345);
+    vm.undo();
+    QCOMPARE(vm.committed_parameters(),exact);
+    QCOMPARE(vm.q_text(),QStringLiteral("0.700"));
+    vm.redo();
+    QCOMPARE(vm.q_text(),QStringLiteral("0.700"));
+    vm.adjustSecondaryParameter(1,false);
+    QVERIFY(vm.commitDraft());
+    QCOMPARE(vm.q_text(),QString::number(vm.q(),'f',3));
+    vm.setDraftQText(QStringLiteral("invalid"));
+    QCOMPARE(vm.q_text(),QStringLiteral("invalid"));
+    QVERIFY(!vm.commitDraft());
+    vm.cancelDraft();
+    QCOMPARE(vm.q_text(),QString::number(vm.q(),'f',3));
+}
+
+void EqViewModelTest::multibandSelectedEditorOwns32BandsWithoutPrimaryMutation()
+{
+    namespace can=app::l3_automatch::canonical;
+    const auto uuid=[](const char* s){return *core::Uuid::parse(s).value();};
+    const auto id=[&](const char* s){return *dsp::ModuleInstanceId::from_uuid(uuid(s)).value();};
+    auto base=dsp::ModuleRegistry::create_dsp_package_v1();QVERIFY(base);
+    auto registry=dsp::ModuleRegistry::with_multiband_eq(*base.value());QVERIFY(registry);
+    const auto gain=id("df000000-0000-4000-8000-000000000001");
+    const auto peq=id("df000000-0000-4000-8000-000000000002");
+    const auto comp=id("df000000-0000-4000-8000-000000000003");
+    const auto mb=id("df000000-0000-4000-8000-000000000004");
+    auto live=MasteringChainState::create_default(*registry.value(),
+        uuid("df000000-0000-4000-8000-000000000005"),gain,peq,comp);QVERIFY(live);
+    std::vector<dsp::EqBandParameters> bands;
+    for(std::size_t i=0;i<32U;++i){
+        core::Uuid::Bytes bytes{};bytes[0]=0xdf;bytes[6]=0x40;bytes[8]=0x80;
+        bytes[14]=1;bytes[15]=static_cast<std::uint8_t>(i+1U);
+        const auto band=dsp::EqBandParameters::create(core::Uuid{bytes},true,
+            dsp::EqFilterType::BELL,dsp::EqRouting::STEREO,
+            dsp::BellPayload{100.0+100.0*static_cast<double>(i),-1.0,0.707});
+        QVERIFY(band);bands.push_back(*band.value());
+    }
+    const auto params=dsp::MultiBandEqParameters::create(bands);QVERIFY(params);
+    const std::vector<can::OrdinaryAddition> additions{{2U,mb,std::string(can::multiband_eq_type),*params.value()}};
+    const auto staged=can::stage_ordinary_additions(live.value()->registry_snapshot(),
+        live.value()->chain(),live.value()->execution_bindings(),additions);QVERIFY(staged);
+    auto owner=live.value()->prepare_ordinary_additions_state(staged->chain,staged->bindings);QVERIFY(owner);
+    MasteringPreviewController preview(owner.value());
+    EqViewModel primary(owner.value(),&preview);
+    EqViewModel editor(owner.value(),&preview,{},nullptr,mb);
+    const auto primaryBefore=owner.value()->execution_binding(peq);
+    QCOMPARE(primary.maximum_band_count(),6);
+    QVERIFY(editor.is_multiband()&&editor.instance_current());
+    QVERIFY(!editor.fixed_band_bank());
+    QVERIFY(editor.remove_available());
+    QCOMPARE(editor.maximum_band_count(),32);
+    QCOMPARE(editor.band_count(),32);
+    QVERIFY(!editor.add_available());
+    editor.addBand();QCOMPARE(editor.band_count(),32);
+    const auto generation=editor.preview_generation();
+    editor.selectBand(31);
+    QCOMPARE(editor.selected_index(),31);
+    QCOMPARE(editor.preview_generation(),generation);
+    QVERIFY(!editor.combined_response_points().empty());
+    const auto lastId=editor.selected_band_id();
+    editor.setDraftGain(-4.0);
+    QVERIFY(editor.commitDraft());
+    QCOMPARE(editor.selected_band_id(),lastId);
+    const auto* edited=owner.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb);
+    QVERIFY(edited&&edited->bands().size()==32U);
+    for(std::size_t i=0;i<31U;++i)QVERIFY(edited->bands()[i]==bands[i]);
+    QVERIFY(edited->bands().back()!=bands.back());
+    editor.undo();
+    QVERIFY(owner.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb)->bands()==bands);
+    editor.redo();
+    QCOMPARE(editor.gain(),-4.0);
+    editor.removeSelectedBand();
+    QCOMPARE(editor.band_count(),31);
+    QVERIFY(editor.add_available());
+    editor.addBand();
+    QCOMPARE(editor.band_count(),32);
+    QVERIFY(!editor.add_available());
+    QVERIFY(owner.value()->execution_binding(peq)==primaryBefore);
+    editor.setBypass(true);
+    QVERIFY(*owner.value()->is_bypassed(mb).value());
+    QVERIFY(!*owner.value()->is_bypassed(peq).value());
+    std::vector<core::Uuid> ids;
+    for(const auto& band:bands)ids.push_back(band.band_id());
+    const auto neutral=dsp::native_mbeq_neutral(ids);QVERIFY(neutral);
+    auto native=MasteringChainState::with_native_mbeq(*live.value(),mb,*neutral.value());
+    QVERIFY(native);
+    MasteringPreviewController nativePreview(native.value());
+    const auto prepared441=make_test_prepared_result(*core::SampleRate::create(44100).value());
+    nativePreview.set_snapshot_provider([prepared441]{return prepared441;});
+    EqViewModel nativeEditor(native.value(),&nativePreview,{},nullptr,mb);
+    QVERIFY(nativeEditor.bypass());
+    QCOMPARE(nativeEditor.band_count(),32);
+    QVERIFY(nativeEditor.fixed_band_bank());
+    QVERIFY(!nativeEditor.add_available()&&!nativeEditor.remove_available());
+    const auto fixedBefore=native.value()->execution_bindings();
+    const auto fixedGeneration=nativeEditor.preview_generation();
+    nativeEditor.removeSelectedBand();
+    nativeEditor.addBand();
+    QCOMPARE(nativeEditor.band_count(),32);
+    QVERIFY(native.value()->execution_bindings()==fixedBefore);
+    QCOMPARE(nativeEditor.preview_generation(),fixedGeneration);
+    nativeEditor.selectBand(15);
+    const auto fixedId=nativeEditor.selected_band_id();
+    nativeEditor.setEnabled(false);
+    QVERIFY(!nativeEditor.enabled());
+    QCOMPARE(nativeEditor.band_count(),32);
+    QCOMPARE(nativeEditor.selected_band_id(),fixedId);
+    nativeEditor.setEnabled(true);
+    QVERIFY(nativeEditor.enabled());
+    QVERIFY(native.value()->execution_bindings()==fixedBefore);
+    QCOMPARE(nativeEditor.maximum_frequency_hz(),19845.0);
+    QVERIFY(!nativeEditor.combined_response_points().empty());
+    nativeEditor.selectBand(31);
+    QCOMPARE(nativeEditor.frequency(),20000.0);
+    QVERIFY(nativeEditor.validation_field().isEmpty());
+    QVERIFY(!nativeEditor.selected_band_response_points().empty());
+    const auto boundaryId=nativeEditor.selected_band_id();
+    nativeEditor.setEnabled(false);
+    QVERIFY(!nativeEditor.enabled());
+    QCOMPARE(nativeEditor.selected_band_id(),boundaryId);
+    QCOMPARE(nativeEditor.frequency(),20000.0);
+    QVERIFY(nativeEditor.validation_field().isEmpty());
+    QVERIFY(!nativeEditor.combined_response_points().empty());
+    nativeEditor.setEnabled(true);
+    QVERIFY(nativeEditor.enabled());
+    QVERIFY(native.value()->execution_bindings()==fixedBefore);
+    QVERIFY(nativeEditor.validation_field().isEmpty());
+    nativeEditor.graphDrag(22000.0,-100.0);
+    QCOMPARE(nativeEditor.frequency(),19845.0);
+    QCOMPARE(nativeEditor.gain(),-18.0);
+    nativeEditor.graphRelease();
+    QVERIFY(nativeEditor.validation_field().isEmpty());
+    QVERIFY(!nativeEditor.combined_response_points().empty());
+    nativeEditor.undo();
+    QVERIFY(*native.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb)==*neutral.value());
+    nativeEditor.setBypass(false);
+    nativeEditor.selectBand(15);
+    nativeEditor.setDraftGain(-4.0);
+    QVERIFY(nativeEditor.commitDraft());
+    const auto custom=*native.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb);
+    nativeEditor.resetToFlat();
+    QVERIFY(nativeEditor.bypass());
+    QCOMPARE(nativeEditor.band_count(),32);
+    QVERIFY(*native.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb)==*neutral.value());
+    nativeEditor.undo();
+    QVERIFY(!nativeEditor.bypass());
+    QVERIFY(*native.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb)==custom);
+    nativeEditor.redo();
+    QVERIFY(nativeEditor.bypass());
+    QVERIFY(*native.value()->parameters_for_instance<dsp::MultiBandEqParameters>(mb)==*neutral.value());
+}
 
 void EqViewModelTest::testInvalidTextDraftAndCommitRejection()
 {
@@ -733,6 +905,14 @@ void EqViewModelTest::testPreparedSampleRate44100ResponseGridRegression()
     QVERIFY(firstFreq >= 20.0);
     QVERIFY(lastFreq <= 19845.0);
     QCOMPARE(lastFreq, 19845.0);
+    vm.graphDrag(22000.0,-100.0);
+    QCOMPARE(vm.frequency(),19845.0);
+    QCOMPARE(vm.gain(),-18.0);
+    QVERIFY(vm.validation_field().isEmpty());
+    vm.graphRelease();
+    QCOMPARE(vm.frequency(),19845.0);
+    QCOMPARE(vm.gain(),-18.0);
+    QVERIFY(vm.validation_field().isEmpty());
 }
 
 void EqViewModelTest::testSelectionOnlyNoCommitOrPreview()

@@ -1,4 +1,7 @@
+#include "internal/rp_pcm_memory_policy.hpp"
+#include "internal/rp_pcm_lifetime_tracker.hpp"
 #include "audition_source_selector.hpp"
+#include "internal/rp_native_wav_decode.hpp"
 
 #include "playback_transport_view_model.hpp"
 #include <QThread>
@@ -33,6 +36,8 @@ constexpr std::int64_t kRealizationBlockFrames = 4096;
         return QStringLiteral("PROCESSED");
     case AuditionTarget::GOLD:
         return QStringLiteral("GOLD");
+    case AuditionTarget::RAW:
+        return QStringLiteral("RAW");
     }
     return QStringLiteral("NONE");
 }
@@ -97,6 +102,13 @@ bool AuditionSourceSelector::prepared_available() const noexcept
     return prepared_ != nullptr;
 }
 
+bool AuditionSourceSelector::restored_available() const noexcept
+{
+    // The existing verified RP install/reopen path supplies the tagged owner.
+    // An ordinary empty RESTORE_PREP render never carries this marker.
+    return prepared_ && prepared_->runtime_restore_candidate();
+}
+
 bool AuditionSourceSelector::processed_available() const noexcept
 {
     return processed_ != nullptr;
@@ -109,6 +121,7 @@ bool AuditionSourceSelector::gold_available() const noexcept
 
 QString AuditionSourceSelector::active_target_label() const
 {
+    if(privateTransferAudition_)return QStringLiteral("TRANSFER CANDIDATE");
     return activeTarget_ ? target_label(*activeTarget_) : QStringLiteral("NONE");
 }
 
@@ -119,7 +132,7 @@ bool AuditionSourceSelector::gold_active() const noexcept
 
 bool AuditionSourceSelector::source_playhead_visible() const noexcept
 {
-    return !gold_active();
+    return !gold_active()&&!privateTransferAudition_;
 }
 
 QString AuditionSourceSelector::status_text() const
@@ -163,7 +176,7 @@ AuditionSourceSelector::processed_realization_id() const noexcept
 bool AuditionSourceSelector::offline_processed_provenance_current() const
 {
     return offlineProcessedAuthority_ && source_
-        &&!activeTarget_ &&sourceDerivedCue_==core::FrameIndex{0}
+        &&!activeTarget_&&!privateTransferAudition_ &&sourceDerivedCue_==core::FrameIndex{0}
         &&sourceEpoch_==offlineProcessedAuthority_->sourceEpoch
         &&prepared_==offlineProcessedAuthority_->prepared
         &&processed_==offlineProcessedAuthority_->processed
@@ -194,7 +207,7 @@ core::Status AuditionSourceSelector::authorize_offline_processed_for_final_maste
         m18MutationAdmission_?&m18SourcePublicationActive_:nullptr};
     (void)lifetime;
     offlineProcessedAuthority_.reset();
-    if(!source_ ||sourceEpoch_==0 ||activeTarget_ ||!playback_
+    if(!source_ ||sourceEpoch_==0 ||activeTarget_ ||privateTransferAudition_||!playback_
        ||!prepared_ ||!processed_ ||!processedRealizationId_
        ||processedRealizationId_->value==0
        ||sourceDerivedCue_!=core::FrameIndex{0})
@@ -355,14 +368,63 @@ void AuditionSourceSelector::set_reference_loop_provider(SourceLoopProvider prov
     referenceLoopProvider_ = std::move(provider);
 }
 
-core::Status AuditionSourceSelector::source_committed(
-    const core::ResourceReference& source)
+std::optional<dsp::RawDcObservation> AuditionSourceSelector::raw_dc_observation(
+    const dsp::RawDcObservationRequest& current) const
 {
+    if(QThread::currentThread()!=thread()||m18SourceAdmissionActive_||
+       m18SourcePublicationActive_||!source_||!prepared_||
+       !source_->same_resource_identity(current.resource)||!rawDcObservation_||
+       !rawDcObservation_->matches_current_request(current))
+        return std::nullopt;
+    return rawDcObservation_;
+}
+
+bool AuditionSourceSelector::raw_available() const noexcept
+{
+    // This private predicate is also needed during an authorized owner
+    // mutation, when external raw_source_snapshot() must remain blocked.
+    return QThread::currentThread()==thread()&&source_&&prepared_&&rawSource_&&
+        rawSource_->pcm&&rawSource_->selector_source_epoch==sourceEpoch_&&
+        rawSource_->resource.same_resource_identity(*source_);
+}
+
+std::optional<AuditionSourceSelector::RawSourceSnapshot>
+AuditionSourceSelector::raw_source_snapshot() const
+{
+    if(QThread::currentThread()!=thread()||m18SourceAdmissionActive_||
+       m18SourcePublicationActive_||!source_||!prepared_||!rawSource_||
+       rawSource_->selector_source_epoch!=sourceEpoch_||
+       !rawSource_->resource.same_resource_identity(*source_))
+        return std::nullopt;
+    return rawSource_;
+}
+
+core::Status AuditionSourceSelector::source_committed(
+    const core::ResourceReference& source,
+    const dsp::RawDcObservationRequest* raw_dc_request,
+    RawRetention raw_retention,
+    RawAllocationAdmission raw_admission,
+    RawAllocationLeaseProvider raw_lease_provider)
+{
+    if((raw_dc_request||raw_admission||raw_lease_provider||raw_retention==RawRetention::retain_immutable)
+        &&QThread::currentThread()!=thread())
+        return unavailable("RP_RAW_DC_REQUIRES_OWNER_THREAD");
+    if((raw_admission||raw_lease_provider)&&raw_retention!=RawRetention::retain_immutable)
+        return unavailable("RP_RAW_ALLOCATION_POLICY_REQUIRES_RETENTION");
+    if((raw_admission||raw_lease_provider)&&!m18MutationAdmission_)
+        return unavailable("RP_RAW_ALLOCATION_POLICY_REQUIRES_M18_OWNER");
+    if(m18MutationAdmission_&&raw_retention==RawRetention::retain_immutable&&!raw_admission&&!raw_lease_provider)
+        return unavailable("RP_RAW_RETENTION_REQUIRES_ALLOCATION_POLICY");
     if(const auto admission=admit_m18_source_mutation("source_committed");
        !admission)return admission;
     M18ScopedAuditionMutation lifetime{
         m18MutationAdmission_?&m18SourcePublicationActive_:nullptr};
     (void)lifetime;
+    // An admitted source replacement retires the previous diagnostic even
+    // if later transport/decoding work fails. Refused admission is a no-op.
+    rawDcObservation_.reset();
+    rawSource_.reset();
+    if(const auto retired=retire_private_transfer_audition();!retired)return retired;
     offlineProcessedAuthority_.reset();
     if(sourceEpoch_==std::numeric_limits<std::uint64_t>::max())
         return unavailable("OFFLINE_MASTER_SOURCE_EPOCH_EXHAUSTED");
@@ -394,11 +456,176 @@ core::Status AuditionSourceSelector::source_committed(
         }
     }
 
-    auto materialized = materialize_prepared(source);
+    auto materialized = materialize_prepared(source,raw_dc_request,raw_retention,raw_admission,raw_lease_provider);
     if (!materialized) {
         fail_closed(*materialized.error());
         return materialized;
     }
+    statusText_.clear();
+    emit changed();
+    return core::Status::success();
+}
+
+core::Status AuditionSourceSelector::install_inactive_rp_reopen_pair(
+    const core::ResourceReference& source,std::uint64_t prospectiveEpoch,
+    const std::shared_ptr<const audio::AudioBuffer>& raw,
+    const std::shared_ptr<const render::RenderResult>& prepared)
+{
+    if(QThread::currentThread()!=thread()||!m18MutationAdmission_||
+       m18SourceAdmissionActive_||m18SourcePublicationActive_||!playback_||
+       privateTransferAudition_||!source.permissions().can_read()||!raw||!prepared||
+       sourceEpoch_==(std::numeric_limits<std::uint64_t>::max)()||
+       prospectiveEpoch!=sourceEpoch_+1U)
+        return unavailable("RP_REOPEN_SELECTOR_OWNER_OR_EPOCH");
+    const auto view=raw->view();
+    if(view.absolute_range().begin()!=core::FrameIndex{0}||
+       view.frame_count().value()<=0||
+       prepared->frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+       prepared->view().format()!=view.format()||
+       prepared->render_window()!=view.absolute_range()||
+       prepared->view().absolute_range()!=view.absolute_range()||
+       !prepared->runtime_restore_candidate()||!prepared->signatures().empty())
+        return unavailable("RP_REOPEN_SELECTOR_NATIVE_PAIR");
+    const auto sink=playback_->playback_snapshot();
+    if(!sink||sink.value()->state!=core::PlaybackState::NO_SOURCE||
+       sink.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+       sink.value()->audibleRealization.realizationId)
+        return unavailable("RP_REOPEN_SELECTOR_DEVICE_NOT_EMPTY");
+    // Match ordinary SOURCE/REFERENCE separation, but refuse ambiguous
+    // file identity rather than changing the old independent reference.
+    if(gold_){
+        if(source.same_resource_identity(*gold_))
+            return unavailable("RP_REOPEN_SELECTOR_REFERENCE_COLLISION");
+        const auto same=platform::windows::same_underlying_local_file(source,*gold_);
+        if(!same||*same.value())
+            return unavailable("RP_REOPEN_SELECTOR_REFERENCE_COLLISION");
+    }
+    // Prepare the small owner metadata before consuming the actual child
+    // admission. The existing physical Project/SOURCE lease must allow
+    // exactly the ordinary selector SOURCE commit operation.
+    auto nextSource=source;
+    RawSourceSnapshot nextRaw{source,prospectiveEpoch,raw};
+    if(const auto admitted=admit_m18_source_mutation("source_committed");!admitted)return admitted;
+    M18ScopedAuditionMutation lifetime{&m18SourcePublicationActive_};
+    (void)lifetime;
+    rawDcObservation_.reset();
+    offlineProcessedAuthority_.reset();
+    processed_.reset();
+    processedRealizationId_.reset();
+    activeTarget_.reset();
+    sourceDerivedCue_=core::FrameIndex{0};
+    sourceEpoch_=prospectiveEpoch;
+    source_=std::move(nextSource);
+    rawSource_=std::move(nextRaw);
+    prepared_=prepared;
+    playback_->set_source_derived_active(false);
+    statusText_.clear();
+    emit changed();
+    return core::Status::success();
+}
+
+core::Status AuditionSourceSelector::park_stopped_restore_audition()
+{
+    if(QThread::currentThread()!=thread()||!m18MutationAdmission_||
+       m18SourceAdmissionActive_||m18SourcePublicationActive_||!playback_||
+       privateTransferAudition_||!raw_available()||!prepared_)
+        return unavailable("RP_PARK_RESTORE_OWNER");
+    const auto sink=playback_->playback_snapshot();
+    if(!sink)return core::Status::failure(*sink.error());
+    if(!activeTarget_){
+        if(sink.value()->state==core::PlaybackState::NO_SOURCE&&
+           !sink.value()->duration&&!sink.value()->loop&&
+           !playback_->paired_audition_active()&&
+           sink.value()->audibleRealization.phase==core::AudibleHandoffPhase::UNAVAILABLE&&
+           !sink.value()->audibleRealization.realizationId){
+            // A newly decoded, never-auditioned source can already be
+            // physically empty while the view model still has its default
+            // SOURCE-mode flag. Reconcile only the display route, not the
+            // canonical epoch, cue, PCM, or a foreign transport owner.
+            playback_->set_source_derived_active(false);
+            return core::Status::success();
+        }
+        return unavailable("RP_PARK_RESTORE_UNKNOWN_DEVICE");
+    }
+    if((*activeTarget_!=AuditionTarget::RAW&&*activeTarget_!=AuditionTarget::PREPARED)||
+       sink.value()->state!=core::PlaybackState::STOPPED||
+       sink.value()->audibleRealization.realizationId)
+        return unavailable("RP_PARK_RESTORE_REQUIRES_STOPPED_NATIVE_AUDITION");
+    const auto cue=playback_->source_display_snapshot();
+    const auto range=prepared_->render_window();
+    if(!cue||cue.value()->position<range.begin()||cue.value()->position>range.end())
+        return unavailable("RP_PARK_RESTORE_CUE");
+    const auto saved=cue.value()->position;
+    // Use existing audited switch admission before retiring the stopped
+    // device. Capture future repair requests AFTER this epoch transition.
+    if(const auto admitted=admit_m18_source_mutation("switch_target");!admitted)return admitted;
+    M18ScopedAuditionMutation lifetime{&m18SourcePublicationActive_};
+    (void)lifetime;
+    const auto cleared=playback_->stop_and_clear();
+    if(!cleared){fail_closed(*cleared.error());return cleared;}
+    const auto after=playback_->playback_snapshot();
+    if(!after||after.value()->state!=core::PlaybackState::NO_SOURCE||
+       after.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+       after.value()->audibleRealization.realizationId){
+        const core::Error error{core::ErrorCode::InvalidState,"RP_PARK_RESTORE_DEVICE_READBACK"};
+        fail_closed(error);return core::Status::failure(error);
+    }
+    sourceDerivedCue_=saved;
+    activeTarget_.reset();
+    offlineProcessedAuthority_.reset();
+    playback_->set_source_derived_active(false);
+    statusText_.clear();
+    emit changed();
+    return core::Status::success();
+}
+
+core::Status AuditionSourceSelector::preflight_inactive_rp_prepared_candidate(
+    const RawSourceSnapshot& expected_raw,
+    const std::shared_ptr<const render::RenderResult>& predecessor,
+    const std::shared_ptr<const render::RenderResult>& candidate,
+    bool exactHistoryRoot) const
+{
+    if(QThread::currentThread()!=thread()||!m18MutationAdmission_||
+       m18SourceAdmissionActive_||m18SourcePublicationActive_||!playback_||
+       activeTarget_||privateTransferAudition_||!predecessor||!candidate||
+       predecessor==candidate||prepared_!=predecessor)
+        return unavailable("RP_PREPARED_INSTALL_OWNER_OR_TARGET");
+    const auto raw=raw_source_snapshot();
+    if(!raw||raw->pcm!=expected_raw.pcm||
+       raw->selector_source_epoch!=expected_raw.selector_source_epoch||
+       !raw->resource.same_resource_identity(expected_raw.resource)||
+       candidate->view().format()!=raw->pcm->view().format()||
+       candidate->render_window()!=raw->pcm->view().absolute_range()||
+       candidate->frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+       candidate->chain_revision()!=predecessor->chain_revision()||
+       (exactHistoryRoot?candidate->runtime_restore_candidate():
+          (!candidate->runtime_restore_candidate()||!candidate->signatures().empty())))
+        return unavailable("RP_PREPARED_INSTALL_STALE_OR_GEOMETRY");
+    const auto sink=playback_->playback_snapshot();
+    if(!sink||sink.value()->state!=core::PlaybackState::NO_SOURCE||
+       sink.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+       sink.value()->audibleRealization.realizationId)
+        return unavailable("RP_PREPARED_INSTALL_DEVICE_NOT_EMPTY");
+    return core::Status::success();
+}
+
+core::Status AuditionSourceSelector::install_inactive_rp_prepared_candidate(
+    const RawSourceSnapshot& expected_raw,
+    const std::shared_ptr<const render::RenderResult>& predecessor,
+    const std::shared_ptr<const render::RenderResult>& candidate,
+    bool exactHistoryRoot)
+{
+    if(const auto ready=preflight_inactive_rp_prepared_candidate(expected_raw,predecessor,candidate,exactHistoryRoot);!ready)
+        return ready;
+    if(const auto admitted=admit_m18_source_mutation("set_prepared");!admitted)return admitted;
+    M18ScopedAuditionMutation lifetime{&m18SourcePublicationActive_};
+    (void)lifetime;
+    // All following owner changes are nonallocating shared-owner moves.
+    // No PCM handoff, no new PROCESSED ID, no RAW/REFERENCE replacement.
+    offlineProcessedAuthority_.reset();
+    processed_.reset();
+    processedRealizationId_.reset();
+    prepared_=candidate;
     statusText_.clear();
     emit changed();
     return core::Status::success();
@@ -412,6 +639,7 @@ core::Status AuditionSourceSelector::set_prepared_realization(
     M18ScopedAuditionMutation lifetime{
         m18MutationAdmission_?&m18SourcePublicationActive_:nullptr};
     (void)lifetime;
+    if(const auto retired=retire_private_transfer_audition();!retired)return retired;
     offlineProcessedAuthority_.reset();
     if (activeTarget_ == AuditionTarget::PREPARED) {
         auto cleared = playback_->stop_and_clear();
@@ -460,6 +688,7 @@ core::Status AuditionSourceSelector::set_processed_realization(
     if (!msIdentityBound) {
         return msIdentityBound;
     }
+    realization.bind_linked_activity_realization_id(candidateRealizationId);
     auto candidate = std::make_shared<const render::RenderResult>(
         std::move(realization));
 
@@ -485,6 +714,7 @@ core::Status AuditionSourceSelector::set_processed_realization(
     M18ScopedAuditionMutation lifetime{
         m18MutationAdmission_?&m18SourcePublicationActive_:nullptr};
     (void)lifetime;
+    if(const auto retired=retire_private_transfer_audition();!retired)return retired;
     offlineProcessedAuthority_.reset();
     if (activeTarget_ == AuditionTarget::PROCESSED) {
         const auto range = candidate->render_window();
@@ -569,6 +799,7 @@ core::Status AuditionSourceSelector::set_gold(
     M18ScopedAuditionMutation lifetime{
         m18MutationAdmission_?&m18SourcePublicationActive_:nullptr};
     (void)lifetime;
+    if(const auto retired=retire_private_transfer_audition();!retired)return retired;
     offlineProcessedAuthority_.reset();
     // The file picker may already have probed a valid WAV while the
     // Windows playback endpoint refuses to install it. On that failure,
@@ -633,6 +864,7 @@ core::Status AuditionSourceSelector::clear_gold()
     M18ScopedAuditionMutation lifetime{
         m18MutationAdmission_?&m18SourcePublicationActive_:nullptr};
     (void)lifetime;
+    if(const auto retired=retire_private_transfer_audition();!retired)return retired;
     offlineProcessedAuthority_.reset();
     const bool wasGold = activeTarget_ == AuditionTarget::GOLD;
     if (wasGold) {
@@ -672,6 +904,10 @@ core::Status AuditionSourceSelector::switch_to(AuditionTarget target)
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
             "M18_AUDITION_SWITCH_WRONG_OWNER_THREAD"});
+    // RAW is only admitted for a guarded, current immutable source.
+    // In particular a missing RAW is not a reason to clear PREPARED.
+    if(target==AuditionTarget::RAW&&(!raw_available()||!m18MutationAdmission_))
+        return unavailable("RP_RAW_AUDITION_REQUIRES_CURRENT_GUARDED_RAW");
     if(m18MutationAdmission_) {
         if(activeTarget_==target)return core::Status::success();
         if((target==AuditionTarget::PREPARED &&!prepared_)
@@ -714,8 +950,10 @@ core::Status AuditionSourceSelector::switch_to(AuditionTarget target)
 core::Status AuditionSourceSelector::switch_to_after_authorized_mutation(
     AuditionTarget target)
 {
+    if(const auto retired=retire_private_transfer_audition();!retired)return retired;
     offlineProcessedAuthority_.reset();
-    if ((target == AuditionTarget::PREPARED && !prepared_)
+    if ((target == AuditionTarget::RAW && !raw_available())
+        || (target == AuditionTarget::PREPARED && !prepared_)
         || (target == AuditionTarget::PROCESSED && !processed_)
         || (target == AuditionTarget::GOLD && !gold_)) {
         return unavailable("The requested audition target has no authoritative realization.");
@@ -738,8 +976,9 @@ core::Status AuditionSourceSelector::switch_to_after_authorized_mutation(
     // an M16 proof, or touch the terminal/REFERENCE route. If the new source
     // is structurally incompatible, preserve the legacy stop/reprepare path.
     if (researchP2SeamlessTargetSwitch_ && wasPlaying && activeTarget_
-        && *activeTarget_ != AuditionTarget::GOLD
-        && target != AuditionTarget::GOLD && prepared_ && processed_) {
+        && (*activeTarget_ == AuditionTarget::PREPARED || *activeTarget_ == AuditionTarget::PROCESSED)
+        && (target == AuditionTarget::PREPARED || target == AuditionTarget::PROCESSED)
+        && prepared_ && processed_) {
         const auto current = *activeTarget_ == AuditionTarget::PREPARED
             ? prepared_ : processed_;
         const auto incoming = target == AuditionTarget::PREPARED
@@ -814,6 +1053,11 @@ core::Status AuditionSourceSelector::switch_to_after_authorized_mutation(
         if (preparedStatus && goldCue_.value() > 0) {
             preparedStatus = playback_->seek_target_frame(goldCue_);
         }
+    } else if(target==AuditionTarget::RAW) {
+        playback_->set_source_derived_active(true);
+        const auto owner=rawSource_->pcm;
+        const auto view=owner->view();
+        preparedStatus=prepare_source_pcm(view,view.absolute_range(),owner,std::nullopt);
     } else {
         playback_->set_source_derived_active(true);
         const auto& real =
@@ -922,6 +1166,13 @@ core::Status AuditionSourceSelector::restore_manual_processed_after_terminal(
     return core::Status::success();
 }
 
+void AuditionSourceSelector::selectRaw()
+{
+    if(QThread::currentThread()!=thread())return;
+    auto result=switch_to(AuditionTarget::RAW);
+    if(!result)publish_error(QString::fromStdString(result.error()->message()));
+}
+
 void AuditionSourceSelector::selectPrepared()
 {
     if(m18MutationAdmission_ &&QThread::currentThread()!=thread())return;
@@ -968,7 +1219,15 @@ core::Status AuditionSourceSelector::prepare_realization(
     std::shared_ptr<const void> lifetime,
     std::optional<core::RealizationId> realizationId)
 {
-    const auto range = realization.render_window();
+    return prepare_source_pcm(realization.view(),realization.render_window(),
+        std::move(lifetime),realizationId);
+}
+
+core::Status AuditionSourceSelector::prepare_source_pcm(
+    audio::AudioBufferView view,core::FrameRange range,
+    std::shared_ptr<const void> lifetime,
+    std::optional<core::RealizationId> realizationId)
+{
     if (sourceDerivedCue_.value() == range.end().value()) {
         sourceDerivedCue_ = range.begin();
     }
@@ -976,7 +1235,7 @@ core::Status AuditionSourceSelector::prepare_realization(
         return unavailable("Source cue is outside the available realization range.");
     }
     auto prepared = playback_->prepare_pcm(
-        realization.view(), std::move(lifetime), realizationId);
+        view, std::move(lifetime), realizationId);
     if (!prepared) {
         return prepared;
     }
@@ -994,38 +1253,56 @@ core::Status AuditionSourceSelector::prepare_realization(
 }
 
 core::Status AuditionSourceSelector::materialize_prepared(
-    const core::ResourceReference& source)
+    const core::ResourceReference& source,
+    const dsp::RawDcObservationRequest* raw_dc_request,
+    RawRetention raw_retention,
+    const RawAllocationAdmission& raw_admission,
+    const RawAllocationLeaseProvider& raw_lease_provider)
 {
     auto resource = platform::windows::WindowsResourceReader::open_read_only(source);
     if (!resource) return core::Status::failure(*resource.error());
     auto reader = audio::WavReader::open(std::move(*resource.value()));
     if (!reader) return core::Status::failure(*reader.error());
     const auto info = (*reader.value())->info();
-    auto decoded = audio::AudioBuffer::create(
-        info.audio_format(), audio::FrameDomainId::SOURCE_PROCESSING_RATE,
-        core::FrameIndex{0}, info.frame_count());
-    if (!decoded) return core::Status::failure(*decoded.error());
+    const auto block=core::FrameCount::create(kRealizationBlockFrames);
+    if(!block)return core::Status::failure(*block.error());
+    const auto knownDecodeScratch=(*reader.value())->read_payload_scratch_upper_bound(*block.value());
+    const auto admit_raw_phase=[&](internal::RpPcmPhase phase,
+        internal::RpPcmLease& lease)->core::Status {
+        if(!raw_admission&&!raw_lease_provider)return core::Status::success();
+        if(!knownDecodeScratch)return unavailable("RP_RAW_DECODE_SCRATCH_UNAVAILABLE");
+        const auto scratch=phase==internal::RpPcmPhase::before_source_decode?*knownDecodeScratch:0U;
+        const RawAllocationRequest allocation{source,sourceEpoch_,
+            info.audio_format(),info.frame_count(),phase,scratch};
+        try{
+            if(raw_admission){
+                const auto admitted=raw_admission(allocation);
+                if(!admitted)return admitted;
+            }
+            if(raw_lease_provider){
+                lease=raw_lease_provider(allocation);
+                if(!lease)return unavailable("RP_RAW_ALLOCATION_LEASE_REFUSED");
+            }
+            return core::Status::success();
+        }catch(...){return unavailable("RP_RAW_ALLOCATION_POLICY_THROWN");}
+    };
+    // Lease declarations precede their allocations so early returns destroy
+    // payloads before releasing the corresponding allocation marker.
+    internal::RpPcmLease rawLease;
+    if(const auto allowed=admit_raw_phase(internal::RpPcmPhase::before_source_decode,rawLease);!allowed)
+        return allowed;
+    auto decoded=internal::rp_decode_native_wav(**reader.value(),*block.value());
+    if(!decoded)return core::Status::failure(*decoded.error());
 
-    std::int64_t completed = 0;
-    while (completed < info.frame_count().value()) {
-        const auto countValue = std::min(
-            kRealizationBlockFrames, info.frame_count().value() - completed);
-        auto count = core::FrameCount::create(countValue);
-        if (!count) return core::Status::failure(*count.error());
-        auto destination = decoded.value()->mutable_view().subview(
-            core::FrameIndex{completed}, *count.value());
-        if (!destination) return core::Status::failure(*destination.error());
-        auto read = (*reader.value())->read_frames(
-            core::FrameIndex{completed}, *destination.value());
-        if (!read || read.value()->value() != countValue) {
-            return read
-                ? unavailable("Prepared realization decode returned a short block.")
-                : core::Status::failure(*read.error());
-        }
-        completed += countValue;
+    // This is the actual complete decoded RAW, before RESTORE_PREP.
+    // Diagnostic failure must not turn a valid source into a failed
+    // restoration or enable any processing. The request's extent and
+    // format must be independently captured, never inferred from this view.
+    std::optional<dsp::RawDcObservation> diagnostic;
+    if(raw_dc_request&&source.same_resource_identity(raw_dc_request->resource)){
+        auto observed=dsp::observe_raw_dc_mean(decoded.value()->view(),*raw_dc_request);
+        if(observed)diagnostic=std::move(*observed.value());
     }
-    auto closed = (*reader.value())->close();
-    if (!closed) return closed;
 
     auto registry = dsp::ModuleRegistry::create_dsp_package_v1();
     if (!registry) return core::Status::failure(*registry.error());
@@ -1039,17 +1316,96 @@ core::Status AuditionSourceSelector::materialize_prepared(
         *chain.value(), std::vector<dsp::ModuleExecutionBinding>{},
         *core::FrameCount::create(kRealizationBlockFrames).value());
     if (!request) return core::Status::failure(*request.error());
+    internal::RpPcmLease preparedLease;
+    if(const auto allowed=admit_raw_phase(internal::RpPcmPhase::decoded_raw_resident,preparedLease);!allowed)
+        return allowed;
     auto rendered = render::render_preview(*request.value(), *registry.value());
     if (!rendered) return core::Status::failure(*rendered.error());
-    prepared_ = std::make_shared<const render::RenderResult>(std::move(*rendered.value()));
+    // Move the existing decoded buffer only after successful native render.
+    // No second decode or PCM copy. Additional resident RAW memory is
+    // deliberately opt-in until the Product memory admission is designed.
+    std::optional<RawSourceSnapshot> retained;
+    std::shared_ptr<const render::RenderResult> preparedOwner;
+    try {
+        if(raw_retention==RawRetention::retain_immutable)
+            retained=RawSourceSnapshot{source,sourceEpoch_,rawLease?
+                internal::attach_rp_pcm_lease(std::move(*decoded.value()),rawLease):
+                std::make_shared<const audio::AudioBuffer>(std::move(*decoded.value()))};
+        preparedOwner=preparedLease?
+            internal::attach_rp_pcm_lease(std::move(*rendered.value()),preparedLease):
+            std::make_shared<const render::RenderResult>(std::move(*rendered.value()));
+    }catch(...){return unavailable("RP_RAW_PREPARED_OWNER_ALLOCATION_FAILED");}
+    prepared_=std::move(preparedOwner);
+    rawSource_=std::move(retained);
+    rawDcObservation_=std::move(diagnostic);
     emit changed();
     return core::Status::success();
+}
+
+core::Status AuditionSourceSelector::retire_private_transfer_audition()
+{
+    if(!privateTransferAudition_)return core::Status::success();
+    const auto cleared=playback_->stop_and_clear();
+    if(!cleared)return cleared;
+    privateTransferAudition_.reset();
+    statusText_.clear();
+    return core::Status::success();
+}
+
+core::Status AuditionSourceSelector::begin_private_transfer_audition(
+    std::shared_ptr<const render::RenderResult> candidate,
+    std::shared_ptr<const render::RenderResult> expectedPrepared)
+{
+    if(QThread::currentThread()!=thread()||!playback_||!candidate||!expectedPrepared||
+       prepared_!=expectedPrepared||privateTransferAudition_||
+       activeTarget_!=AuditionTarget::PREPARED||
+       candidate->view().format()!=prepared_->view().format()||
+       candidate->render_window()!=prepared_->render_window()||
+       candidate->frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE)
+        return unavailable("MANUAL_TRANSFER_AUDITION_INVALID_OWNER_OR_TARGET");
+    if(const auto admission=admit_m18_source_mutation("switch_target");!admission)return admission;
+    M18ScopedAuditionMutation lifetime{m18MutationAdmission_?&m18SourcePublicationActive_:nullptr};
+    (void)lifetime;
+    const auto stored=store_active_cue();
+    if(!stored)return stored;
+    const auto cleared=playback_->stop_and_clear();
+    if(!cleared)return cleared;
+    activeTarget_.reset();
+    offlineProcessedAuthority_.reset();
+    playback_->set_source_derived_active(false);
+    // No public or accepted realization ID is assigned to this PCM.
+    const auto prepared=playback_->prepare_pcm(candidate->view(),candidate,std::nullopt);
+    if(!prepared){fail_closed(*prepared.error());return prepared;}
+    privateTransferAudition_=std::move(candidate);
+    const auto range=privateTransferAudition_->render_window();
+    const auto cue=sourceDerivedCue_>=range.begin()&&sourceDerivedCue_<range.end()
+        ?sourceDerivedCue_:range.begin();
+    const auto sought=playback_->seek_target_frame(cue);
+    if(!sought){fail_closed(*sought.error());return sought;}
+    playback_->playOrResume();
+    const auto snapshot=playback_->playback_snapshot();
+    if(!snapshot||snapshot.value()->state!=core::PlaybackState::PLAYING) {
+        const core::Error error{core::ErrorCode::InvalidState,"MANUAL_TRANSFER_AUDITION_PLAY_FAILED"};
+        fail_closed(error);return core::Status::failure(error);
+    }
+    statusText_=QStringLiteral("TRANSFER CANDIDATE / NOT VERIFIED");
+    emit changed();
+    return core::Status::success();
+}
+core::Status AuditionSourceSelector::end_private_transfer_audition()
+{
+    if(QThread::currentThread()!=thread())return unavailable("MANUAL_TRANSFER_AUDITION_WRONG_THREAD");
+    if(!privateTransferAudition_)return core::Status::success();
+    // Use ordinary authorized switching to restore the existing PREPARED
+    // owner at its saved SOURCE cue, not the candidate playback cursor.
+    return switch_to(AuditionTarget::PREPARED);
 }
 
 void AuditionSourceSelector::fail_closed(const core::Error& error)
 {
     static_cast<void>(playback_->stop_and_clear());
     activeTarget_.reset();
+    privateTransferAudition_.reset();
     publish_error(QString::fromStdString(error.message()));
 }
 

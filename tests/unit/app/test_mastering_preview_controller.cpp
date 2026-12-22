@@ -1,9 +1,14 @@
 #include "mastering_preview_controller.hpp"
+#include "internal/l3_m12_product_preview_worker_ticket.hpp"
+#include "internal/l3_linked_editor_parameter_projection.hpp"
 
 #include <rgsml/audio/audio_buffer.hpp>
 #include <rgsml/dsp/module_registry.hpp>
+#include <rgsml/dsp/transient_shaper_parameters.hpp>
 #include <rgsml/render/render_preview.hpp>
 #include <rgsml/render/render_request.hpp>
+#include <rgsml/render/linked_activity_render_capture.hpp>
+#include <rgsml/dsp/dynamic_eq_parameters.hpp>
 
 #include <QFile>
 #include <QTemporaryDir>
@@ -99,6 +104,7 @@ class MasteringPreviewControllerTest final : public QObject {
 
 private slots:
     void testFullChainBindingsAndOrder();
+    void testManualActivityCapturesOnlyActiveCurrentPreview();
     void testStereoMsOptInProductPreview();
     void testStreamingP2PreviewSnapshotAndFailClosedRestore();
     void testStreamingP2IncrementalPrefixCacheExactnessAndInvalidation();
@@ -106,10 +112,126 @@ private slots:
     void testFourDispositionPermutations();
     void testStaleJobRejection();
     void testStaleSourceSwitchRejectedEvenWithoutNewGeneration();
+    void testRpRetiresPreviousPreparedPreviewOnly();
+    void testStaleManualEditRejectedWithoutNewGeneration();
+    void testPreviewDestructionDrainsWorkerWithoutPublishing();
+    void testPreviewExecutorReplacementDuringRender();
     void testRenderFailurePreservesLastGoodAudio();
     void testPublisherFailureReportsErrorWithoutCorruptingState();
     void testPreparedInputRemainsImmutable();
+    void testM12OptInTicketFencesAcceptedPCM();
+    void testM12ExtendedRefRegistryPreservesProductManualOwner();
 };
+
+void MasteringPreviewControllerTest::testManualActivityCapturesOnlyActiveCurrentPreview()
+{
+    const auto uuid=[](const char* x){return *core::Uuid::parse(x).value();};
+    const auto id=[&](const char* x){return *dsp::ModuleInstanceId::from_uuid(uuid(x)).value();};
+    auto base=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(base);
+    auto dyn=dsp::ModuleRegistry::with_dynamic_eq_offline(std::move(*base.value()));
+    QVERIFY(dyn);
+    auto registry=dsp::ModuleRegistry::with_transient_shaper_offline(std::move(*dyn.value()));
+    QVERIFY(registry);
+    const auto deId=id("ad350000-0000-4000-8000-000000000014");
+    const auto tsId=id("ad350000-0000-4000-8000-000000000015");
+    auto baseline=MasteringChainState::create_default(*registry.value(),
+        uuid("ad350000-0000-4000-8000-000000000001"),
+        id("ad350000-0000-4000-8000-000000000011"),
+        id("ad350000-0000-4000-8000-000000000012"),
+        id("ad350000-0000-4000-8000-000000000013"));
+    QVERIFY(baseline);
+    auto de=dsp::DynamicEqParameters::create_default(uuid("ad350000-0000-4000-8000-000000000021"));
+    auto ts=dsp::TransientShaperParameters::create_default();
+    QVERIFY(de&&ts);
+    auto state=MasteringChainState::with_manual_match_dsps(std::move(*baseline.value()),
+        deId,*de.value(),tsId,*ts.value());
+    QVERIFY(state);
+    QVERIFY(state.value()->set_user_bypass(deId,false));
+    QVERIFY(state.value()->set_user_bypass(tsId,false));
+    auto prepared=make_transient_prepared_result(*core::SampleRate::create(44100).value(),44100);
+    std::shared_ptr<render::RenderResult> published;
+    MasteringPreviewController controller{state.value(),[&prepared]{return prepared;},
+        [&published](render::RenderResult result){
+            published=std::make_shared<render::RenderResult>(std::move(result));
+            return core::Status::success();
+        }};
+    controller.set_accepted_processed_provider([&published]{return published;});
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QVERIFY(published&&published->linked_activity_sidecar());
+    QVERIFY(controller.published_preview_is_exact_owner(published));
+    const auto first=published;
+    const auto& evidence=*first->linked_activity_sidecar();
+    QCOMPARE(evidence.exact_plan_checksum,std::string(render::linked_activity::kManualPreviewActivityIdentity));
+    QVERIFY(evidence.capture&&evidence.capture->sealed());
+    QVERIFY(!evidence.capture->dynamic_history(deId).empty());
+    QVERIFY(!evidence.capture->transient_history(tsId).empty());
+    QVERIFY(state.value()->set_user_bypass(deId,true));
+    QVERIFY(!controller.published_preview_is_exact_owner(first));
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QVERIFY(published&&published!=first&&published->linked_activity_sidecar());
+    QVERIFY(published->linked_activity_sidecar()->capture->dynamic_history(deId).empty());
+    QVERIFY(!published->linked_activity_sidecar()->capture->transient_history(tsId).empty());
+    QVERIFY(!controller.published_preview_is_exact_owner(first));
+    QVERIFY(controller.published_preview_is_exact_owner(published));
+    // Holding the older PCM is legal, but its captured history must not be
+    // relabelled, rewritten or exposed as the new accepted owner's activity.
+    QVERIFY(!evidence.capture->dynamic_history(deId).empty());
+    QVERIFY(!evidence.capture->transient_history(tsId).empty());
+    QVERIFY(evidence.capture!=published->linked_activity_sidecar()->capture);
+    const auto current=published;
+    published=first;
+    QVERIFY(!controller.published_preview_is_exact_owner(first));
+    QVERIFY(!controller.published_preview_is_exact_owner(current));
+    published.reset();
+    QVERIFY(!controller.published_preview_is_exact_owner(current));
+    published=current;
+    QVERIFY(controller.published_preview_is_exact_owner(current));
+    const auto originalPrepared=prepared;
+    prepared=make_transient_prepared_result(*core::SampleRate::create(44100).value(),44100);
+    // Numerically identical source data is not the same accepted source owner.
+    QVERIFY(!controller.published_preview_is_exact_owner(current));
+    prepared=originalPrepared;
+    QVERIFY(controller.published_preview_is_exact_owner(current));
+
+    // Mixed replay: active manual Transient Shaper plus an independently
+    // owned Dynamic EQ, with the original manual Dynamic EQ bypassed.
+    namespace m=l3_automatch::m12_frozen;
+    const auto linkedId=id("ad350000-0000-4000-8000-000000000031");
+    const m::AcceptedPlanAndOwner plan{
+        uuid("ad350000-0000-4000-8000-000000000032"),
+        uuid("ad350000-0000-4000-8000-000000000033"),
+        "mixed-plan","mixed-winner","mixed-fixed","mixed-scope",7U,
+        true,true,true,false};
+    const m::ExactLinkedNode linkedNode{
+        linkedId,uuid("ad350000-0000-4000-8000-000000000034"),
+        "rgsml.dsp.dynamic-eq",*de.value()};
+    const auto bindings=state.value()->execution_bindings();
+    auto staged=m::stage_exact_m12_native_ref_linked(plan,state.value()->chain(),
+        bindings,state.value()->registry_snapshot(),{linkedNode});
+    QVERIFY(staged);
+    const m::M12NativeExecutionGraphView graph{state.value()->registry_snapshot(),
+        state.value()->chain(),bindings,staged.value()->chain,
+        staged.value()->exact_bindings,std::nullopt,{}};
+    const auto block=*core::FrameCount::create(4096).value();
+    std::unique_ptr<render::linked_activity::LinkedActivityRenderCapture> mixed;
+    const auto observed=m::render_m12_native_graph_pcm_once(graph,*prepared,block,nullptr,nullptr,&mixed);
+    const auto cold=m::render_m12_native_graph_pcm_once(graph,*prepared,block);
+    QVERIFY(observed&&cold&&mixed&&mixed->sealed());
+    QVERIFY(mixed->dynamic_history(deId).empty());
+    QVERIFY(!mixed->dynamic_history(linkedId).empty());
+    QVERIFY(!mixed->transient_history(tsId).empty());
+    for(std::size_t ch=0;ch<observed.value()->view().format().channel_count();++ch) {
+        const auto a=observed.value()->view().channel(ch);
+        const auto b=cold.value()->view().channel(ch);
+        QVERIFY(a&&b&&a.value()->size()==b.value()->size());
+        for(std::size_t i=0;i<a.value()->size();++i)
+            QCOMPARE(std::bit_cast<std::uint64_t>((*a.value())[i]),
+                     std::bit_cast<std::uint64_t>((*b.value())[i]));
+    }
+}
 
 void MasteringPreviewControllerTest::testFullChainBindingsAndOrder()
 {
@@ -623,6 +745,10 @@ void MasteringPreviewControllerTest::testStaleJobRejection()
     auto prepared = make_unit_prepared_result();
     std::vector<std::uint64_t> publishedGenerations;
 
+    std::atomic<bool> blockJob1{true};
+    std::mutex cvMutex;
+    std::condition_variable cv;
+    std::atomic<int> executorCalls{0};
     MasteringPreviewController controller{
         state.value(),
         [prepared] { return prepared; },
@@ -632,16 +758,13 @@ void MasteringPreviewControllerTest::testStaleJobRejection()
         }
     };
 
-    std::atomic<bool> blockJob1{true};
-    std::mutex cvMutex;
-    std::condition_variable cv;
-    std::atomic<int> executorCalls{0};
-
     controller.set_preview_executor([&](const MasteringPreviewController::PreviewJob& job) {
         const int callNum = ++executorCalls;
         if (callNum == 1) { // Job 1 blocks
             std::unique_lock lock{cvMutex};
-            cv.wait(lock, [&] { return !blockJob1.load(); });
+            if(!cv.wait_for(lock,std::chrono::seconds(5),[&] { return !blockJob1.load(); }))
+                return core::Result<render::RenderResult>::failure(core::Error{
+                    core::ErrorCode::InvalidState,"TEST_PREVIEW_GATE_TIMEOUT"});
         }
         auto reg = dsp::ModuleRegistry::create_dsp_package_v1();
         auto request = render::RenderRequest::create(
@@ -650,13 +773,28 @@ void MasteringPreviewControllerTest::testStaleJobRejection()
         return render::render_preview(*request.value(), *reg.value());
     });
 
+    const auto activity=std::make_shared<std::atomic<bool>>(true);
+    controller.bind_rp_intervention_activity(activity);
+    const auto initial=controller.preview_generation();
+    controller.request_preview();
+    QCOMPARE(controller.preview_generation(),initial);
+    QVERIFY(!controller.native_work_outstanding());
+    activity->store(false,std::memory_order_release);
     // 1. Trigger Job 1
     controller.request_preview();
+    QVERIFY(controller.native_work_outstanding());
 
-    while (executorCalls.load() < 1) {
-        QTest::qWait(5);
-    }
+    QTRY_VERIFY_WITH_TIMEOUT(executorCalls.load()>=1,3000);
 
+    // A competing request must not cancel the actual worker or consume a
+    // generation while RP owns the admission lane.
+    activity->store(true,std::memory_order_release);
+    const auto first=controller.preview_generation();
+    controller.request_preview();
+    QCOMPARE(controller.preview_generation(),first);
+    QCOMPARE(executorCalls.load(),1);
+    QVERIFY(controller.native_work_outstanding());
+    activity->store(false,std::memory_order_release);
     // 2. Trigger Job 2 (advances generation)
     controller.request_preview();
 
@@ -672,6 +810,7 @@ void MasteringPreviewControllerTest::testStaleJobRejection()
     }
 
     QCOMPARE(controller.preview_status(), QStringLiteral("READY"));
+    QTRY_VERIFY(!controller.native_work_outstanding());
     QCOMPARE(controller.stale_results_discarded(), 1U);
     QCOMPARE(publishedGenerations.size(), std::size_t{1});
 }
@@ -690,6 +829,10 @@ void MasteringPreviewControllerTest::testStaleSourceSwitchRejectedEvenWithoutNew
     auto replacement = make_unit_prepared_result();
     std::shared_ptr<render::RenderResult> selected = original;
     int publishCount = 0;
+    std::atomic<bool> unblock{false};
+    std::atomic<int> entered{0};
+    std::mutex gate;
+    std::condition_variable cv;
     MasteringPreviewController controller{
         state.value(),
         [&selected] { return selected; },
@@ -698,14 +841,12 @@ void MasteringPreviewControllerTest::testStaleSourceSwitchRejectedEvenWithoutNew
             return core::Status::success();
         }
     };
-    std::atomic<bool> unblock{false};
-    std::atomic<int> entered{0};
-    std::mutex gate;
-    std::condition_variable cv;
     controller.set_preview_executor([&](const MasteringPreviewController::PreviewJob& job) {
         ++entered;
         std::unique_lock lock(gate);
-        cv.wait(lock, [&] { return unblock.load(); });
+        if(!cv.wait_for(lock,std::chrono::seconds(5),[&] { return unblock.load(); }))
+            return core::Result<render::RenderResult>::failure(core::Error{
+                core::ErrorCode::InvalidState,"TEST_PREVIEW_GATE_TIMEOUT"});
         lock.unlock();
         auto reg = dsp::ModuleRegistry::create_dsp_package_v1();
         auto request = render::RenderRequest::create(
@@ -714,14 +855,211 @@ void MasteringPreviewControllerTest::testStaleSourceSwitchRejectedEvenWithoutNew
         return render::render_preview(*request.value(), *reg.value());
     });
     controller.request_preview();
-    QTRY_VERIFY(entered.load() > 0);
+    QTRY_VERIFY_WITH_TIMEOUT(entered.load()>0,3000);
     // Source identity changes but no second DSP preview is requested.
     selected = replacement;
-    unblock = true;
+    {
+        const std::lock_guard<std::mutex> lock(gate);
+        unblock=true;
+    }
     cv.notify_all();
     QTRY_VERIFY(controller.stale_results_discarded() > 0);
     QCOMPARE(publishCount, 0);
-    QVERIFY(controller.preview_status() != QStringLiteral("READY"));
+    QCOMPARE(controller.preview_status(),QStringLiteral("IDLE"));
+    QCOMPARE(controller.preview_error(),QStringLiteral("PREVIEW_PREPARED_OWNER_CHANGED"));
+}
+
+void MasteringPreviewControllerTest::testRpRetiresPreviousPreparedPreviewOnly()
+{
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto uuid=[](const char* x){return *core::Uuid::parse(x).value();};
+    const auto id=[&](const char* x){return *dsp::ModuleInstanceId::from_uuid(uuid(x)).value();};
+    auto state=MasteringChainState::create_default(*registry.value(),
+        uuid("ae380000-0000-4000-8000-000000000001"),
+        id("ae380000-0000-4000-8000-000000000002"),
+        id("ae380000-0000-4000-8000-000000000003"));
+    QVERIFY(state);
+    const auto original=make_unit_prepared_result();
+    const auto replacement=make_unit_prepared_result(*core::SampleRate::create(48000).value(),0.25);
+    std::shared_ptr<render::RenderResult> selected=original,published;
+    MasteringPreviewController controller{state.value(),[&selected]{return selected;},
+        [&published](render::RenderResult result){
+            published=std::make_shared<render::RenderResult>(std::move(result));
+            return core::Status::success();
+        }};
+    controller.set_accepted_processed_provider([&published]{return published;});
+    QVERIFY(controller.private_rp_serial_can_replace_prepared(original));
+    controller.request_preview();
+    QVERIFY(controller.native_work_outstanding());
+    QVERIFY(!controller.private_rp_serial_can_replace_prepared(original));
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QTRY_VERIFY(!controller.native_work_outstanding());
+    QVERIFY(controller.private_rp_serial_can_replace_prepared(original));
+    QVERIFY(controller.published_preview_matches_current_bindings());
+    const auto old=published;
+    const auto generation=controller.preview_generation();
+    QVERIFY(!controller.private_rp_retire_previous_prepared_preview(original,replacement));
+    QCOMPARE(controller.preview_generation(),generation);
+    selected=replacement;
+    QVERIFY(!controller.private_rp_serial_can_replace_prepared(original));
+    QVERIFY(!controller.private_rp_serial_can_replace_prepared(replacement)); // stale accepted owner
+    QVERIFY(!controller.published_preview_matches_current_bindings());
+    QVERIFY(controller.private_rp_retire_previous_prepared_preview(original,replacement));
+    QCOMPARE(controller.preview_generation(),generation+1U);
+    QCOMPARE(controller.preview_status(),QStringLiteral("IDLE"));
+    QVERIFY(!controller.published_preview_is_exact_owner(old));
+    QVERIFY(controller.private_rp_serial_can_replace_prepared(replacement));
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QVERIFY(published!=old&&controller.published_preview_matches_current_bindings());
+    QVERIFY(!controller.private_rp_retire_previous_prepared_preview(original,replacement));
+    QVERIFY(controller.published_preview_matches_current_bindings());
+    QTRY_VERIFY(!controller.native_work_outstanding());
+    QVERIFY(controller.private_rp_serial_can_replace_prepared(replacement));
+    qInfo("AH_SERIAL_PREVIEW_OWNER_PASS idle=1 pending_refused=1 stale_refused=1");
+}
+
+void MasteringPreviewControllerTest::testStaleManualEditRejectedWithoutNewGeneration()
+{
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto uuid=[](const char* x){return *core::Uuid::parse(x).value();};
+    const auto id=[&](const char* x){return *dsp::ModuleInstanceId::from_uuid(uuid(x)).value();};
+    const auto gainId=id("ae360000-0000-4000-8000-000000000002");
+    auto state=MasteringChainState::create_default(*registry.value(),
+        uuid("ae360000-0000-4000-8000-000000000001"),gainId,
+        id("ae360000-0000-4000-8000-000000000003"));
+    QVERIFY(state);
+    auto prepared=make_unit_prepared_result();
+    std::atomic<bool> entered{false},unblock{false};
+    int published=0;
+    MasteringPreviewController controller{state.value(),[prepared]{return prepared;},
+        [&published](render::RenderResult){++published;return core::Status::success();}};
+    controller.set_preview_executor([&](const MasteringPreviewController::PreviewJob& job){
+        entered=true;
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while(!unblock.load()&&std::chrono::steady_clock::now()<deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if(!unblock.load())return core::Result<render::RenderResult>::failure(core::Error{
+            core::ErrorCode::InvalidState,"TEST_PREVIEW_GATE_TIMEOUT"});
+        auto req=render::RenderRequest::create(job.preparedSnapshot->view(),
+            job.preparedSnapshot->view().absolute_range(),job.chain,job.bindings,
+            *core::FrameCount::create(7).value());
+        return render::render_preview(*req.value(),*job.registry);
+    });
+    controller.request_preview();
+    QTRY_VERIFY_WITH_TIMEOUT(entered.load(),3000);
+    const auto gain=dsp::GainParameters::create(-3.0);
+    QVERIFY(gain);
+    QVERIFY(state.value()->set_gain_parameters(*gain.value()));
+    unblock=true;
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("IDLE"),10000);
+    QCOMPARE(controller.preview_error(),QStringLiteral("PREVIEW_MANUAL_OWNER_CHANGED"));
+    QCOMPARE(published,0);
+    QCOMPARE(controller.stale_results_discarded(),1U);
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QCOMPARE(published,1);
+}
+
+void MasteringPreviewControllerTest::testPreviewExecutorReplacementDuringRender()
+{
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto uuid=[](const char* x){return *core::Uuid::parse(x).value();};
+    const auto id=[&](const char* x){return *dsp::ModuleInstanceId::from_uuid(uuid(x)).value();};
+    auto state=MasteringChainState::create_default(*registry.value(),
+        uuid("ae370000-0000-4000-8000-000000000001"),
+        id("ae370000-0000-4000-8000-000000000002"),
+        id("ae370000-0000-4000-8000-000000000003"));
+    QVERIFY(state);
+    auto prepared=make_unit_prepared_result();
+    std::atomic<bool> release{false};
+    std::atomic<int> oldCalls{0},newCalls{0};
+    std::atomic<bool> oldCancelled{false},newCancelled{true};
+    int published=0;
+    MasteringPreviewController controller{state.value(),[prepared]{return prepared;},
+        [&published](render::RenderResult){++published;return core::Status::success();}};
+    const auto renderJob=[](const MasteringPreviewController::PreviewJob& job){
+        const auto req=render::RenderRequest::create(job.preparedSnapshot->view(),
+            job.preparedSnapshot->view().absolute_range(),job.chain,job.bindings,
+            *core::FrameCount::create(7).value());
+        return render::render_preview(*req.value(),*job.registry);
+    };
+    controller.set_preview_executor([&,renderJob](const MasteringPreviewController::PreviewJob& job){
+        ++oldCalls;
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while(!release.load()&&std::chrono::steady_clock::now()<deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if(!release.load())return core::Result<render::RenderResult>::failure(core::Error{
+            core::ErrorCode::InvalidState,"TEST_PREVIEW_GATE_TIMEOUT"});
+        oldCancelled=job.cancellation&&job.cancellation->load(std::memory_order_acquire);
+        return renderJob(job);
+    });
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(oldCalls.load(),1,3000);
+    controller.set_preview_executor([&,renderJob](const MasteringPreviewController::PreviewJob& job){
+        ++newCalls;
+        newCancelled=!job.cancellation||job.cancellation->load(std::memory_order_acquire);
+        return renderJob(job);
+    });
+    controller.request_preview();
+    release=true;
+    QTRY_COMPARE_WITH_TIMEOUT(controller.preview_status(),QStringLiteral("READY"),10000);
+    QCOMPARE(oldCalls.load(),1);
+    QCOMPARE(newCalls.load(),1);
+    QVERIFY(oldCancelled.load());
+    QVERIFY(!newCancelled.load());
+    QCOMPARE(published,1);
+    QCOMPARE(controller.stale_results_discarded(),1U);
+}
+
+void MasteringPreviewControllerTest::testPreviewDestructionDrainsWorkerWithoutPublishing()
+{
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto uuid=[](const char* x){return *core::Uuid::parse(x).value();};
+    const auto id=[&](const char* x){return *dsp::ModuleInstanceId::from_uuid(uuid(x)).value();};
+    auto state=MasteringChainState::create_default(*registry.value(),
+        uuid("ae380000-0000-4000-8000-000000000001"),
+        id("ae380000-0000-4000-8000-000000000002"),
+        id("ae380000-0000-4000-8000-000000000003"));
+    QVERIFY(state);
+    auto prepared=make_unit_prepared_result();
+    std::atomic<bool> release{false};
+    std::atomic<int> entered{0},finished{0};
+    std::atomic<bool> observedCancellation{false};
+    int published=0;
+    auto controller=std::make_unique<MasteringPreviewController>(state.value(),
+        [prepared]{return prepared;},
+        [&published](render::RenderResult){++published;return core::Status::success();});
+    controller->set_preview_executor([&](const MasteringPreviewController::PreviewJob& job){
+        ++entered;
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        while(!release.load()&&std::chrono::steady_clock::now()<deadline)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        observedCancellation=job.cancellation&&job.cancellation->load(std::memory_order_acquire);
+        auto req=render::RenderRequest::create(job.preparedSnapshot->view(),
+            job.preparedSnapshot->view().absolute_range(),job.chain,job.bindings,
+            *core::FrameCount::create(7).value());
+        auto result=render::render_preview(*req.value(),*job.registry);
+        ++finished;return result;
+    });
+    controller->request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(entered.load(),1,3000);
+    // No superseding request here: cancellation must originate in teardown.
+    // Release from a non-Qt thread while the owner synchronously destroys.
+    std::jthread unblocker([&]{
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        release=true;
+    });
+    controller.reset();
+    QCOMPARE(finished.load(),entered.load());
+    QCOMPARE(entered.load(),1);
+    QVERIFY(observedCancellation.load());
+    QTest::qWait(10);
+    QCOMPARE(published,0);
 }
 
 void MasteringPreviewControllerTest::testRenderFailurePreservesLastGoodAudio()
@@ -735,6 +1073,7 @@ void MasteringPreviewControllerTest::testRenderFailurePreservesLastGoodAudio()
 
     auto prepared = make_unit_prepared_result();
     int publishCount = 0;
+    std::atomic<bool> failNext{false};
 
     MasteringPreviewController controller{
         state.value(),
@@ -745,9 +1084,8 @@ void MasteringPreviewControllerTest::testRenderFailurePreservesLastGoodAudio()
         }
     };
 
-    bool failNext = false;
     controller.set_preview_executor([prepared, &failNext](const MasteringPreviewController::PreviewJob& job) {
-        if (failNext) {
+        if (failNext.load()) {
             return core::Result<render::RenderResult>::failure(core::Error{
                 core::ErrorCode::InvalidState, "Simulated render error."});
         }
@@ -807,6 +1145,330 @@ void MasteringPreviewControllerTest::testPublisherFailureReportsErrorWithoutCorr
 
     // State remains valid and active
     QCOMPARE(state.value()->gain_parameters().gain_db(), 0.0);
+}
+
+void MasteringPreviewControllerTest::testM12OptInTicketFencesAcceptedPCM()
+{
+    auto registry=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(registry);
+    const auto chainId=*core::Uuid::parse(
+        "e4000000-0000-4000-8000-000000000001").value();
+    const auto gainId=*dsp::ModuleInstanceId::from_uuid(
+        *core::Uuid::parse(
+            "e4000000-0000-4000-8000-000000000002").value()).value();
+    const auto eqId=*dsp::ModuleInstanceId::from_uuid(
+        *core::Uuid::parse(
+            "e4000000-0000-4000-8000-000000000003").value()).value();
+    auto state=MasteringChainState::create_default(
+        *registry.value(),chainId,gainId,eqId);
+    QVERIFY(state);
+    auto prepared=make_unit_prepared_result();
+    std::shared_ptr<render::RenderResult> accepted;
+    MasteringPreviewController controller{
+        state.value(),[prepared]{return prepared;},
+        [&accepted](render::RenderResult candidate){
+            accepted=std::make_shared<render::RenderResult>(
+                std::move(candidate));
+            return core::Status::success();
+        }};
+    controller.set_accepted_processed_provider(
+        [&accepted]{return accepted;});
+    controller.request_preview();
+    QTRY_COMPARE(controller.preview_status(),QStringLiteral("READY"));
+    QVERIFY(controller.published_preview_matches_current_bindings());
+    // The source PREPARED PCM is an independent immutable input owner.
+    // No extra preview request is needed to invalidate a stale M21
+    // PROCESSED analysis after Source replacement.
+    const auto unrelatedPreparedAtReady=make_unit_prepared_result();
+    controller.set_snapshot_provider(
+        [unrelatedPreparedAtReady]{return unrelatedPreparedAtReady;});
+    QVERIFY(!controller.published_preview_matches_current_bindings());
+    controller.set_snapshot_provider([prepared]{return prepared;});
+    QVERIFY(controller.published_preview_matches_current_bindings());
+    const auto priorGeneration=controller.preview_generation();
+    const auto oldPCM=accepted;
+
+    // An unissued/invalid M12 ticket must take precedence over any
+    // synthetic PreviewExecutor and cannot publish a MANUAL-only stand-in.
+    auto invalidTicket=std::make_shared<const
+        l3_automatch::m12_frozen::M12ImmutableProductPreviewTicket>();
+    controller.set_private_m12_product_preview_ticket(invalidTicket);
+    QVERIFY(controller.has_private_m12_product_preview_ticket());
+    QCOMPARE(controller.preview_generation(),priorGeneration+1U);
+    QCOMPARE(controller.preview_status(),QStringLiteral("IDLE"));
+    QVERIFY(!controller.published_preview_matches_current_bindings());
+    controller.set_preview_executor(
+        [](const MasteringPreviewController::PreviewJob&)
+          ->core::Result<render::RenderResult> {
+            return core::Result<render::RenderResult>::failure(
+                core::Error{core::ErrorCode::InvalidState,
+                            "MUST_NOT_BYPASS_M12_TICKET"});
+        });
+    controller.request_preview();
+    QTRY_COMPARE(controller.preview_status(),QStringLiteral("ERROR"));
+    QVERIFY(accepted==oldPCM);
+    QVERIFY(!controller.published_preview_matches_current_bindings());
+
+    // A parameter-only MANUAL edit may not request a new generation:
+    // post-render Qt delivery must STILL revalidate the original job
+    // bindings, before publishing even a failed (or formerly valid) result.
+    // The Qt event loop is not pumped between request and mutation, so
+    // the observed callback necessarily sees the changed Product owner.
+    const auto staleBefore=controller.stale_results_discarded();
+    const auto oldChainRevision=state.value()->chain().revision();
+    controller.request_preview();
+    const auto revisedGain=dsp::GainParameters::create(-3.25);
+    QVERIFY(revisedGain);
+    QVERIFY(state.value()->set_gain_parameters(*revisedGain.value()));
+    QCOMPARE(state.value()->chain().revision(),oldChainRevision);
+    QTRY_VERIFY(controller.stale_results_discarded()>staleBefore);
+    QCOMPARE(controller.preview_status(),QStringLiteral("IDLE"));
+    QVERIFY(accepted==oldPCM);
+    QVERIFY(!controller.published_preview_matches_current_bindings());
+
+    // A populated linked Product ticket must refuse parameter-only
+    // changes SYNCHRONOUSLY on the Qt owner without queueing a costly
+    // REF/P2 DSP job. Its MANUAL graph revision does not need to change.
+    // The dummy replay pointer stays absent: this is deliberately a
+    // pre-worker owner test, not a fake materialization or M13 receipt.
+    auto guarded=std::make_shared<
+        l3_automatch::m12_frozen::M12ImmutableProductPreviewTicket>();
+    const auto currentNodes=state.value()->chain().instances();
+    guarded->exact_manual_nodes.assign(
+        currentNodes.begin(),currentNodes.end());
+    guarded->exact_manual_bindings=state.value()->execution_bindings();
+    guarded->exact_prepared_owner=prepared;
+    guarded->exact_manual_chain_revision=
+        state.value()->chain().revision();
+    controller.set_private_m12_product_preview_ticket(guarded);
+    const auto guardedGeneration=controller.preview_generation();
+    const auto guardedStale=controller.stale_results_discarded();
+    const auto ownerRevision=state.value()->chain().revision();
+    const auto newerGain=dsp::GainParameters::create(-4.5);
+    QVERIFY(newerGain);
+    QVERIFY(state.value()->set_gain_parameters(*newerGain.value()));
+    QCOMPARE(state.value()->chain().revision(),ownerRevision);
+    controller.request_preview();
+    QCOMPARE(controller.preview_generation(),guardedGeneration+1U);
+    QCOMPARE(controller.preview_status(),QStringLiteral("ERROR"));
+    QCOMPARE(controller.preview_error(),QStringLiteral(
+        "L3_M12_LINKED_PREVIEW_MANUAL_OR_PREPARED_CHANGED"));
+    QCOMPARE(controller.stale_results_discarded(),guardedStale);
+    QVERIFY(accepted==oldPCM);
+    QVERIFY(controller.has_private_m12_product_preview_ticket());
+    QVERIFY(!controller.published_preview_matches_current_bindings());
+
+    // Restoring the MANUAL parameters is not enough when the physical
+    // PREPARED realization has been replaced by a different owner with
+    // indistinguishable PCM content and the same sample-rate geometry.
+    QVERIFY(state.value()->set_gain_parameters(*revisedGain.value()));
+    const auto unrelatedPrepared=make_unit_prepared_result();
+    controller.set_snapshot_provider(
+        [unrelatedPrepared]{return unrelatedPrepared;});
+    const auto priorPreparedGeneration=controller.preview_generation();
+    controller.request_preview();
+    QCOMPARE(controller.preview_generation(),priorPreparedGeneration+1U);
+    QCOMPARE(controller.preview_status(),QStringLiteral("ERROR"));
+    QCOMPARE(controller.preview_error(),QStringLiteral(
+        "L3_M12_LINKED_PREVIEW_MANUAL_OR_PREPARED_CHANGED"));
+    QVERIFY(accepted==oldPCM);
+
+    // Explicitly clearing the opt-in restores the unchanged ordinary
+    // MANUAL preview path. No REF_LINKED adoption was ever authorized.
+    controller.set_snapshot_provider([prepared]{return prepared;});
+    controller.set_private_m12_product_preview_ticket({});
+    QVERIFY(!controller.has_private_m12_product_preview_ticket());
+    QCOMPARE(controller.preview_status(),QStringLiteral("IDLE"));
+    controller.set_preview_executor({});
+    controller.request_preview();
+    QTRY_COMPARE(controller.preview_status(),QStringLiteral("READY"));
+    QVERIFY(controller.published_preview_matches_current_bindings());
+    // Enabled/bypass flags can change a module's sound without changing
+    // its typed parameter bindings. The accepted PCM must not be
+    // treated as current even if every execution binding is identical.
+    const auto oldBindings=state.value()->execution_bindings();
+    QVERIFY(state.value()->set_user_bypass(gainId,true));
+    QVERIFY(state.value()->execution_bindings()==oldBindings);
+    QVERIFY(!controller.published_preview_matches_current_bindings());
+    controller.request_preview();
+    QTRY_COMPARE(controller.preview_status(),QStringLiteral("READY"));
+    QVERIFY(controller.published_preview_matches_current_bindings());
+}
+
+void MasteringPreviewControllerTest::
+testM12ExtendedRefRegistryPreservesProductManualOwner()
+{
+    // A real Product MANUAL chain may have a base registry, while the
+    // calculated REF segment needs the opt-in offline DSP factories.
+    // Those registry pointers are intentionally different.
+    auto base=dsp::ModuleRegistry::create_dsp_package_v1();
+    QVERIFY(base);
+    const auto id=[](const char* s) {
+        return *core::Uuid::parse(s).value();
+    };
+    const auto module_id=[&](const char* s) {
+        return *dsp::ModuleInstanceId::from_uuid(id(s)).value();
+    };
+    const auto chainId=id("ec000000-0000-4000-8000-000000000001");
+    const auto gainId=module_id("ec000000-0000-4000-8000-000000000002");
+    const auto eqId=module_id("ec000000-0000-4000-8000-000000000003");
+    auto state=MasteringChainState::create_default(
+        *base.value(),chainId,gainId,eqId);
+    QVERIFY(state);
+    auto manualRegistry=state.value()->registry_snapshot();
+    auto withDynamic=dsp::ModuleRegistry::with_dynamic_eq_offline(
+        *manualRegistry);
+    QVERIFY(withDynamic);
+    auto withTransient=dsp::ModuleRegistry::with_transient_shaper_offline(
+        std::move(*withDynamic.value()));
+    QVERIFY(withTransient);
+    auto withP2=dsp::ModuleRegistry::with_streaming_true_peak_automatch(*withTransient.value());
+    QVERIFY(withP2);
+    auto extended=std::make_shared<const dsp::ModuleRegistry>(
+        std::move(*withP2.value()));
+    QVERIFY(manualRegistry!=extended);
+    auto prepared=make_transient_prepared_result(
+        *core::SampleRate::create(48000).value(),4800);
+    auto bindings=state.value()->execution_bindings();
+    namespace m=l3_automatch::m12_frozen;
+    m::AcceptedPlanAndOwner plan{
+        id("ec000000-0000-4000-8000-000000000004"),
+        id("ec000000-0000-4000-8000-000000000005"),
+        "exact-plan-checksum","exact-winner-checksum",
+        "protected-fixed-checksum","source-ref-scope",11U,
+        true,true,true,false};
+    auto transient=dsp::TransientShaperParameters::create_default();
+    QVERIFY(transient);
+    const m::ExactLinkedNode node{
+        module_id("ec000000-0000-4000-8000-000000000006"),
+        id("ec000000-0000-4000-8000-000000000007"),
+        "rgsml.dsp.transient-shaper",*transient.value()};
+    const auto limiter=dsp::StreamingTruePeakLimiterParameters::create(-1.5,2.0,5);
+    QVERIFY(limiter);
+    const m::ExactLinkedNode p2{
+        module_id("ec000000-0000-4000-8000-00000000000c"),
+        id("ec000000-0000-4000-8000-00000000000d"),
+        "rgsml.dsp.streaming-true-peak-limiter",*limiter.value()};
+    auto linked=m::stage_exact_m12_native_ref_linked(
+        plan,state.value()->chain(),bindings,extended,{node,p2});
+    QVERIFY2(linked,linked.error()?linked.error()->message().c_str():"");
+    const auto manualNodes=state.value()->chain().instances();
+    std::vector<dsp::ModuleInstance> originalNodes(
+        manualNodes.begin(),manualNodes.end());
+    auto prefix=dsp::ProcessingChain::restore(
+        *extended,state.value()->chain().context(),
+        state.value()->chain().revision(),std::move(originalNodes));
+    QVERIFY(prefix);
+    auto replay=std::make_shared<const m::RestoredM12NativeReplayPlan>(
+        m::RestoredM12NativeReplayPlan{
+            extended,std::move(*prefix.value()),bindings,
+            linked.value()->chain,linked.value()->exact_bindings,
+            std::nullopt,{},
+            id("ec000000-0000-4000-8000-000000000008"),
+            id("ec000000-0000-4000-8000-000000000009"),
+            id("ec000000-0000-4000-8000-00000000000a"),
+            plan.plan_id,
+            id("ec000000-0000-4000-8000-00000000000b"),
+            plan.exact_plan_content_checksum,
+            plan.exact_m10_result_and_topology_checksum,
+            plan.exact_m11_fixed_and_protection_checksum,
+            plan.exact_source_reference_amount_scope_revision,
+            plan.reference_match_controller_id});
+    auto ticket=m::prepare_m12_immutable_product_preview_ticket(
+        replay,prepared,state.value()->chain(),bindings);
+    QVERIFY(ticket);
+    auto ownedTicket=std::make_shared<const
+        m::M12ImmutableProductPreviewTicket>(std::move(*ticket.value()));
+    MasteringPreviewController::PreviewJob cancelledJob{
+        1U,prepared,state.value()->chain(),bindings,extended,ownedTicket,{},
+        std::make_shared<std::atomic<bool>>(true)};
+    const auto cancelled=m::render_m12_exact_product_preview_job(*ownedTicket,cancelledJob,
+        *core::FrameCount::create(4096).value());
+    QVERIFY(!cancelled);
+    QCOMPARE(cancelled.error()->message(),std::string("L3_M12_REPLAY_CANCELLED"));
+    std::shared_ptr<render::RenderResult> published;
+    MasteringPreviewController controller{
+        state.value(),[prepared]{return prepared;},
+        [&published](render::RenderResult output) {
+            published=std::make_shared<render::RenderResult>(
+                std::move(output));
+            return core::Status::success();
+        }};
+    controller.set_accepted_processed_provider(
+        [&published]{return published;});
+    controller.set_private_m12_product_preview_ticket(ownedTicket);
+    QVERIFY(controller.has_private_m12_product_preview_ticket());
+    const auto editors=l3_automatch::inspect_current_linked_editors(controller,*state.value());
+    QVERIFY(editors&&editors->size()==2U);
+    QVERIFY(editors->back().instance.instance_id()==p2.allocated_instance_id);
+    const auto projected=l3_automatch::project_linked_editor_parameters(editors->back());
+    QCOMPARE(projected.value("ceilingDbTp").toDouble(),-1.5);
+    QCOMPARE(projected.value("driveDb").toDouble(),2.0);
+    QVERIFY(!projected.value("manualEditable").toBool());
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(
+        controller.preview_status(),QStringLiteral("READY"),10000);
+    QVERIFY(published);
+    QVERIFY(controller.published_preview_matches_current_bindings());
+    const auto maxBlock=*core::FrameCount::create(4096).value();
+    const auto oracle=m::render_restored_m12_full_native_pcm_once(
+        *replay,*prepared,maxBlock);
+    QVERIFY(oracle);
+    const auto actual=published->view();
+    const auto expected=oracle.value()->view();
+    QCOMPARE(actual.format(),expected.format());
+    QCOMPARE(actual.absolute_range(),expected.absolute_range());
+    for(std::size_t ch=0;ch<actual.format().channel_count();++ch) {
+        const auto a=actual.channel(ch),b=expected.channel(ch);
+        QVERIFY(a&&b);
+        QCOMPARE(a.value()->size(),b.value()->size());
+        for(std::size_t i=0;i<a.value()->size();++i)
+            QCOMPARE(std::bit_cast<std::uint64_t>((*a.value())[i]),
+                     std::bit_cast<std::uint64_t>((*b.value())[i]));
+    }
+    // Linked registry opt-in never changes or replaces the Product
+    // MANUAL registry; it is exclusively the worker's native factory.
+    QVERIFY(state.value()->registry_snapshot()==manualRegistry);
+    QVERIFY(replay->registry_owner==extended);
+    // A different Product chain STATE pointer is a foreign owner even
+    // when it shares the exact registry, IDs, revision and parameters.
+    auto twin=MasteringChainState::restore(
+        manualRegistry,chainId,state.value()->chain(),
+        gainId,state.value()->gain_parameters(),
+        eqId,state.value()->parametric_eq_parameters(),
+        state.value()->compressor_instance_id(),
+        state.value()->compressor_parameters());
+    QVERIFY(twin);
+    controller.set_chain_state(twin.value());
+    QVERIFY(!controller.published_preview_matches_current_bindings());
+    const auto priorPCM=published;
+    controller.request_preview();
+    QCOMPARE(controller.preview_status(),QStringLiteral("ERROR"));
+    QCOMPARE(controller.preview_error(),QStringLiteral(
+        "L3_M12_LINKED_PREVIEW_MANUAL_OR_PREPARED_CHANGED"));
+    QVERIFY(published==priorPCM);
+    controller.set_chain_state(state.value());
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(
+        controller.preview_status(),QStringLiteral("READY"),10000);
+    // A different Product MANUAL registry allocation is a new owner,
+    // even when its visible nodes/parameters are byte-identical.
+    auto replacement=MasteringChainState::create_default(
+        *base.value(),chainId,gainId,eqId);
+    QVERIFY(replacement);
+    state.value()->adopt_chain_after_authorized_project_open(
+        std::move(*replacement.value()));
+    QVERIFY(state.value()->registry_snapshot()!=manualRegistry);
+    const auto acceptedOldPCM=published;
+    controller.request_preview();
+    QCOMPARE(controller.preview_status(),QStringLiteral("ERROR"));
+    QCOMPARE(controller.preview_error(),QStringLiteral(
+        "L3_M12_LINKED_PREVIEW_MANUAL_OR_PREPARED_CHANGED"));
+    QVERIFY(published==acceptedOldPCM);
+    controller.set_private_m12_product_preview_ticket({});
+    controller.request_preview();
+    QTRY_COMPARE_WITH_TIMEOUT(
+        controller.preview_status(),QStringLiteral("READY"),10000);
 }
 
 void MasteringPreviewControllerTest::testPreparedInputRemainsImmutable()

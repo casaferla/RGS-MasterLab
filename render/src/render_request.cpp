@@ -2,6 +2,8 @@
 
 #include <rgsml/core/error.hpp>
 #include <rgsml/dsp/compressor_parameters.hpp>
+#include <rgsml/dsp/dynamic_eq_parameters.hpp>
+#include <rgsml/dsp/transient_shaper_parameters.hpp>
 #include <rgsml/dsp/gain_parameters.hpp>
 #include <rgsml/dsp/parametric_eq_parameters.hpp>
 #include <rgsml/dsp/stereo_ms_parameters.hpp>
@@ -16,6 +18,9 @@ namespace {
 
 constexpr auto kGainTypeId = "rgsml.dsp.gain";
 constexpr auto kEqTypeId = "rgsml.dsp.parametric-eq";
+constexpr auto kMbeqTypeId = "rgsml.dsp.multiband-eq";
+constexpr auto kDynamicEqTypeId = "rgsml.dsp.dynamic-eq";
+constexpr auto kTransientTypeId = "rgsml.dsp.transient-shaper";
 constexpr auto kCompressorTypeId = "rgsml.dsp.compressor";
 constexpr auto kStereoMsTypeId = "rgsml.dsp.stereo-ms";
 constexpr auto kStreamingTruePeakTypeId = "rgsml.dsp.streaming-true-peak-limiter";
@@ -31,7 +36,8 @@ constexpr auto kStreamingTruePeakTypeId = "rgsml.dsp.streaming-true-peak-limiter
 
 [[nodiscard]] bool is_supported_parameterized_builtin(std::string_view type_id) noexcept
 {
-    return type_id == kGainTypeId || type_id == kEqTypeId
+    return type_id == kGainTypeId || type_id == kEqTypeId || type_id == kMbeqTypeId
+        || type_id == kDynamicEqTypeId || type_id == kTransientTypeId
         || type_id == kCompressorTypeId || type_id == kStereoMsTypeId
         || type_id == kStreamingTruePeakTypeId;
 }
@@ -45,7 +51,8 @@ rgsml::core::Result<RenderRequest> RenderRequest::create(
     std::vector<rgsml::dsp::ModuleExecutionBinding> bindings,
     rgsml::core::FrameCount maximum_block_frames,
     std::optional<std::size_t> max_telemetry_bytes,
-    std::optional<rgsml::core::RealizationId> realization_id)
+    std::optional<rgsml::core::RealizationId> realization_id,
+    LinkedDspActivitySinkProvider* linked_activity)
 {
     if (source.timebase().frame_domain_id()
         != rgsml::audio::FrameDomainId::SOURCE_PROCESSING_RATE) {
@@ -116,6 +123,28 @@ rgsml::core::Result<RenderRequest> RenderRequest::create(
                     "MODULE_PARAMETER_PAYLOAD_MISMATCH",
                     "A Parametric EQ binding contained a non-Parametric EQ payload."));
             }
+        } else if (type_id == kMbeqTypeId) {
+            if (!std::holds_alternative<rgsml::dsp::MultiBandEqParameters>(binding.parameters)) {
+                return rgsml::core::Result<RenderRequest>::failure(request_error(
+                    rgsml::core::ErrorCode::InvalidArgument,
+                    "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                    "MBEQ requires its own typed ordered band payload."));
+            }
+        } else if (type_id == kDynamicEqTypeId) {
+            if (!std::holds_alternative<rgsml::dsp::DynamicEqParameters>(binding.parameters)) {
+                return rgsml::core::Result<RenderRequest>::failure(request_error(
+                    rgsml::core::ErrorCode::InvalidArgument,
+                    "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                    "Dynamic EQ requires exactly one typed DynamicEqParameters binding."));
+            }
+        } else if (type_id == kTransientTypeId) {
+            if (!std::holds_alternative<rgsml::dsp::TransientShaperParameters>(
+                    binding.parameters)) {
+                return rgsml::core::Result<RenderRequest>::failure(request_error(
+                    rgsml::core::ErrorCode::InvalidArgument,
+                    "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                    "Transient Shaper requires a typed two-control binding."));
+            }
         } else if (type_id == kCompressorTypeId) {
             if (!std::holds_alternative<rgsml::dsp::CompressorParameters>(binding.parameters)) {
                 return rgsml::core::Result<RenderRequest>::failure(request_error(
@@ -176,7 +205,7 @@ rgsml::core::Result<RenderRequest> RenderRequest::create(
             std::move(bindings),
             maximum_block_frames,
             effective_telemetry_bytes,
-            realization_id});
+            realization_id,linked_activity});
     } catch (...) {
         return rgsml::core::Result<RenderRequest>::failure(request_error(
             rgsml::core::ErrorCode::IoFailure,
@@ -194,7 +223,8 @@ RenderRequest::RenderRequest(
     std::vector<rgsml::dsp::ModuleExecutionBinding> bindings,
     rgsml::core::FrameCount maximum_block_frames,
     std::optional<std::size_t> max_telemetry_bytes,
-    std::optional<rgsml::core::RealizationId> realization_id) noexcept
+    std::optional<rgsml::core::RealizationId> realization_id,
+    LinkedDspActivitySinkProvider* linked_activity) noexcept
     : source_(source)
     , render_window_(render_window)
     , chain_context_(chain_context)
@@ -204,6 +234,7 @@ RenderRequest::RenderRequest(
     , maximum_block_frames_(maximum_block_frames)
     , max_telemetry_bytes_(max_telemetry_bytes)
     , realization_id_(realization_id)
+    , linked_activity_(linked_activity)
 {
 }
 

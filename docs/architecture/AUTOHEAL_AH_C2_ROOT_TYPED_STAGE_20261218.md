@@ -1,0 +1,12 @@
+# AutoHeal AH-C2 — root typed first stage (pilot, 18 December 2026)
+
+Pilot writer: Pino, authorized by Luca 2026-12-18, branch `pilot/pino-ah-c2-20261218` from CI662 green HEAD `27f7dee`. ChatGPT 166 Instant is reviewer, not writer for this pilot. HOLD/O2-P1 frozen, first listening NOT AUTHORIZED, no productive PREPARED, no main/FQ.
+
+## Change
+- `RpPrivateSerialClosure::capture_root_tap`: binds only the exact live root prefix (count 0, root carrier/digest, first admitted intent, entries empty) and binds the stage resource ledger without a prior Dehum stage. Downstream taps still require a changed non-root prefix and refuse root.
+- `RpPrivateImpulseInput::root_first_stage`: ordinal 0 is valid only when this flag is set by the root tap; downstream ordinal 0 remains invalid, and a root flag with nonzero ordinal is invalid.
+- Matched-evidence `matches_input` no longer rejects ordinal 0 by itself; plan/intent/digest/study binding still required, so AH-C1 evidence can bind to the root stage.
+- Existing owner witness: matched evidence derived via `RpPrivateMatchedImpulseStudy` from the deterministic known counterpart (record 128), admitted only through `matches_input`, rendered on worker, benefit verified against the reference, appended and completed as sole first stage on root. Negatives: wrong scope, absent admission, revoked admission (derive and prepare refused), incoherent root intent/pin, forged `root_first_stage`/ordinal inputs refused by both `matches_input` and input validation; downstream tap on root refused; root PCM immutable. The marker `AH_C2_ROOT_TYPED_STAGE_PASS root=1 ordinal=0 downstream_refused=1 complete=1` appears exactly once in the retained [CI667 report](https://github.com/casaferla/RGS-MasterLab/actions/runs/50328803790), whose owner test passed; the workflow does not separately assert this marker's count. Consolidated qualification limits are in [AH-C1–C3 handover](AUTOHEAL_AH_C1_C3_CONSOLIDATION_20261218.md).
+
+## Limits
+This is the typed-stage/operator-route extension only. It does not add a detector, threshold, grant issuance, productive publication, physical listening, or support for unsupported families (Dehum profile/Declip/Denoise/Dehiss autonomous, DC O2-P1 remain withheld/frozen). User counterpart intake and rights/scope issuance remain caller responsibilities; real-track qualification remains pending. See the [AH-C1–C3 consolidation](AUTOHEAL_AH_C1_C3_CONSOLIDATION_20261218.md).

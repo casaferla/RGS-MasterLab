@@ -1,6 +1,8 @@
 #include <rgsml/core/error.hpp>
 #include <rgsml/core/uuid.hpp>
 #include <rgsml/dsp/gain_parameters.hpp>
+#include <rgsml/dsp/dynamic_eq_parameters.hpp>
+#include <rgsml/dsp/transient_shaper_parameters.hpp>
 #include <rgsml/dsp/module_parameter_codec.hpp>
 #include <rgsml/dsp/parametric_eq_parameters.hpp>
 #include <rgsml/dsp/stereo_ms_parameters.hpp>
@@ -25,11 +27,14 @@ private slots:
     void gainRejections();
     void gainNegativeZeroCanonicalization();
     void eqRoundTripAllFilterTypes();
+    void multibandEqStrictRoundTrip();
     void eqRejectionsAndMalformedJson();
     void genericModuleParameterCodecApi();
     void stereoMsRoundTripAndNonEffectivePersistence();
     void stereoMsStrictSchemaAndBoundaryRejections();
     void stereoMsGenericCodecDispatch();
+    void dynamicEqOfflineCodecFailClosed();
+    void dynamicEqMultipleFrozenShapeRoutesRoundtrip();
 };
 
 void ModuleParameterCodecTest::gainRoundTripAndBoundaries()
@@ -129,6 +134,94 @@ void ModuleParameterCodecTest::eqRoundTripAllFilterTypes()
     auto decoded = decode_parametric_eq_parameters_json(*encoded.value());
     QVERIFY(decoded);
     QCOMPARE(*decoded.value(), *orig_eq.value());
+
+    // The new schema must preserve every existing discriminated shape and
+    // mixed routing, including inactive filters, in exactly the same order.
+    const auto multi = MultiBandEqParameters::create(bands);
+    QVERIFY(multi);
+    const auto multiJson = encode_multiband_eq_parameters_json(*multi.value());
+    QVERIFY(multiJson);
+    QCOMPARE(*multiJson.value(), *encoded.value());
+    const auto multiRead = decode_multiband_eq_parameters_json(*multiJson.value());
+    QVERIFY(multiRead);
+    QVERIFY(*multiRead.value() == *multi.value());
+}
+
+void ModuleParameterCodecTest::multibandEqStrictRoundTrip()
+{
+    std::vector<EqBandParameters> bands;
+    for(std::size_t i=0;i<32U;++i){
+        Uuid::Bytes bytes{};bytes[0]=0xbc;bytes[6]=0x40;bytes[8]=0x80;
+        bytes[15]=static_cast<std::uint8_t>(i+1U);
+        const auto band=EqBandParameters::create(Uuid{bytes},i%3U!=0U,
+            EqFilterType::BELL,EqRouting::STEREO,
+            BellPayload{100.0+100.0*static_cast<double>(i),i%2U==0U?0.25:-0.5,0.707});
+        QVERIFY(band);bands.push_back(*band.value());
+    }
+    const auto full=MultiBandEqParameters::create(bands);
+    QVERIFY(full);
+    const auto encoded=encode_multiband_eq_parameters_json(*full.value());
+    QVERIFY(encoded);
+    const auto decoded=decode_multiband_eq_parameters_json(*encoded.value());
+    QVERIFY(decoded);
+    QVERIFY(*decoded.value()==*full.value());
+    const auto again=encode_multiband_eq_parameters_json(*decoded.value());
+    QVERIFY(again);
+    QCOMPARE(*again.value(),*encoded.value());
+    QVERIFY(!decode_parametric_eq_parameters_json(*encoded.value()));
+    const auto generic = decode_module_parameters_json(
+        "rgsml.dsp.multiband-eq.parameters/1.0.0", *encoded.value());
+    QVERIFY(generic);
+    const auto* typed = std::get_if<MultiBandEqParameters>(generic.value());
+    QVERIFY(typed && *typed == *full.value());
+    const auto genericEncoded = encode_module_parameters_json(*generic.value());
+    QVERIFY(genericEncoded);
+    QCOMPARE(*genericEncoded.value(), *encoded.value());
+    QVERIFY(!decode_module_parameters_json(
+        "rgsml.dsp.multiband-eq.parameters/2.0.0", *encoded.value()));
+    QVERIFY(!decode_module_parameters_json(
+        "rgsml.dsp.parametric-eq.parameters/1.0.0", *encoded.value()));
+    // A distinct 33rd identity must fail on capacity, not on duplicates.
+    auto oversized = *encoded.value();
+    const auto endArray = oversized.rfind(']');
+    QVERIFY(endArray != std::string::npos);
+    oversized.insert(endArray,
+        R"(,{"bandId":"00000000-0000-4000-8000-000000000033","enabled":true,"filterType":"BELL","routing":"STEREO","frequencyHz":1000,"gainDb":0,"q":1})");
+    const auto tooMany = decode_multiband_eq_parameters_json(oversized);
+    QVERIFY(!tooMany);
+    QVERIFY(tooMany.error()->code() == rgsml::core::ErrorCode::OutOfRange);
+    QVERIFY(!decode_multiband_eq_parameters_json(R"({"bands":[]})"));
+    // Frozen PEQ bytes unchanged for the same six-band payload.
+    bands.erase(bands.begin()+6,bands.end());
+    const auto peq=ParametricEqParameters::create(bands);
+    const auto mbeq=MultiBandEqParameters::create(bands);
+    QVERIFY(peq&&mbeq);
+    const auto oldJson=encode_parametric_eq_parameters_json(*peq.value());
+    const auto newJson=encode_multiband_eq_parameters_json(*mbeq.value());
+    QVERIFY(oldJson&&newJson);
+    QCOMPARE(*oldJson.value(),*newJson.value());
+    QVERIFY(!decode_multiband_eq_parameters_json(R"({"bands":[],"bands":[]})"));
+    const std::string one=R"({"bands":[{"bandId":"00000000-0000-4000-8000-000000000001","enabled":true,"filterType":"BELL","routing":"STEREO","frequencyHz":1000,"gainDb":0,"q":1}]})";
+    QVERIFY(decode_multiband_eq_parameters_json(one));
+    auto duplicate=one;
+    const auto index=duplicate.find("\"gainDb\":0");
+    QVERIFY(index!=std::string::npos);
+    duplicate.insert(index,"\"gainDb\":1,");
+    QVERIFY(!decode_multiband_eq_parameters_json(duplicate));
+    auto nil=one;
+    const auto id=std::string("00000000-0000-4000-8000-000000000001");
+    const auto position=nil.find(id);
+    QVERIFY(position!=std::string::npos);
+    nil.replace(position,id.size(),"00000000-0000-0000-0000-000000000000");
+    QVERIFY(!decode_multiband_eq_parameters_json(nil));
+    auto extra=one;
+    extra.insert(extra.find("\"q\":1"),"\"unknown\":1,");
+    QVERIFY(!decode_multiband_eq_parameters_json(extra));
+    auto repeated=one;
+    const auto first=one.find('[')+1U;
+    const auto end=one.rfind(']');
+    repeated.insert(end,","+one.substr(first,end-first));
+    QVERIFY(!decode_multiband_eq_parameters_json(repeated));
 }
 
 void ModuleParameterCodecTest::eqRejectionsAndMalformedJson()
@@ -292,6 +385,110 @@ void ModuleParameterCodecTest::genericModuleParameterCodecApi()
 
     // Invalid schema ID rejection
     QVERIFY(!decode_module_parameters_json("rgsml.dsp.unknown.schema/1.0.0", "{}"));
+}
+
+void ModuleParameterCodecTest::
+dynamicEqMultipleFrozenShapeRoutesRoundtrip()
+{
+    DynamicEqBandSpec first;
+    first.band_id=*Uuid::parse(
+        "71111111-7111-4111-8111-711111111111").value();
+    first.filter_type=DynamicEqFilterType::LOW_SHELF;
+    first.shape=DynamicEqShelfShape{120.0,0.55};
+    first.routing=EqRouting::MID;
+    first.control.base_gain_db=-3.0;
+    first.control.range_db=2.0;
+    auto low=DynamicEqBandParameters::create(std::move(first));
+    QVERIFY(low);
+    DynamicEqBandSpec second;
+    second.band_id=*Uuid::parse(
+        "72222222-7222-4222-8222-722222222222").value();
+    second.filter_type=DynamicEqFilterType::BELL;
+    second.shape=DynamicEqBellShape{3200.0,3.4};
+    second.routing=EqRouting::RIGHT;
+    second.enabled=false;
+    second.control.range_db=-8.0;
+    auto bell=DynamicEqBandParameters::create(std::move(second));
+    QVERIFY(bell);
+    std::vector<DynamicEqBandParameters> bands;
+    bands.push_back(std::move(*low.value()));
+    bands.push_back(std::move(*bell.value()));
+    const auto params=DynamicEqParameters::create(std::move(bands));
+    QVERIFY(params);
+    const auto payload=ModuleParameterPayload{*params.value()};
+    const auto encoded=encode_module_parameters_json(payload);
+    QVERIFY(encoded);
+    const auto decoded=decode_module_parameters_json(
+        "rgsml.dsp.dynamic-eq.parameters/1.0.0",*encoded.value());
+    QVERIFY(decoded);
+    const auto* d=std::get_if<DynamicEqParameters>(decoded.value());
+    QVERIFY(d);
+    QCOMPARE(*d,*params.value());
+    QCOMPARE(d->bands().size(),std::size_t{2});
+    QCOMPARE(d->bands()[0].spec().filter_type,
+             DynamicEqFilterType::LOW_SHELF);
+    QCOMPARE(d->bands()[1].spec().filter_type,
+             DynamicEqFilterType::BELL);
+    QVERIFY(!d->bands()[1].spec().enabled);
+    const auto reencoded=encode_module_parameters_json(*decoded.value());
+    QVERIFY(reencoded);
+    QCOMPARE(*reencoded.value(),*encoded.value());
+    std::string malformed=*encoded.value();
+    const auto pos=malformed.find("\"shelfSlope\":");
+    QVERIFY(pos!=std::string::npos);
+    malformed.replace(pos,std::string("\"shelfSlope\"").size(),
+                      "\"q\"");
+    QVERIFY(!decode_module_parameters_json(
+        "rgsml.dsp.dynamic-eq.parameters/1.0.0",malformed));
+}
+void ModuleParameterCodecTest::dynamicEqOfflineCodecFailClosed()
+{
+    // Current frozen L3 parameter schemas now persist through the
+    // SAME DSP codec as legacy modules. Unknown keys, duplicates,
+    // invalid discriminated shape or controls still fail closed.
+    const auto id=*Uuid::parse(
+        "77777777-7777-4777-8777-777777777777").value();
+    const auto params=DynamicEqParameters::create_default(id);
+    QVERIFY(params);
+    const ModuleParameterPayload payload{*params.value()};
+    const auto result=encode_module_parameters_json(payload);
+    QVERIFY(result);
+    const auto restored=decode_module_parameters_json(
+        "rgsml.dsp.dynamic-eq.parameters/1.0.0",*result.value());
+    QVERIFY(restored);
+    QVERIFY(std::holds_alternative<DynamicEqParameters>(*restored.value()));
+    QCOMPARE(std::get<DynamicEqParameters>(*restored.value()),
+             *params.value());
+    const auto reencoded=encode_module_parameters_json(*restored.value());
+    QVERIFY(reencoded);
+    QCOMPARE(*reencoded.value(),*result.value());
+    QVERIFY(!decode_module_parameters_json(
+        "rgsml.dsp.dynamic-eq.parameters/1.0.0","{}"));
+    QVERIFY(!decode_module_parameters_json(
+        "rgsml.dsp.dynamic-eq.parameters/1.0.0",
+        R"({"bands":[{"bandId":"77777777-7777-4777-8777-777777777777","enabled":true,"filterType":"BELL","routing":"STEREO","frequencyHz":1000,"q":0.707,"baseGainDb":0,"rangeDb":0,"thresholdDbfs":-24,"ratio":2,"rmsTimeConstantMs":10,"attackMs":30,"releaseMs":200,"shelfSlope":1}]})"));
+    const auto transient=TransientShaperParameters::create(6.0,-3.0);
+    QVERIFY(transient);
+    const ModuleParameterPayload payloadM03{*transient.value()};
+    const auto encoded=encode_module_parameters_json(payloadM03);
+    QVERIFY(encoded);
+    const auto decoded=decode_module_parameters_json(
+        "rgsml.dsp.transient-shaper.parameters/1.0.0",
+        *encoded.value());
+    QVERIFY(decoded);
+    QVERIFY(std::holds_alternative<TransientShaperParameters>(
+        *decoded.value()));
+    QCOMPARE(std::get<TransientShaperParameters>(*decoded.value()),
+             *transient.value());
+    QVERIFY(!decode_module_parameters_json(
+        "rgsml.dsp.transient-shaper.parameters/1.0.0",
+        R"({"attackAmountDb":0,"attackAmountDb":1,"sustainAmountDb":0})"));
+    QVERIFY(!decode_module_parameters_json(
+        "rgsml.dsp.transient-shaper.parameters/1.0.0",
+        R"({"attackAmountDb":0,"sustainAmountDb":0,"lookAheadMs":5})"));
+    QVERIFY(!decode_module_parameters_json(
+        "rgsml.dsp.transient-shaper.parameters/1.0.0",
+        R"({"attackAmountDb":30,"sustainAmountDb":0})"));
 }
 
 }  // namespace

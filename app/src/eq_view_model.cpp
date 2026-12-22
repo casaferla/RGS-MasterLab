@@ -1,6 +1,7 @@
 #include "eq_view_model.hpp"
 
 #include <rgsml/dsp/module_registry.hpp>
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
 #include <rgsml/dsp/parametric_eq_response.hpp>
 
 #include <QUuid>
@@ -124,7 +125,7 @@ constexpr std::size_t kResponseGridPoints = 512;
         band.payload());
 
     draft.frequency_text = QString::number(draft.frequency_hz);
-    draft.gain_text = QString::number(draft.gain_db);
+    draft.gain_text = (std::trunc(draft.gain_db) == draft.gain_db ? QString::number(draft.gain_db, 'f', 1) : QString::number(draft.gain_db));
     draft.q_text = QString::number(draft.q);
     draft.shelf_slope_text = QString::number(draft.shelf_slope);
 
@@ -137,11 +138,13 @@ EqViewModel::EqViewModel(
     MasteringChainState* chainState,
     MasteringPreviewController* previewController,
     IdGenerator idGenerator,
-    QObject* parent)
+    QObject* parent,
+    std::optional<dsp::ModuleInstanceId> targetInstance)
     : QObject(parent)
     , externalChainState_(chainState)
     , externalPreviewController_(previewController)
     , idGenerator_(std::move(idGenerator))
+    , targetInstance_(targetInstance)
 {
     if (!idGenerator_) {
         idGenerator_ = [] {
@@ -161,15 +164,19 @@ EqViewModel::EqViewModel(
 
     if (!externalPreviewController_) {
         ownedPreviewController_ = std::make_unique<MasteringPreviewController>(&active_chain_state());
-    } else if (externalChainState_ && !externalPreviewController_->preview_generation()) {
+    } else if (!targetInstance_ && externalChainState_ && !externalPreviewController_->preview_generation()) {
         externalPreviewController_->set_chain_state(externalChainState_);
     }
 
+    // Capture the typed editor identity once. A retired MBEQ editor must
+    // never fall back to the primary PEQ or adopt a different DSP type.
+    multiband_ = targetInstance_ &&
+        active_chain_state().parameters_for_instance<dsp::MultiBandEqParameters>(*targetInstance_) != nullptr;
     connect(&active_preview_controller(), &MasteringPreviewController::changed, this, &EqViewModel::changed);
 
-    const auto& authBands = active_chain_state().parametric_eq_parameters().bands();
-    if (!authBands.empty()) {
-        committedBands_ = authBands;
+    const auto* authBands = authoritative_bands();
+    if (authBands && !authBands->empty()) {
+        committedBands_ = *authBands;
         selectedIndex_ = 0;
         draftBand_ = band_to_draft(committedBands_[0]);
     } else {
@@ -179,9 +186,9 @@ EqViewModel::EqViewModel(
         Q_ASSERT(firstBandParam.has_value());
         committedBands_.push_back(*firstBandParam);
 
-        auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
+        auto paramsRes = make_eq_payload(committedBands_);
         Q_ASSERT(paramsRes);
-        static_cast<void>(active_chain_state().set_parametric_eq_parameters(*paramsRes.value()));
+        if(!targetInstance_)static_cast<void>(write_eq(*paramsRes.value()));
     }
 
     update_response_grid();
@@ -277,7 +284,9 @@ QString EqViewModel::gain_text() const
 
 QString EqViewModel::q_text() const
 {
-    return draftBand_.q_text;
+    // Keep typed raw text (including invalid syntax) while editing. All
+    // programmatic displays use fixed width without altering stored Q.
+    return draftBand_.q_text_is_user_input ? draftBand_.q_text : QString::number(draftBand_.q, 'f', 3);
 }
 
 QString EqViewModel::shelf_slope_text() const
@@ -315,14 +324,25 @@ bool EqViewModel::slope_applicable() const noexcept
         || draftBand_.filter_type == dsp::EqFilterType::LOW_PASS;
 }
 
+int EqViewModel::maximum_band_count() const noexcept
+{
+    return multiband_ ? static_cast<int>(dsp::MultiBandEqParameters::maximum_bands) : 6;
+}
+
+bool EqViewModel::fixed_band_bank() const noexcept
+{
+    const auto& native=active_chain_state().native_mbeq_instance_id();
+    return multiband_ && native && *native==instance_id();
+}
+
 bool EqViewModel::add_available() const noexcept
 {
-    return committedBands_.size() < 6U;
+    return !fixed_band_bank() && committedBands_.size() < static_cast<std::size_t>(maximum_band_count());
 }
 
 bool EqViewModel::remove_available() const noexcept
 {
-    return committedBands_.size() > 1U;
+    return !fixed_band_bank() && committedBands_.size() > 1U;
 }
 
 bool EqViewModel::route_available() const noexcept
@@ -343,13 +363,18 @@ bool EqViewModel::mixed_routing() const noexcept
 
 bool EqViewModel::is_default() const noexcept
 {
+    const auto& native=active_chain_state().native_mbeq_instance_id();
+    if(native&&*native==instance_id()){
+        const auto* params=active_chain_state().parameters_for_instance<dsp::MultiBandEqParameters>(instance_id());
+        return params&&dsp::is_native_mbeq_neutral(*params)&&bypass();
+    }
     return is_canonical_flat(committedBands_);
 }
 
 bool EqViewModel::bypass() const noexcept
 {
     const auto& state = active_chain_state();
-    const auto res = state.is_bypassed(state.eq_instance_id());
+    const auto res = state.is_bypassed(instance_id());
     return res ? *res.value() : false;
 }
 
@@ -467,12 +492,65 @@ void EqViewModel::setShowCombinedResponse(bool show)
 
 dsp::ModuleInstanceId EqViewModel::instance_id() const noexcept
 {
-    return active_chain_state().eq_instance_id();
+    return targetInstance_.value_or(active_chain_state().eq_instance_id());
+}
+
+bool EqViewModel::instance_current() const noexcept
+{
+    return authoritative_bands()!=nullptr;
+}
+
+bool EqViewModel::editor_authority_current() const noexcept
+{
+    // Reject a stale per-instance draft rather than writing another graph
+    // or silently replacing newer parameters on this UUID.
+    const auto* bands=authoritative_bands();
+    return bands&&(!targetInstance_||*bands==committedBands_);
 }
 
 const dsp::ParametricEqParameters& EqViewModel::committed_parameters() const noexcept
 {
-    return active_chain_state().parametric_eq_parameters();
+    const auto* params=active_chain_state().parameters_for_instance<dsp::ParametricEqParameters>(instance_id());
+    if(params)return *params;
+    static const auto empty=*dsp::ParametricEqParameters::create_legacy_default().value();
+    return empty; // inert display for a retired instance, never primary state
+}
+
+const std::vector<dsp::EqBandParameters>* EqViewModel::authoritative_bands() const noexcept
+{
+    const auto& state=active_chain_state();
+    if(multiband_) {
+        const auto* params=state.parameters_for_instance<dsp::MultiBandEqParameters>(instance_id());
+        return params?&params->bands():nullptr;
+    }
+    const auto* params=state.parameters_for_instance<dsp::ParametricEqParameters>(instance_id());
+    return params?&params->bands():nullptr;
+}
+
+core::Result<dsp::ModuleParameterPayload> EqViewModel::make_eq_payload(
+    const std::vector<dsp::EqBandParameters>& bands) const
+{
+    using R=core::Result<dsp::ModuleParameterPayload>;
+    if(multiband_) {
+        const auto p=dsp::MultiBandEqParameters::create(bands);
+        if(!p)return R::failure(*p.error());
+        return R::success(dsp::ModuleParameterPayload{*p.value()});
+    }
+    const auto p=dsp::ParametricEqParameters::create(bands);
+    if(!p)return R::failure(*p.error());
+    return R::success(dsp::ModuleParameterPayload{*p.value()});
+}
+
+core::Status EqViewModel::write_eq(const dsp::ModuleParameterPayload& params,std::optional<bool> bypass)
+{
+    auto& state=active_chain_state();
+    if(targetInstance_)return state.set_instance_state(*targetInstance_,params,bypass);
+    const auto* peq=std::get_if<dsp::ParametricEqParameters>(&params);
+    if(!peq)return core::Status::failure(core::Error{core::ErrorCode::InvalidArgument,
+        "Primary PEQ editor requires six-band PEQ parameters."});
+    const auto status=state.set_parametric_eq_parameters(*peq);
+    if(!status||!bypass)return status;
+    return state.set_user_bypass(instance_id(),*bypass);
 }
 
 std::uint64_t EqViewModel::stale_results_discarded() const noexcept
@@ -497,7 +575,7 @@ void EqViewModel::selectBand(int index)
 
 void EqViewModel::addBand()
 {
-    if (committedBands_.size() >= 6U) {
+    if (!editor_authority_current()||!add_available()) {
         return;
     }
     const auto preState = capture_current_snapshot();
@@ -507,14 +585,12 @@ void EqViewModel::addBand()
     if (!newParam) {
         return;
     }
-    committedBands_.push_back(*newParam);
-    auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
-    if (!paramsRes) {
-        committedBands_.pop_back();
-        return;
-    }
+    auto candidateBands=committedBands_;
+    candidateBands.push_back(*newParam);
+    auto paramsRes=make_eq_payload(candidateBands);
+    if(!paramsRes||!write_eq(*paramsRes.value()))return;
     push_undo_snapshot(preState);
-    static_cast<void>(active_chain_state().set_parametric_eq_parameters(*paramsRes.value()));
+    committedBands_=std::move(candidateBands);
 
     selectedIndex_ = committedBands_.size() - 1U;
     draftBand_ = defaultDraft;
@@ -527,19 +603,19 @@ void EqViewModel::addBand()
 
 void EqViewModel::removeSelectedBand()
 {
-    if (committedBands_.size() <= 1U) {
+    if (!editor_authority_current()||!remove_available()) {
         return;
     }
     const auto preState = capture_current_snapshot();
     auto candidateBands = committedBands_;
     candidateBands.erase(candidateBands.begin() + selectedIndex_);
-    auto paramsRes = dsp::ParametricEqParameters::create(candidateBands);
+    auto paramsRes = make_eq_payload(candidateBands);
     if (!paramsRes) {
         return;
     }
+    if(!write_eq(*paramsRes.value()))return;
     push_undo_snapshot(preState);
     committedBands_ = std::move(candidateBands);
-    static_cast<void>(active_chain_state().set_parametric_eq_parameters(*paramsRes.value()));
 
     if (selectedIndex_ >= committedBands_.size()) {
         selectedIndex_ = committedBands_.size() - 1U;
@@ -571,18 +647,20 @@ void EqViewModel::setFilter(const QString& filterStr)
     switch (draftBand_.filter_type) {
     case dsp::EqFilterType::BELL:
         draftBand_.gain_db = 0.0;
-        draftBand_.gain_text = QStringLiteral("0");
+        draftBand_.gain_text = QStringLiteral("0.0");
         draftBand_.q = 0.707;
         draftBand_.q_text = QStringLiteral("0.707");
+        draftBand_.q_text_is_user_input = false;
         break;
     case dsp::EqFilterType::NOTCH:
         draftBand_.q = 0.707;
         draftBand_.q_text = QStringLiteral("0.707");
+        draftBand_.q_text_is_user_input = false;
         break;
     case dsp::EqFilterType::LOW_SHELF:
     case dsp::EqFilterType::HIGH_SHELF:
         draftBand_.gain_db = 0.0;
-        draftBand_.gain_text = QStringLiteral("0");
+        draftBand_.gain_text = QStringLiteral("0.0");
         draftBand_.shelf_slope = 1.0;
         draftBand_.shelf_slope_text = QStringLiteral("1");
         break;
@@ -610,14 +688,11 @@ void EqViewModel::setRouting(const QString& routingStr)
 
 void EqViewModel::setBypass(bool bypassVal)
 {
-    if (bypass() == bypassVal) {
-        return;
-    }
+    if (!editor_authority_current()||bypass() == bypassVal) return;
     const auto preState = capture_current_snapshot();
-    push_undo_snapshot(preState);
-
     auto& state = active_chain_state();
-    static_cast<void>(state.set_user_bypass(state.eq_instance_id(), bypassVal));
+    if(!state.set_user_bypass(instance_id(),bypassVal))return;
+    push_undo_snapshot(preState);
 
     emit changed();
     request_preview();
@@ -628,12 +703,12 @@ void EqViewModel::undo()
     if (undoStack_.empty()) {
         return;
     }
+    if(!editor_authority_current())return;
     const auto preState = capture_current_snapshot();
     const auto prevSnapshot = undoStack_.back();
+    if(!restore_snapshot(prevSnapshot))return;
     undoStack_.pop_back();
     redoStack_.push_back(preState);
-
-    restore_snapshot(prevSnapshot);
     emit changed();
     request_preview();
 }
@@ -643,18 +718,40 @@ void EqViewModel::redo()
     if (redoStack_.empty()) {
         return;
     }
+    if(!editor_authority_current())return;
     const auto preState = capture_current_snapshot();
     const auto nextSnapshot = redoStack_.back();
+    if(!restore_snapshot(nextSnapshot))return;
     redoStack_.pop_back();
     undoStack_.push_back(preState);
-
-    restore_snapshot(nextSnapshot);
     emit changed();
     request_preview();
 }
 
 void EqViewModel::resetToFlat()
 {
+    if(!editor_authority_current())return;
+    const auto& native=active_chain_state().native_mbeq_instance_id();
+    if(multiband_&&native&&*native==instance_id()){
+        const auto* authoritative=active_chain_state().parameters_for_instance<dsp::MultiBandEqParameters>(*native);
+        if(!authoritative)return;
+        if(dsp::is_native_mbeq_neutral(*authoritative)&&bypass())return;
+        const auto prior=capture_current_snapshot();
+        std::vector<core::Uuid> ids;
+        for(const auto& band:authoritative->bands())ids.push_back(band.band_id());
+        while(ids.size()<32U)ids.push_back(idGenerator_());
+        const auto neutral=dsp::native_mbeq_neutral(ids);
+        if(!neutral||!write_eq(dsp::ModuleParameterPayload{*neutral.value()},true))return;
+        push_undo_snapshot(prior);
+        committedBands_=neutral.value()->bands();
+        selectedIndex_=0;
+        draftBand_=band_to_draft(committedBands_.front());
+        update_response_grid();
+        update_validation_state();
+        emit changed();
+        request_preview();
+        return;
+    }
     if (is_canonical_flat(committedBands_) && !bypass()) {
         return; // Already canonical Flat AND not bypassed: true no-op
     }
@@ -667,15 +764,10 @@ void EqViewModel::resetToFlat()
         return;
     }
 
+    auto paramsRes=make_eq_payload({*flatParam});
+    if(!paramsRes||!write_eq(*paramsRes.value(),false))return;
     push_undo_snapshot(preState);
-
-    committedBands_ = { *flatParam };
-    auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
-    Q_ASSERT(paramsRes);
-
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_parametric_eq_parameters(*paramsRes.value()));
-    static_cast<void>(state.set_user_bypass(state.eq_instance_id(), false));
+    committedBands_={*flatParam};
 
     selectedIndex_ = 0;
     draftBand_ = flatDraft;
@@ -688,18 +780,22 @@ void EqViewModel::resetToFlat()
 
 void EqViewModel::resetForNewSource()
 {
+    if(!instance_current())return;
+    const auto& native=active_chain_state().native_mbeq_instance_id();
+    if(multiband_&&native&&*native==instance_id()){
+        resetToFlat();
+        undoStack_.clear();redoStack_.clear();
+        emit changed();
+        return;
+    }
     const auto defaultId = idGenerator_();
-    draftBand_ = make_default_band(defaultId);
-    auto firstBandParam = make_band_parameters(draftBand_, max_frequency_hz());
-    Q_ASSERT(firstBandParam.has_value());
-
-    committedBands_ = { *firstBandParam };
-    auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
-    Q_ASSERT(paramsRes);
-
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_parametric_eq_parameters(*paramsRes.value()));
-    static_cast<void>(state.set_user_bypass(state.eq_instance_id(), false));
+    const auto nextDraft = make_default_band(defaultId);
+    const auto firstBandParam = make_band_parameters(nextDraft, max_frequency_hz());
+    if(!firstBandParam)return;
+    const auto paramsRes=make_eq_payload({*firstBandParam});
+    if(!paramsRes||!write_eq(*paramsRes.value(),false))return;
+    committedBands_={*firstBandParam};
+    draftBand_=nextDraft;
 
     selectedIndex_ = 0;
 
@@ -714,9 +810,9 @@ void EqViewModel::resetForNewSource()
 
 void EqViewModel::refreshFromAuthority()
 {
-    const auto& authBands = active_chain_state().parametric_eq_parameters().bands();
-    if (!authBands.empty()) {
-        committedBands_ = authBands;
+    const auto* authBands = authoritative_bands();
+    if (authBands && !authBands->empty()) {
+        committedBands_ = *authBands;
         selectedIndex_ = 0;
         draftBand_ = band_to_draft(committedBands_[0]);
     } else {
@@ -747,12 +843,12 @@ void EqViewModel::setDraftFrequency(double frequencyVal)
 
 void EqViewModel::setDraftGain(double gainVal)
 {
-    setDraftGainText(QString::number(gainVal));
+    setDraftGainText((std::trunc(gainVal) == gainVal ? QString::number(gainVal, 'f', 1) : QString::number(gainVal)));
 }
 
 void EqViewModel::setDraftQ(double qVal)
 {
-    setDraftQText(QString::number(qVal));
+    set_draft_q_text(QString::number(qVal), false);
 }
 
 void EqViewModel::setDraftShelfSlope(double shelfSlopeVal)
@@ -807,6 +903,12 @@ void EqViewModel::setDraftGainText(const QString& text)
 
 void EqViewModel::setDraftQText(const QString& text)
 {
+    set_draft_q_text(text, true);
+}
+
+void EqViewModel::set_draft_q_text(const QString& text, bool userInput)
+{
+    draftBand_.q_text_is_user_input = userInput;
     draftBand_.q_text = text;
     bool ok = false;
     const double val = text.toDouble(&ok);
@@ -849,26 +951,43 @@ void EqViewModel::setDraftSlopeDbPerOct(int slope)
 
 bool EqViewModel::commitDraft()
 {
+    if(!editor_authority_current()||selectedIndex_>=committedBands_.size())return false;
+    // Focus loss, Enter and graph release may commit a completely untouched
+    // field. Compare the full draft before parsing rounded display text.
+    if(selectedIndex_<committedBands_.size()&&
+       draftBand_==band_to_draft(committedBands_[selectedIndex_])) {
+        update_validation_state();
+        emit changed();
+        return validationField_.isEmpty();
+    }
     update_validation_state();
     if (!validationField_.isEmpty()) {
         emit changed();
         return false;
     }
 
+    // Preserve exact committed values for fields not touched by this edit.
+    // Their display strings may be rounded (notably the native 32-band centres).
+    const auto priorDraft = band_to_draft(committedBands_[selectedIndex_]);
+    const auto unchanged = [](double value, const QString& text, double priorValue, const QString& priorText) {
+        return value == priorValue && text == priorText;
+    };
     bool ok = false;
 
     const double freqVal = draftBand_.frequency_text.toDouble(&ok);
     if (!ok || !std::isfinite(freqVal)) {
         return false;
     }
-    draftBand_.frequency_hz = freqVal;
+    if (!unchanged(draftBand_.frequency_hz,draftBand_.frequency_text,priorDraft.frequency_hz,priorDraft.frequency_text))
+        draftBand_.frequency_hz = freqVal;
 
     if (gain_applicable()) {
         const double g = draftBand_.gain_text.toDouble(&ok);
         if (!ok || !std::isfinite(g)) {
             return false;
         }
-        draftBand_.gain_db = g;
+        if (!unchanged(draftBand_.gain_db,draftBand_.gain_text,priorDraft.gain_db,priorDraft.gain_text))
+            draftBand_.gain_db = g;
     }
 
     if (q_applicable()) {
@@ -876,7 +995,8 @@ bool EqViewModel::commitDraft()
         if (!ok || !std::isfinite(qVal)) {
             return false;
         }
-        draftBand_.q = qVal;
+        if (!unchanged(draftBand_.q,draftBand_.q_text,priorDraft.q,priorDraft.q_text))
+            draftBand_.q = qVal;
     }
 
     if (shelf_slope_applicable()) {
@@ -884,10 +1004,14 @@ bool EqViewModel::commitDraft()
         if (!ok || !std::isfinite(sVal)) {
             return false;
         }
-        draftBand_.shelf_slope = sVal;
+        if (!unchanged(draftBand_.shelf_slope,draftBand_.shelf_slope_text,priorDraft.shelf_slope,priorDraft.shelf_slope_text))
+            draftBand_.shelf_slope = sVal;
     }
 
-    auto bandParamOpt = make_band_parameters(draftBand_, max_frequency_hz());
+    const bool retainedNeutral = multiband_ && draftBand_.frequency_hz == priorDraft.frequency_hz &&
+        draftBand_.filter_type == dsp::EqFilterType::BELL &&
+        draftBand_.routing == dsp::EqRouting::STEREO && draftBand_.gain_db == 0.0;
+    auto bandParamOpt = make_band_parameters(draftBand_, retainedNeutral ? kMaxFreqCap : max_frequency_hz());
     if (!bandParamOpt) {
         return false;
     }
@@ -895,29 +1019,31 @@ bool EqViewModel::commitDraft()
     auto candidateBands = committedBands_;
     candidateBands[selectedIndex_] = *bandParamOpt;
 
-    auto candidateParamsRes = dsp::ParametricEqParameters::create(candidateBands);
+    auto candidateParamsRes = make_eq_payload(candidateBands);
     if (!candidateParamsRes) {
         return false;
     }
 
-    const auto preState = capture_current_snapshot();
-    if (candidateBands != committedBands_) {
+    const bool changedParameters=candidateBands!=committedBands_;
+    if(changedParameters) {
+        const auto preState=capture_current_snapshot();
+        const auto status=write_eq(*candidateParamsRes.value());
+        if(!status)return false;
         push_undo_snapshot(preState);
+        committedBands_=std::move(candidateBands);
     }
-
-    committedBands_ = std::move(candidateBands);
-    static_cast<void>(active_chain_state().set_parametric_eq_parameters(*candidateParamsRes.value()));
 
     // Format raw text fields canonically after valid commit
     draftBand_.frequency_text = QString::number(draftBand_.frequency_hz);
-    draftBand_.gain_text = QString::number(draftBand_.gain_db);
+    draftBand_.gain_text = (std::trunc(draftBand_.gain_db) == draftBand_.gain_db ? QString::number(draftBand_.gain_db, 'f', 1) : QString::number(draftBand_.gain_db));
     draftBand_.q_text = QString::number(draftBand_.q);
+    draftBand_.q_text_is_user_input = false;
     draftBand_.shelf_slope_text = QString::number(draftBand_.shelf_slope);
 
     update_response_grid();
     update_validation_state();
     emit changed();
-    request_preview();
+    if(changedParameters)request_preview();
     return true;
 }
 
@@ -931,11 +1057,14 @@ void EqViewModel::cancelDraft()
 
 void EqViewModel::graphDrag(double frequencyVal, double gainVal)
 {
+    if (!std::isfinite(frequencyVal) || !std::isfinite(gainVal)) return;
+    frequencyVal = std::clamp(frequencyVal, kMinFreq, max_frequency_hz());
+    gainVal = std::clamp(gainVal, kMinGain, kMaxGain);
     draftBand_.frequency_hz = frequencyVal;
-    draftBand_.frequency_text = QString::number(frequencyVal);
+    draftBand_.frequency_text = QString::number(frequencyVal, 'g', 12);
     if (gain_applicable()) {
         draftBand_.gain_db = gainVal;
-        draftBand_.gain_text = QString::number(gainVal);
+        draftBand_.gain_text = (std::trunc(gainVal) == gainVal ? QString::number(gainVal, 'f', 1) : QString::number(gainVal));
     }
     update_response_grid();
     update_validation_state();
@@ -944,7 +1073,7 @@ void EqViewModel::graphDrag(double frequencyVal, double gainVal)
 
 void EqViewModel::graphRelease()
 {
-    static_cast<void>(commitDraft());
+    if (!commitDraft() && selectedIndex_ < committedBands_.size()) cancelDraft();
 }
 
 void EqViewModel::adjustSecondaryParameter(int steps, bool shiftPressed)
@@ -962,6 +1091,7 @@ void EqViewModel::adjustSecondaryParameter(int steps, bool shiftPressed)
         newQ = std::clamp(newQ, kMinQ, kMaxQ);
         draftBand_.q = newQ;
         draftBand_.q_text = QString::number(newQ, 'f', 3);
+        draftBand_.q_text_is_user_input = false;
         break;
     }
     case dsp::EqFilterType::LOW_SHELF:
@@ -1041,7 +1171,7 @@ EqViewModel::DraftBand EqViewModel::make_default_band(core::Uuid id) noexcept
         .q = 0.707,
         .shelf_slope = 1.0,
         .frequency_text = QStringLiteral("1000"),
-        .gain_text = QStringLiteral("0"),
+        .gain_text = QStringLiteral("0.0"),
         .q_text = QStringLiteral("0.707"),
         .shelf_slope_text = QStringLiteral("1"),
         .slope_db_per_octave = dsp::SlopeDbPerOctave::DB_12,
@@ -1100,7 +1230,14 @@ void EqViewModel::update_response_grid()
     responseGrid_.clear();
     combinedResponseGrid_.clear();
 
-    const auto selectedBandOpt = make_band_parameters(draftBand_, max_frequency_hz());
+    // Retain the saved nominal centre of an untouched neutral stereo MBEQ
+    // band even when a lower-rate source cannot process that frequency.
+    const bool retainedNeutral = multiband_ && selectedIndex_ < committedBands_.size() &&
+        draftBand_.frequency_hz == band_to_draft(committedBands_[selectedIndex_]).frequency_hz &&
+        draftBand_.frequency_text == band_to_draft(committedBands_[selectedIndex_]).frequency_text &&
+        draftBand_.filter_type == dsp::EqFilterType::BELL &&
+        draftBand_.routing == dsp::EqRouting::STEREO && draftBand_.gain_db == 0.0;
+    const auto selectedBandOpt = make_band_parameters(draftBand_, retainedNeutral ? kMaxFreqCap : max_frequency_hz());
 
     const double minF = kMinFreq;
     const double maxF = max_frequency_hz();
@@ -1184,7 +1321,13 @@ void EqViewModel::update_response_grid()
 
     // A. Selected Band Response
     if (selectedBandOpt) {
-        auto pointsRes = dsp::evaluate_band_response(*selectedBandOpt, uniqueFreqs, current_sample_rate());
+        auto pointsRes = [&] {
+            if (multiband_) {
+                const auto single = dsp::MultiBandEqParameters::create({*selectedBandOpt});
+                if (single) return dsp::evaluate_multiband_eq_response(*single.value(), uniqueFreqs, current_sample_rate());
+            }
+            return dsp::evaluate_band_response(*selectedBandOpt, uniqueFreqs, current_sample_rate());
+        }();
         if (pointsRes) {
             for (const auto& pt : *pointsRes.value()) {
                 QVariantMap pointMap;
@@ -1197,7 +1340,11 @@ void EqViewModel::update_response_grid()
     }
 
     // B. Combined Whole-EQ Response across committed bands (using authoritative DSP API)
-    auto combinedPtsRes = dsp::evaluate_parametric_eq_response(committed_parameters(), uniqueFreqs, current_sample_rate());
+    const auto* multi=multiband_?active_chain_state().parameters_for_instance<dsp::MultiBandEqParameters>(instance_id()):nullptr;
+    if(multiband_&&!multi)return;
+    auto combinedPtsRes = multi
+        ? dsp::evaluate_multiband_eq_response(*multi, uniqueFreqs, current_sample_rate())
+        : dsp::evaluate_parametric_eq_response(committed_parameters(), uniqueFreqs, current_sample_rate());
     if (combinedPtsRes) {
         for (const auto& pt : *combinedPtsRes.value()) {
             QVariantMap pointMap;
@@ -1227,21 +1374,19 @@ EqViewModel::EqStateSnapshot EqViewModel::capture_current_snapshot() const
     };
 }
 
-void EqViewModel::restore_snapshot(const EqStateSnapshot& snapshot)
+bool EqViewModel::restore_snapshot(const EqStateSnapshot& snapshot)
 {
-    committedBands_ = snapshot.bands;
-    auto paramsRes = dsp::ParametricEqParameters::create(committedBands_);
-    Q_ASSERT(paramsRes);
-
-    auto& state = active_chain_state();
-    static_cast<void>(state.set_parametric_eq_parameters(*paramsRes.value()));
-    static_cast<void>(state.set_user_bypass(state.eq_instance_id(), snapshot.bypass));
+    if(snapshot.bands.empty())return false;
+    const auto paramsRes=make_eq_payload(snapshot.bands);
+    if(!paramsRes||!write_eq(*paramsRes.value(),snapshot.bypass))return false;
+    committedBands_=snapshot.bands;
 
     selectedIndex_ = std::min(snapshot.selectedIndex, committedBands_.empty() ? 0U : committedBands_.size() - 1U);
     draftBand_ = band_to_draft(committedBands_[selectedIndex_]);
 
     update_response_grid();
     update_validation_state();
+    return true;
 }
 
 void EqViewModel::update_validation_state()
@@ -1263,7 +1408,12 @@ void EqViewModel::update_validation_state()
         return;
     }
     const double maxF = max_frequency_hz();
-    if (freqVal < kMinFreq || freqVal > maxF) {
+    const bool retainedNeutral = multiband_ && selectedIndex_ < committedBands_.size() &&
+        draftBand_.frequency_hz == band_to_draft(committedBands_[selectedIndex_]).frequency_hz &&
+        draftBand_.frequency_text == band_to_draft(committedBands_[selectedIndex_]).frequency_text &&
+        draftBand_.filter_type == dsp::EqFilterType::BELL &&
+        draftBand_.routing == dsp::EqRouting::STEREO && draftBand_.gain_db == 0.0;
+    if (freqVal < kMinFreq || (freqVal > maxF && !retainedNeutral)) {
         validationField_ = QStringLiteral("frequency");
         validationMessage_ = QString::asprintf("Frequency must be between %.0f Hz and %.0f Hz.", kMinFreq, maxF);
         return;

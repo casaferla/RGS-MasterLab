@@ -4,6 +4,7 @@
 #include <rgsml/core/audio_playback_service.hpp>
 #include <rgsml/core/resource_reference.hpp>
 #include "terminal_source_transport_port.hpp"
+#include "paired_audition_transport_port.hpp"
 
 #include <QObject>
 #include <QString>
@@ -15,10 +16,13 @@
 #include <utility>
 
 namespace rgsml::app {
+namespace internal { class RpDcReviewCoordinator; template<class Service> class RpDehumFiniteTransport; class RpPrivateWindowsReviewPreflight; class RpDehumReviewDecision; }
 
 class PlaybackTransportViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool playbackAvailable READ playback_available NOTIFY playbackChanged)
+    Q_PROPERTY(bool pairedAuditionActive READ paired_audition_active NOTIFY playbackChanged)
+    Q_PROPERTY(QVariantMap pairedAuditionSelector READ paired_audition_selector NOTIFY playbackChanged)
     Q_PROPERTY(QString stateLabel READ state_label NOTIFY playbackChanged)
     Q_PROPERTY(bool isPlaying READ is_playing NOTIFY playbackChanged)
     Q_PROPERTY(bool isPaused READ is_paused NOTIFY playbackChanged)
@@ -85,6 +89,15 @@ public:
     // into a manual SOURCE session, or cleared by a later handoff.
     [[nodiscard]] core::Status detach_private_terminal_source_controls(
         const TerminalSourceTransportPort& expected);
+    // Private paired route: mutually exclusive with M17 and ordinary
+    // PCM; exact owner may detach only after confirmed sink retirement.
+    [[nodiscard]] core::Status bind_private_paired_controls(PairedAuditionTransportPort& gate);
+    [[nodiscard]] core::Status detach_private_paired_controls(const PairedAuditionTransportPort& expected);
+    [[nodiscard]] bool paired_audition_active()const noexcept{return pairGate_!=nullptr;}
+    [[nodiscard]] QVariantMap paired_audition_selector()const{return pairSelector_;}
+    [[nodiscard]] std::optional<core::FrameRange> paired_audition_loop()const noexcept{return pairDisplayLoop_;}
+    [[nodiscard]] bool paired_navigation_available()const noexcept{return pairNavigation_;}
+    [[nodiscard]] core::Status set_paired_audition_loop(core::FrameRange loop);
     using SourceDisplaySnapshot = TerminalSourceTransportPort::DisplaySnapshot;
     // UI-only: NOT an M16 sink-consumption or RealizationId certificate.
     [[nodiscard]] core::Result<SourceDisplaySnapshot>
@@ -101,16 +114,28 @@ public:
     void set_reference_audition_checker(std::function<bool()> checker)
     {referenceAuditionChecker_=std::move(checker);}
     [[nodiscard]] core::Result<core::PlaybackSnapshot> playback_snapshot() const;
+    // Only an actual ordinary PCM transport can supply the SOURCE clock.
+    [[nodiscard]] std::optional<std::uint32_t> linked_activity_source_rate() const noexcept;
 
+    Q_INVOKABLE bool requestPairedAuditionToggle(const QString& owner,const QString& session,const QString& arm);
+    Q_INVOKABLE bool requestPairedAuditionAutomatic(const QString& owner,const QString& session,bool automatic);
     Q_INVOKABLE void playOrResume();
     Q_INVOKABLE void pause();
     Q_INVOKABLE void stop();
 
 signals:
     void playbackChanged();
+    void linkedActivityClockChanged();
 
 private:
+    friend class internal::RpDcReviewCoordinator;
+    template<class Service> friend class internal::RpDehumFiniteTransport;
+    friend class internal::RpPrivateWindowsReviewPreflight;
+    friend class internal::RpDehumReviewDecision;
     void refresh();
+    void refresh_paired();
+    [[nodiscard]] core::Status paired_command(PairedAuditionTransportPort::Request request);
+    [[nodiscard]] bool paired_selector_command(const QString& owner,const QString& session,const QString& arm,std::optional<bool> automatic);
     void publish_failure(const core::Error& error);
     [[nodiscard]] QString format_frames(qint64 frames) const;
 
@@ -121,11 +146,26 @@ private:
     bool sourceDerivedActive_{true};
     TerminalSourceTransportPort* terminalGate_{nullptr};
     std::weak_ptr<const void> terminalLease_;
+    PairedAuditionTransportPort* pairGate_{nullptr};
+    std::weak_ptr<const void> pairLease_;
+    // Private upstream liveness bridge, not a GUI paired port. Only the
+    // stopped-owner adapter binds it to the exact downstream exclusion.
+    std::weak_ptr<const void> downstreamStoppedExclusion_;
+    std::uint64_t downstreamStoppedToken_{0};
+    std::function<bool()> downstreamStoppedReadback_;
+    std::optional<core::FrameRange> pairDisplayLoop_;
+    QVariantMap pairSelector_;
+    bool pairNavigation_{false};
+    bool pairCommandActive_{false};
+    bool pairRefreshActive_{false};
     QTimer refreshTimer_;
     core::PlaybackState state_{core::PlaybackState::NO_SOURCE};
     qint64 positionFrames_{0};
     qint64 durationFrames_{0};
     qint64 sampleRateHz_{0};
+    std::optional<audio::FrameDomainId> linkedPcmDomain_;
+    std::optional<core::PlaybackSnapshot> lastLinkedClock_;
+    std::optional<std::uint32_t> lastLinkedRate_;
     bool playbackAvailable_{false};
     QString errorMessage_;
 };

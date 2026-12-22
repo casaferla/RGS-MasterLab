@@ -5,7 +5,9 @@
 #include <rgsml/core/resource_io.hpp>
 #include <rgsml/core/result.hpp>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
 
 namespace rgsml::audio {
 
@@ -23,12 +25,18 @@ public:
     ~WavReader() noexcept = default;
 
     [[nodiscard]] const WavStreamInfo& info() const noexcept;
+    // Upper bound of the simultaneous native staging PCM and encoded
+    // batch payload of one read_frames call. Excludes allocator overhead,
+    // resource IO, WAV header parsing and the caller-owned destination.
+    [[nodiscard]] std::optional<std::uint64_t> read_payload_scratch_upper_bound(
+        core::FrameCount maximum_read_frames) const noexcept;
     [[nodiscard]] core::Result<core::FrameCount> read_frames(
         core::FrameIndex absoluteStart,
         MutableAudioBufferView destination);
     [[nodiscard]] core::Status close();
 
 private:
+    static constexpr std::int64_t kReadFramesPerBatch=256;
     WavReader(
         std::unique_ptr<core::IResourceReader> source,
         WavStreamInfo info) noexcept;

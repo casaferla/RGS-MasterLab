@@ -7,6 +7,8 @@
 #include <rgsml/core/realization_identity.hpp>
 #include <rgsml/core/result.hpp>
 #include <rgsml/dsp/compressor_parameters.hpp>
+#include <rgsml/dsp/dynamic_eq_parameters.hpp>
+#include <rgsml/dsp/transient_shaper_parameters.hpp>
 #include <rgsml/dsp/module_instance.hpp>
 #include <rgsml/dsp/parametric_eq_parameters.hpp>
 #include <rgsml/dsp/stereo_ms_parameters.hpp>
@@ -14,6 +16,8 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <memory>
+#include <string_view>
 #include <string>
 #include <variant>
 #include <vector>
@@ -26,6 +30,12 @@ namespace rgsml::render {
 
 class RenderRequest;
 class RenderResult;
+namespace linked_activity {class LinkedActivityRenderCapture;}
+struct LinkedDspActivitySidecar final {
+    std::shared_ptr<const linked_activity::LinkedActivityRenderCapture> capture;
+    std::string exact_plan_checksum;
+    std::optional<core::RealizationId> realization_id;
+};
 
 struct CompressorTelemetryBucket final {
     double end_reduction_db{0.0};
@@ -263,12 +273,39 @@ struct StreamingTruePeakLimiterExecutionSignaturePayload final {
                            const StreamingTruePeakLimiterExecutionSignaturePayload&) = default;
 };
 
+// Audio-effective Dynamic EQ identity: UUID and disabled bands deliberately
+// excluded. Ordered active bands retain all controls that shape sound.
+struct DynamicEqBandExecutionSignaturePayload final {
+    rgsml::dsp::DynamicEqFilterType filter_type;
+    rgsml::dsp::EqRouting routing;
+    rgsml::dsp::DynamicEqShape shape;
+    rgsml::dsp::DynamicEqControl control;
+    friend bool operator==(const DynamicEqBandExecutionSignaturePayload&,
+                           const DynamicEqBandExecutionSignaturePayload&)=default;
+};
+struct DynamicEqExecutionSignaturePayload final {
+    std::vector<DynamicEqBandExecutionSignaturePayload> enabled_bands;
+    friend bool operator==(const DynamicEqExecutionSignaturePayload&,
+                           const DynamicEqExecutionSignaturePayload&)=default;
+};
+
+// Frozen M03 sound identity: both amounts, independent of forced UI
+// layout, window/control representation and module UUID.
+struct TransientShaperExecutionSignaturePayload final {
+    double attack_amount_db{};
+    double sustain_amount_db{};
+    friend bool operator==(const TransientShaperExecutionSignaturePayload&,
+                           const TransientShaperExecutionSignaturePayload&)=default;
+};
+
 using ModuleExecutionSignaturePayload = std::variant<
     GainExecutionSignaturePayload,
     ParametricEqExecutionSignaturePayload,
     CompressorExecutionSignaturePayload,
     StereoMsExecutionSignaturePayload,
-    StreamingTruePeakLimiterExecutionSignaturePayload>;
+    StreamingTruePeakLimiterExecutionSignaturePayload,
+    DynamicEqExecutionSignaturePayload,
+    TransientShaperExecutionSignaturePayload>;
 
 struct ModuleExecutionSignature final {
     rgsml::dsp::ModuleInstanceId instance_id;
@@ -291,6 +328,23 @@ public:
     RenderResult& operator=(const RenderResult&) = delete;
     ~RenderResult() = default;
 
+    // Wrap an already materialized full native repair candidate, without a
+    // second render or PCM copy. Geometry only: this is not evidence of
+    // repair consent, source authority, or a MASTER execution signature.
+    [[nodiscard]] static core::Result<RenderResult> wrap_native_prepared_candidate(
+        audio::AudioBuffer&& buffer, audio::AudioFormat expected_format,
+        core::FrameRange expected_range, std::uint64_t predecessor_chain_revision);
+
+    // Runtime repair provenance, NOT consent or persisted reconstruction.
+    // The existing Project serializer cannot silently save this PCM as RAW.
+    [[nodiscard]] bool runtime_restore_candidate() const noexcept {return runtimeRestoreCandidate_;}
+
+    [[nodiscard]] bool adopt_linked_activity(
+        std::unique_ptr<linked_activity::LinkedActivityRenderCapture> capture,
+        std::string_view exact_plan_checksum) noexcept;
+    void bind_linked_activity_realization_id(core::RealizationId id) noexcept;
+    [[nodiscard]] const std::optional<LinkedDspActivitySidecar>& linked_activity_sidecar() const noexcept
+    {return linked_activity_sidecar_;}
     [[nodiscard]] const rgsml::audio::AudioBuffer& buffer() const noexcept;
     [[nodiscard]] rgsml::audio::AudioBufferView view() const noexcept;
     [[nodiscard]] rgsml::core::FrameRange render_window() const noexcept;
@@ -325,6 +379,8 @@ private:
         std::optional<CompressorTelemetrySidecar> compressor_telemetry_sidecar = std::nullopt,
         std::vector<StereoMsStageOutputSidecar> stereo_ms_stage_output_sidecars = {}) noexcept;
 
+    bool runtimeRestoreCandidate_{false};
+    std::optional<LinkedDspActivitySidecar> linked_activity_sidecar_;
     rgsml::audio::AudioBuffer buffer_;
     rgsml::core::FrameRange render_window_;
     rgsml::audio::FrameDomainId frame_domain_id_;

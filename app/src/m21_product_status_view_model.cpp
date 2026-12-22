@@ -1,4 +1,5 @@
 #include "m21_product_status_view_model.hpp"
+#include "internal/m21_development_analysis_projection.hpp"
 #include <QThread>
 #include <QVariantList>
 #include <array>
@@ -117,9 +118,10 @@ QVariantMap M21ProductStatusViewModel::analysis_readouts() const
 
     // Static genuine mean PSD from the authenticated M20 snapshot;
     // preserve physical Hz/power, never guess a normalized band shape.
-    QVariantList spectrum;
-    if(m20Role<evidence.columns.size() &&evidence.columns[m20Role]) {
-        const auto& s=*evidence.columns[m20Role];
+    const auto spectrumFor=[&](std::size_t role){
+        QVariantList spectrum;
+        if(role<evidence.columns.size() &&evidence.columns[role]) {
+        const auto& s=*evidence.columns[role];
         if(s.lifecycle==m21_private::Lifecycle::current &&
            s.generation_token!=0 &&!s.resource_identity.empty() &&
            s.scope_frames>0 &&s.sample_rate_hz>0 &&
@@ -146,7 +148,16 @@ QVariantMap M21ProductStatusViewModel::analysis_readouts() const
             }
             if(!valid)spectrum.clear();
         }
-    }
+        }
+        return spectrum;
+    };
+    QVariantMap spectra;
+    const std::array<const char*,3> roleKeys{{"PREPARED","REFERENCE","PROCESSED"}};
+    for(std::size_t role=0;role<roleKeys.size();++role)
+        spectra.insert(QString::fromLatin1(roleKeys[role]),spectrumFor(role));
+    const auto spectrum=m20Role<roleKeys.size()
+        ?spectra.value(QString::fromLatin1(roleKeys[m20Role])).toList():QVariantList{};
+    released.insert(QStringLiteral("m20PsdByRole"),spectra);
     // Reuse only genuinely measured M20 primary 1/12-octave band
     // energies on the same current Product/source owner. No additional
     // FFT, scope calculation, band-eligibility inference or tonal delta.
@@ -181,6 +192,51 @@ QVariantMap M21ProductStatusViewModel::analysis_readouts() const
             if(!valid)bandEnergy.clear();
         }
     }
+    QVariantMap differences;
+    if(evidence.columns[1]){
+        for(const auto role:std::array<std::size_t,2>{0U,2U}){
+            QVariantList points;
+            if(evidence.columns[role]){
+                for(const auto& p:m21_private::development_band_difference(
+                    *evidence.columns[role],*evidence.columns[1])){
+                    QVariantMap point{{QStringLiteral("hz"),p.hz},{QStringLiteral("db"),p.db}};
+                    points.append(point);
+                }
+            }
+            differences.insert(QString::fromLatin1(roleKeys[role]),points);
+        }
+    }
+    released.insert(QStringLiteral("m20BandDeltaByRole"),differences);
+    QVariantMap distributions;
+    for(std::size_t role=0;role<roleKeys.size();++role){
+        if(!evidence.columns[role]||!m21_private::current_development_scope(*evidence.columns[role]))continue;
+        const auto& h=evidence.columns[role]->correlation_distribution;
+        QVariantList bins;
+        for(const auto n:h.bins)bins.append(QVariant::fromValue(static_cast<qulonglong>(n)));
+        QVariantMap distribution{{QStringLiteral("bins"),bins},
+            {QStringLiteral("valid"),QVariant::fromValue(static_cast<qulonglong>(h.valid_windows))},
+            {QStringLiteral("total"),QVariant::fromValue(static_cast<qulonglong>(h.total_windows))}};
+        distributions.insert(QString::fromLatin1(roleKeys[role]),distribution);
+    }
+    released.insert(QStringLiteral("m20CorrelationByRole"),distributions);
+    QVariantList supplementary;
+    for(std::size_t metric=0;metric<2U;++metric){
+        std::array<m21_private::Cell,3> cells{};
+        for(std::size_t role=0;role<cells.size();++role){
+            if(!evidence.columns[role]||!m21_private::current_development_scope(*evidence.columns[role]))continue;
+            const auto& s=*evidence.columns[role];
+            cells[role]=metric==0U?m21_private::development_plr(s):s.short_term_p50_lufs;
+        }
+        QVariantMap row{{QStringLiteral("key"),metric==0U?QStringLiteral("plr"):QStringLiteral("shortP50")},
+            {QStringLiteral("label"),metric==0U?QStringLiteral("PLR · M16 (dB)"):QStringLiteral("Short-term P50 (LUFS)")},
+            {QStringLiteral("prepared"),released_delta(cells[0])},
+            {QStringLiteral("reference"),released_delta(cells[1])},
+            {QStringLiteral("processed"),released_delta(cells[2])},
+            {QStringLiteral("deltaPrepared"),released_delta(m21_private::development_delta(cells[0],cells[1]))},
+            {QStringLiteral("deltaProcessed"),released_delta(m21_private::development_delta(cells[2],cells[1]))}};
+        supplementary.append(row);
+    }
+    released.insert(QStringLiteral("m21SupplementaryRows"),supplementary);
     released.insert(QStringLiteral("m19"),level);
     released.insert(QStringLiteral("m20"),stereo);
     released.insert(QStringLiteral("m20StaticPsd"),spectrum);

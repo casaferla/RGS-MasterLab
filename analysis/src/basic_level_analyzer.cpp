@@ -58,6 +58,29 @@ core::Result<BasicLevelAnalysisResult> measure_basic_level_scope(
     out.retained_block_union.reserve(s.retained_block_union.size());
     for(const auto& interval:s.retained_block_union)
         out.retained_block_union.push_back({interval.begin,interval.end});
+    // L3-M05 L2 exact same-K-path observations. Never change the
+    // existing L1 M19 gate, TP estimator or the five scalar results.
+    out.short_term_3s_observation_complete=
+        s.short_term_3s_observation_complete;
+    out.short_term_3s_complete_windows=
+        s.short_term_3s_complete_windows;
+    out.short_term_3s_grid100.reserve(
+        s.short_term_3s_grid100.size());
+    for(const auto& reading:s.short_term_3s_grid100)
+        out.short_term_3s_grid100.push_back({
+            static_cast<std::int64_t>(reading.absolute_start_frame),
+            reading.lufs});
+    out.short_term_3s_p50_lufs={
+        s.short_term_3s_type7_p50_lufs,
+        s.short_term_3s_type7_p50_lufs
+            ?BasicLevelValueState::AVAILABLE
+            :!s.short_term_3s_observation_complete
+                ?BasicLevelValueState::NUMERIC_UNDEFINED
+                :s.short_term_3s_complete_windows==0U
+                    ?BasicLevelValueState::INSUFFICIENT_DURATION
+                    :BasicLevelValueState::SILENCE};
+    out.complete_loudness_block_count=s.complete_loudness_block_count;
+    out.final_loudness_block_starts=s.final_loudness_block_starts;
     out.integrated_lufs=BasicLevelValue{
         s.integrated_lufs,loudness_reason(s.loudness_state)};
     out.full_scope_rms_dbfs=mapped(s.full_scope_rms_dbfs);
@@ -71,15 +94,15 @@ core::Result<BasicLevelAnalysisResult> measure_basic_level_scope(
     return R::success(std::move(out));
 }
 
-core::Result<BasicLevelAnalysisResult> measure_basic_level_full_resource(
+core::Result<BasicLevelWithTruePeak> measure_basic_level_and_true_peak_full_resource(
     const audio::AudioBuffer& resource)
 {
-    using R=core::Result<BasicLevelAnalysisResult>;
+    using R=core::Result<BasicLevelWithTruePeak>;
     const auto view=resource.view();
     auto result=measure_basic_level_scope(view,
         view.absolute_start_frame(),view.frame_count(),
         view.timebase().frame_domain_id());
-    if(!result)return result;
+    if(!result)return R::failure(*result.error());
     // Actual canonical M16: source-ordered FIR and final dBTP are
     // imported by one already-existing public method. Never copy the
     // algorithm, override its qualification or fabricate a peak.
@@ -101,7 +124,16 @@ core::Result<BasicLevelAnalysisResult> measure_basic_level_full_resource(
         result.value()->true_peak_db_tp=mapped(
             peak.value()->global_db_tp());
     }
-    return result;
+    return R::success(BasicLevelWithTruePeak{
+        std::move(*result.value()),std::move(*peak.value())});
+}
+core::Result<BasicLevelAnalysisResult> measure_basic_level_full_resource(
+    const audio::AudioBuffer& resource)
+{
+    auto combined=measure_basic_level_and_true_peak_full_resource(resource);
+    using R=core::Result<BasicLevelAnalysisResult>;
+    if(!combined)return R::failure(*combined.error());
+    return R::success(std::move(combined.value()->levels));
 }
 
 } // namespace rgsml::analysis

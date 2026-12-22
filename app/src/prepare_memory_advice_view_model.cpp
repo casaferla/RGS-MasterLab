@@ -6,6 +6,7 @@
 #include <rgsml/dsp/true_peak_limiter_parameters.hpp>
 #include <rgsml/core/frame_time.hpp>
 #include <QMetaObject>
+#include <QThread>
 #include <cmath>
 #include <thread>
 #include <utility>
@@ -612,6 +613,12 @@ void PrepareMemoryAdviceViewModel::cancel_calibration()
         clear_calibration(QStringLiteral("Calibration cancelled · no partial ETA"));
 }
 
+bool PrepareMemoryAdviceViewModel::native_calibration_work_outstanding() const
+{
+    if(QThread::currentThread()!=thread())return true;
+    const std::lock_guard lock(calibrationMutex_);
+    return calibrationWorkerActive_||pendingCalibration_.has_value()||calibrationRunning_;
+}
 bool PrepareMemoryAdviceViewModel::calibrate(double ceiling)
 {
     if(calibrationRunning_ || (calibrationActivityGuard_
@@ -645,6 +652,10 @@ bool PrepareMemoryAdviceViewModel::calibrate(double ceiling)
 void PrepareMemoryAdviceViewModel::calibration_loop()
 {
     for(;;) {
+        struct WorkScope final {
+            std::mutex& mutex;bool& active;bool armed{false};
+            ~WorkScope(){if(armed){const std::lock_guard lock(mutex);active=false;}}
+        } work{calibrationMutex_,calibrationWorkerActive_};
         std::optional<CalibrationJob> job;
         {
             std::unique_lock lock(calibrationMutex_);
@@ -652,6 +663,8 @@ void PrepareMemoryAdviceViewModel::calibration_loop()
                 return stoppingCalibration_ || pendingCalibration_.has_value();
             });
             if(stoppingCalibration_)return;
+            calibrationWorkerActive_=true;
+            work.armed=true;
             job.swap(pendingCalibration_);
         }
         if(!job)continue;

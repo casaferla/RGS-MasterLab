@@ -68,6 +68,7 @@ public:
         calibrationActivityGuard_=std::move(guard);
     }
     [[nodiscard]] bool calibration_running() const noexcept {return calibrationRunning_;}
+    [[nodiscard]] bool native_calibration_work_outstanding() const;
     [[nodiscard]] int calibration_completed_rates() const noexcept {return completedCalibrationRates_;}
     [[nodiscard]] bool calibration_valid() const noexcept {return calibrationValid_;}
     [[nodiscard]] double calibrated_ceiling_db_tp() const noexcept {return calibratedCeiling_;}
@@ -126,7 +127,8 @@ private:
     QVariantList recommendations_;
     QString statusText_;
     bool originalQ0FamilyReady_{false};
-    std::mutex calibrationMutex_;
+    mutable std::mutex calibrationMutex_;
+    bool calibrationWorkerActive_{false}; // calibrationMutex_
     std::condition_variable calibrationWake_;
     std::optional<CalibrationJob> pendingCalibration_;
     std::atomic<std::uint64_t> activeCalibrationSerial_{0};

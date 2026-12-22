@@ -36,12 +36,9 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            // The Reset StudioButton has 32lp implicit height, so a
-            // preferred-only 23lp RowLayout grew from 30 to 31lp as
-            // available window height increased. Lock the SAME actual
-            // 30lp compact-minimum geometry, and explicitly size Reset
-            // to that row. The 4lp gap keeps its bottom separate from
-            // the response graph; no clipping, scroll, or vertical drift.
+            // The user-approved 30lp SPATIAL CONTROL row is unchanged
+            // after moving Reset to the host's fixed 2x2 utility square.
+            // Preserve its 4lp gap and stable compact top-left anchor.
             Layout.minimumHeight: 30
             Layout.preferredHeight: 30
             Layout.maximumHeight: 30
@@ -83,25 +80,6 @@ Item {
                     anchors.fill: parent
                 }
                 Accessible.name: validationFeedbackText.text
-            }
-            StudioButton {
-                objectName: "stereoMsResetButton"
-                text: "Reset to Default"
-                minimumControlWidth: 140
-                Layout.minimumHeight: 30
-                Layout.preferredHeight: 30
-                Layout.maximumHeight: 30
-                enabled: root.viewModel && root.viewModel.available
-                accentColor: root.seaGreen
-                ToolTip.text: "Restore all Stereo Imager parameters to defaults. This does not change the module bypass state."
-                ToolTip.visible: (hovered) && stationaryTooltipDwell2.ready
-                ToolTip.delay: 0
-                StudioTooltipDwell {
-                    id: stationaryTooltipDwell2
-                    anchors.fill: parent
-                }
-                onClicked: if (root.viewModel) root.viewModel.resetToDefault()
-                Accessible.name: "Reset Stereo Imager parameters"
             }
         }
 
@@ -462,6 +440,7 @@ Item {
                         labelText: "WIDTH"
                         unitText: "%"
                         fieldName: "widthPercent"
+                        emptyCommitsZero: true
                         rawText: root.viewModel ? root.viewModel.draftWidthPercent.toFixed(1) : "100.0"
                         viewModel: root.viewModel
                         interactionHint: "WIDTH: 0–200%. Drag vertically or type an exact value; 0% mutes Side. The smallest legal positive Width depends on the current Mid/Side gains. During a drag, unreachable intermediate values retain the last valid value."
@@ -516,6 +495,7 @@ Item {
                         labelText: "LOW WIDTH"
                         unitText: "%"
                         fieldName: "lowBandWidthPercent"
+                        emptyCommitsZero: true
                         interactionHint: "LOW WIDTH: 0–100%. Drag the yellow handle vertically or enter a value; only effective while Mono Bass is active."
                         sliderInteractionHint: "LOW WIDTH 0–100%: control low-frequency Side width without changing the independent Mid/Side gains."
                         deferResponseWhileDragging: true
@@ -557,6 +537,7 @@ Item {
                         labelText: "MID GAIN"
                         unitText: "dB"
                         fieldName: "midGainDb"
+                        emptyCommitsZero: true
                         rawText: root.viewModel ? root.viewModel.midGainDb.toFixed(1) : "0.0"
                         viewModel: root.viewModel
                         interactionHint: "MID GAIN: -12 to +12 dB; edit numerically, Enter to apply, Esc to restore."
@@ -585,6 +566,7 @@ Item {
                         labelText: "SIDE GAIN"
                         unitText: "dB"
                         fieldName: "sideGainDb"
+                        emptyCommitsZero: true
                         rawText: root.viewModel ? root.viewModel.sideGainDb.toFixed(1) : "0.0"
                         viewModel: root.viewModel
                         interactionHint: "SIDE GAIN: -24 to +12 dB; edit numerically, Enter to apply, Esc to restore."

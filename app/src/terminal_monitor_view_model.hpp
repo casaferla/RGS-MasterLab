@@ -22,6 +22,7 @@ class TerminalMonitorViewModel final : public QObject {
     Q_PROPERTY(bool monitorExclusive READ monitor_exclusive NOTIFY changed)
     Q_PROPERTY(bool monitorInstalled READ monitor_installed NOTIFY changed)
     Q_PROPERTY(bool monitorPreparing READ monitor_preparing NOTIFY changed)
+    Q_PROPERTY(bool offlineMasterRendering READ offline_master_rendering NOTIFY changed)
     Q_PROPERTY(bool devicePreparationDeterminate READ device_preparation_determinate NOTIFY changed)
     Q_PROPERTY(double devicePreparationFraction READ device_preparation_fraction NOTIFY changed)
     Q_PROPERTY(QString devicePreparationEta READ device_preparation_eta NOTIFY changed)
@@ -69,6 +70,8 @@ public:
     [[nodiscard]] bool monitor_exclusive() const noexcept;
     [[nodiscard]] bool monitor_installed() const noexcept;
     [[nodiscard]] bool monitor_preparing() const noexcept {return monitorPreparing_;}
+    [[nodiscard]] bool offline_master_rendering() const
+    { return monitorRequested_ && session_->status()==QStringLiteral("RENDERING"); }
     [[nodiscard]] bool device_preparation_determinate() const noexcept;
     [[nodiscard]] double device_preparation_fraction() const noexcept;
     [[nodiscard]] QString device_preparation_eta() const;
@@ -79,6 +82,7 @@ public:
     }
     [[nodiscard]] bool monitor_controllable() const noexcept;
     [[nodiscard]] bool can_prepare() const noexcept;
+    void bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity);
     // Exceptional no-DEVICE fallback: ordinary audible MANUAL always
     // prepares through the single M17 Product control, not Monitor QML.
     [[nodiscard]] bool can_prepare_offline() const noexcept;
@@ -99,9 +103,12 @@ public:
     // Optional app-owned preflight: creates an explicit offline SOURCE
     // provenance for the user-requested MASTER-only action, not playback.
     using OfflineMasterAuthorizer=std::function<core::Status()>;
-    void set_offline_master_authorizer(OfflineMasterAuthorizer authorizer)
+    using OfflineMasterReadiness=std::function<bool()>;
+    void set_offline_master_authorizer(OfflineMasterAuthorizer authorizer,
+        OfflineMasterReadiness readiness={})
     {
         offlineMasterAuthorizer_=std::move(authorizer);
+        offlineMasterReadiness_=std::move(readiness);
         lastCanPrepareOffline_=can_prepare_offline();
         emit changed();
     }
@@ -146,12 +153,17 @@ public:
     // Recompute the actual verified Master audition affordance after an
     // accepted target switch, even when the transport state/clock is unchanged.
     void refresh_install_availability();
+    void refresh_rp_intervention_admission();
 signals:
     void changed();
 private:
     bool report(const core::Status& result);
     bool control(platform::windows::MonitoringTransportRequest request);
     void abort_async_conversion();
+    std::shared_ptr<const std::atomic<bool>> rpInterventionActivity_;
+    [[nodiscard]] bool rp_intervention_active()const noexcept{
+        return rpInterventionActivity_&&rpInterventionActivity_->load(std::memory_order_acquire);
+    }
     bool monitorRequested_{false};
     bool monitorPreparing_{false};
     std::uint64_t monitorSerial_{0};
@@ -174,6 +186,7 @@ private:
     bool lastCanInstall_{false};
     bool lastCanPrepareOffline_{false};
     OfflineMasterAuthorizer offlineMasterAuthorizer_;
+    OfflineMasterReadiness offlineMasterReadiness_;
     InstalledHandoffEligible installedHandoffEligible_;
     InstalledHandoff installedHandoff_;
     ReturnedReady returnedReady_;

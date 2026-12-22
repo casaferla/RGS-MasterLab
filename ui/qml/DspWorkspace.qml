@@ -6,7 +6,10 @@ Rectangle {
     id: root
     objectName: "dspWorkspace"
 
+    property bool globalHistoryHosted: false
     property var adapterModel: null
+    property var autoMatchModel: null
+    property real breathingPhase: 0.72
     // Handles Chain selections consistently whether an editor is docked
     // or already floating, without allocating a duplicate DSP QML editor.
     property var moduleActivationHandler: null
@@ -14,6 +17,7 @@ Rectangle {
     property var dockToggleHandler: null
     property bool hostDetached: false
     property bool errorsInGlobalStatusBar: false
+    property color workspaceAccentColor: "#00C8FF"
     property int selectedModuleIndex: adapterModel ? adapterModel.selectedIndex : 0
     property var gainViewModel: null
     property var eqViewModel: null
@@ -109,8 +113,12 @@ Rectangle {
         DspChainSelector {
             id: realChainSelector
             objectName: "dspChainSelector"
+            globalHistoryHosted: root.globalHistoryHosted
+            autoMatchModel: root.autoMatchModel
+            breathingPhase: root.breathingPhase
             adapterModel: root.adapterModel
             moduleActivationHandler: root.moduleActivationHandler
+            dialogAccentColor: root.workspaceAccentColor
             gainViewModel: root.gainViewModel
             eqViewModel: root.eqViewModel
         }

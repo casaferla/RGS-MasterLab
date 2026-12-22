@@ -3,11 +3,14 @@
 #include "audition_source_selector.hpp"
 #include "compressor_view_model.hpp"
 #include "dsp_chain_adapter_model.hpp"
+#include "dsp_preset_controller.hpp"
 #include "eq_view_model.hpp"
+#include "internal/l3_canonical_ordinary_additions.hpp"
 #include "gain_view_model.hpp"
 #include "gold_selection_view_model.hpp"
 #include "live_spectrum_view_model.hpp"
 #include "mastering_chain_state.hpp"
+#include <rgsml/dsp/multiband_eq_defaults.hpp>
 #include "mastering_preview_controller.hpp"
 #include "playback_transport_view_model.hpp"
 #include <rgsml/analysis/live_spectrum_analyzer.hpp>
@@ -29,9 +32,26 @@
 #include "terminal_product_activation_coordinator.hpp"
 #include "terminal_private_product_session.hpp"
 #include "m18_product_export_view_model.hpp"
+#include "automatch_view_model.hpp"
 #include "m21_product_status_view_model.hpp"
 #include "internal/m21_private_product_analysis_coordinator.hpp"
+// Compile-check L3 Product Qt owner admission in the genuine app target,
+// not an unrelated standalone PreviewController unit target.
+#include "internal/l3_product_qt_owner_admission.hpp"
 #include "internal/m18_product_complete_binding.hpp"
+#include "internal/rp_product_raw_session.hpp"
+#include "internal/rp_private_review_main_host.hpp"
+#include "internal/rp_private_offline_main_host.hpp"
+#include "internal/rp_private_review_product_port.hpp"
+#include "internal/rp_dc_reopen_source_dispatch.hpp"
+#include "internal/rp_dc_audition_entry.hpp"
+#include "rp_dc_analysis_view_model.hpp"
+#include "internal/rp_dehum_h1_projection.hpp"
+#include "rp_dehum_h1_readout_view_model.hpp"
+#include "rp_offline_scan_view_model.hpp"
+#include "overtone_diagnostic_view_model.hpp"
+#include "internal/offline_process_memory.hpp"
+#include "internal/offline_playback_admission.hpp"
 #include "terminal_monitor_view_model.hpp"
 #include "terminal_limiter_state.hpp"
 #include "terminal_limiter_view_model.hpp"
@@ -44,6 +64,8 @@
 
 #include <QGuiApplication>
 #include <QFile>
+#include <QDataStream>
+#include <QTemporaryDir>
 #include <QDateTime>
 #include <QStringList>
 #include <filesystem>
@@ -52,10 +74,13 @@
 #include <QLibraryInfo>
 #include <QUuid>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickWindow>
+#include <QPointer>
 #include <QScreen>
 #include <QQuickItem>
+#include <QVariant>
 #include <QImage>
 #include <QFont>
 #include <QPainter>
@@ -77,6 +102,11 @@
 #include <optional>
 
 namespace {
+
+// Shared fixture geometry at namespace scope avoids MSVC's local constexpr
+// unused-variable diagnostic for constants referenced only inside nested lambdas.
+constexpr qint32 kRpRawEvidenceFrames=48000;
+constexpr qint32 kRpRawEvidencePayloadBytes=kRpRawEvidenceFrames*4;
 
 bool smokeWarningObserved = false;
 
@@ -115,7 +145,7 @@ int main(int argc, char* argv[])
     // research-only ZIP carries this explicit opt-in marker BESIDE its EXE,
     // so Windows double-click of bin/RGSMasterLab.exe exposes P2 without
     // asking a nontechnical tester to provide CLI arguments. Ordinary builds
-    // do not install this marker; they retain the four-module chain.
+    // do not install this marker; their ordinary Product chain is separate.
     // The exact contents avoid accidental enablement from a stray filename.
     QFile researchMarker(QCoreApplication::applicationDirPath()
         + QStringLiteral("/P2_I2_RESEARCH_ONLY.enabled"));
@@ -125,10 +155,74 @@ int main(int argc, char* argv[])
     const bool p2PreviewOptIn = researchBundleOptIn
         || application.arguments().contains(
             QStringLiteral("--rgsml-p2-i2-preview"));
+    const bool rpRawExplicit=application.arguments().contains(
+        QStringLiteral("--rgsml-rp-raw-preview"));
+    const bool rpLegacyDiscard=application.arguments().contains(
+        QStringLiteral("--rgsml-rp-legacy-discard"));
+    // The ordinary Windows Product now retains RAW through the same checked
+    // M18 source/preflight/lease path previously qualified as explicit preview.
+    // No new restoration/correction authority is implied.
+#if defined(_WIN32) && defined(_M_X64)
+    const bool rpRawDefault=!p2PreviewOptIn&&!rpLegacyDiscard;
+#else
+    const bool rpRawDefault=false;
+#endif
+    const bool rpRawPreview=rpRawExplicit||rpRawDefault;
+    if(rpRawExplicit&&rpLegacyDiscard){
+        std::fprintf(stderr,"RP_RAW_STARTUP_MODE_CONFLICT\n");
+        return EXIT_FAILURE;
+    }
+    const bool rpRawEvidence=application.arguments().contains(
+        QStringLiteral("--rgsml-rp-raw-evidence"));
+    const bool rpH1Evidence=application.arguments().contains(
+        QStringLiteral("--rgsml-rp-h1-evidence"));
+    if(rpH1Evidence&&!rpRawEvidence){
+        std::fprintf(stderr,"RP_H1_EVIDENCE_REQUIRES_RAW_EVIDENCE\n");
+        return EXIT_FAILURE;
+    }
+    if(rpRawEvidence&&!rpRawExplicit){
+        std::fprintf(stderr,"RP_RAW_EVIDENCE_REQUIRES_PREVIEW\n");
+        return EXIT_FAILURE;
+    }
+    if(rpRawPreview&&p2PreviewOptIn){
+        std::fprintf(stderr,"RP_RAW_PREVIEW_RESEARCH_P2_CONFLICT\n");
+        return EXIT_FAILURE;
+    }
+    const bool directAutoMatchRequested=application.arguments().contains(
+        QStringLiteral("--rgsml-automatch-direct-product"));
+    const bool legacyAmountRequested=application.arguments().contains(
+        QStringLiteral("--rgsml-automatch-legacy-amount"));
+    if((directAutoMatchRequested&&legacyAmountRequested)||
+       (p2PreviewOptIn&&(directAutoMatchRequested||legacyAmountRequested))){
+        std::fprintf(stderr,"AUTOMATCH_PRODUCT_STARTUP_MODE_CONFLICT\n");
+        return EXIT_FAILURE;
+    }
+    // Explicit recovery access to the prior Amount implementation is
+    // retained independently from the eventual direct Product default.
+    if(legacyAmountRequested){
+        qunsetenv("RGSML_AM_ENDPOINT_DIRECT_TEST");
+        qunsetenv("RGSML_AM_ENDPOINT_BUTTON_TEST");
+        qunsetenv("RGSML_L3_LEGACY_ORDINARY_RECOVERY");
+        qunsetenv("RGSML_L3_EXISTING_INSTANCE_SEARCH");
+        qunsetenv("RGSML_L3_MIXED_ORDINARY_SEARCH");
+        qunsetenv("RGSML_AUTOMATCH_CANONICAL_PREVIEW");
+    }
     const bool p2GuiSmoke = application.arguments().contains(
         QStringLiteral("--rgsml-p2-i2-gui-smoke"));
     if (p2GuiSmoke && !p2PreviewOptIn) {
         std::fprintf(stderr, "P2_I2_GUI_SMOKE_REQUIRES_OPT_IN\n");
+        return EXIT_FAILURE;
+    }
+    // New ordinary Product sessions include the two bypassed manual DSPs.
+    // The historical P2 research bundle keeps its independently qualified
+    // topology; its combined graph is still a separate qualification.
+    const bool manualMatchSmoke=application.arguments().contains(
+        QStringLiteral("--rgsml-manual-match-dsp-smoke"));
+    const bool manualMatchRequested=manualMatchSmoke || application.arguments().contains(
+        QStringLiteral("--rgsml-manual-match-dsps"));
+    const bool manualMatchOptIn=!p2PreviewOptIn;
+    if(manualMatchRequested&&p2PreviewOptIn) {
+        std::fprintf(stderr,"MANUAL_MATCH_DSP_RESEARCH_P2_COMBINATION_NOT_QUALIFIED\n");
         return EXIT_FAILURE;
     }
     // Opt-in CI-only REAL product Main Qt screenshot; never a user render path.
@@ -138,6 +232,15 @@ int main(int argc, char* argv[])
         qInstallMessageHandler(smokeMessageHandler);
     }
 
+    // The local evidence fixture directory outlives every native reader
+    // and PCM owner, including asynchronous waveform/analysis workers.
+    std::unique_ptr<QTemporaryDir> rpEvidenceDirectory;
+    if(rpRawEvidence){
+        rpEvidenceDirectory=std::make_unique<QTemporaryDir>();
+        if(!rpEvidenceDirectory->isValid())return EXIT_FAILURE;
+    }
+    // Outlive the playback service and all Product PCM owners.
+    rgsml::app::internal::RpProductRawSession rpRawSession{rpRawPreview};
     rgsml::analysis::LiveSpectrumAnalyzer spectrumAnalyzer;
     spectrumAnalyzer.start();
 
@@ -177,6 +280,21 @@ int main(int argc, char* argv[])
                 source, std::move(lifetime), realizationId);
         });
     rgsml::ui::WaveformPresentation waveformPresentation;
+    // AutoHeal shares only the immutable SOURCE summary, not the
+    // interactive viewport, region, playhead or seek handler.
+    rgsml::ui::WaveformPresentation autoHealWaveform;
+    QObject::connect(&waveformPresentation,&rgsml::ui::WaveformPresentation::changed,
+        &autoHealWaveform,[&waveformPresentation,&autoHealWaveform]{
+            const auto state=waveformPresentation.state_token();
+            if(waveformPresentation.ready()){
+                const auto summary=waveformPresentation.summary();
+                if(autoHealWaveform.summary()!=summary)autoHealWaveform.publish_ready(summary);
+            }else if(autoHealWaveform.state_token()!=state){
+                if(state==QStringLiteral("BUILDING"))autoHealWaveform.publish_building();
+                else if(state==QStringLiteral("FAILED"))autoHealWaveform.publish_failed(waveformPresentation.status_text());
+                else autoHealWaveform.publish_empty();
+            }
+        });
     rgsml::app::AuditionRegionViewModel auditionRegion{&playbackTransport};
     rgsml::app::SourceWaveformViewModel sourceWaveform{
         &waveformPresentation};
@@ -355,14 +473,33 @@ int main(int argc, char* argv[])
                      moduleRegistry.error()->message().c_str());
         return EXIT_FAILURE;
     }
-    if (p2PreviewOptIn) {
-        moduleRegistry = rgsml::dsp::ModuleRegistry::with_streaming_true_peak_preview(
-            std::move(*moduleRegistry.value()));
+    // Factory capability is independent from actual manual ownership.
+    {
+        moduleRegistry = p2PreviewOptIn
+            ?rgsml::dsp::ModuleRegistry::with_streaming_true_peak_preview(std::move(*moduleRegistry.value()))
+            :rgsml::dsp::ModuleRegistry::with_streaming_true_peak_automatch(std::move(*moduleRegistry.value()));
         if (!moduleRegistry) {
             std::fprintf(stderr, "Research P2 registry opt-in refused: %s\n",
                          moduleRegistry.error()->message().c_str());
             return EXIT_FAILURE;
         }
+    }
+    if(manualMatchOptIn) {
+        moduleRegistry=rgsml::dsp::ModuleRegistry::with_dynamic_eq_offline(
+            std::move(*moduleRegistry.value()));
+        if(!moduleRegistry)return EXIT_FAILURE;
+        moduleRegistry=rgsml::dsp::ModuleRegistry::with_transient_shaper_offline(
+            std::move(*moduleRegistry.value()));
+        if(!moduleRegistry)return EXIT_FAILURE;
+    }
+    // MBEQ is an optional ordinary capability, not a new default node.
+    // The existing PEQ and every primary slot remain unchanged.
+    moduleRegistry=rgsml::dsp::ModuleRegistry::with_multiband_eq(
+        std::move(*moduleRegistry.value()));
+    if(!moduleRegistry) {
+        std::fprintf(stderr,"MBEQ registry bootstrap refused: %s\n",
+            moduleRegistry.error()->message().c_str());
+        return EXIT_FAILURE;
     }
     const auto chainUuid = *rgsml::core::Uuid::parse(QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString()).value();
     const auto gainUuid = *rgsml::core::Uuid::parse(QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString()).value();
@@ -381,8 +518,8 @@ int main(int argc, char* argv[])
         terminalLimiterUuid).value();
     const auto p2InstanceId = *rgsml::dsp::ModuleInstanceId::from_uuid(
         p2Uuid).value();
-    // Product startup: four real DSP nodes, milestone order, M15 safely
-    // bypassed. Historic saved three-node projects restore unchanged.
+    // Create the canonical base first, then extend new ordinary sessions.
+    // Historic saved graphs retain their exact persisted order and sound.
     auto masteringChainStateRes = rgsml::app::MasteringChainState::create_product_default(
         *moduleRegistry.value(), chainUuid, gainInstanceId, eqInstanceId,
         compInstanceId, stereoMsInstanceId);
@@ -412,7 +549,102 @@ int main(int argc, char* argv[])
             return EXIT_FAILURE;
         }
     }
+    if(manualMatchOptIn) {
+        const auto newUuid=[](){
+            return *rgsml::core::Uuid::parse(
+                QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString()).value();
+        };
+        const auto dynamicId=rgsml::dsp::ModuleInstanceId::from_uuid(newUuid());
+        const auto transientId=rgsml::dsp::ModuleInstanceId::from_uuid(newUuid());
+        auto dynamic=rgsml::dsp::DynamicEqParameters::create_default(newUuid());
+        auto transient=rgsml::dsp::TransientShaperParameters::create_default();
+        if(!dynamicId||!transientId||!dynamic||!transient)return EXIT_FAILURE;
+        masteringChainStateRes=rgsml::app::MasteringChainState::with_manual_match_dsps(
+            std::move(*masteringChainStateRes.value()),*dynamicId.value(),
+            std::move(*dynamic.value()),*transientId.value(),std::move(*transient.value()));
+        if(!masteringChainStateRes) {
+            std::fprintf(stderr,"MANUAL_MATCH_DSP_BOOTSTRAP_REFUSED=%s\n",
+                masteringChainStateRes.error()->message().c_str());
+            return EXIT_FAILURE;
+        }
+    }
+    // Explicit screenshot-only bootstrap. A real typed additional
+    // ordinary module is installed before the live owner epoch, never
+    // in the default project or as a synthetic QML adapter.
+    const auto mbeqShotDir=qEnvironmentVariable("RGSML_MBEQ_SCREENSHOT_DIR");
+    const auto mbeqShotCount=qEnvironmentVariableIntValue("RGSML_MBEQ_SCREENSHOT_BANDS");
+    if(!mbeqShotDir.isEmpty()){
+        namespace can=rgsml::app::l3_automatch::canonical;
+        namespace dsp=rgsml::dsp;
+        if((mbeqShotCount!=6&&mbeqShotCount!=32)||p2PreviewOptIn||manualMatchSmoke)return EXIT_FAILURE;
+        const auto newUuid=[](){
+            return *rgsml::core::Uuid::parse(QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString()).value();
+        };
+        auto& base=*masteringChainStateRes.value();
+        const auto instance=dsp::ModuleInstanceId::from_uuid(newUuid());
+        std::vector<dsp::EqBandParameters> bands;
+        for(int i=0;i<mbeqShotCount;++i){
+            const auto t=static_cast<double>(i)/(mbeqShotCount-1);
+            const auto band=dsp::EqBandParameters::create(newUuid(),true,dsp::EqFilterType::BELL,
+                dsp::EqRouting::STEREO,dsp::BellPayload{60.0*std::pow(200.0,t),
+                    1.7*std::sin(12.0*t)-0.25,1.4});
+            if(!band)return EXIT_FAILURE;
+            bands.push_back(*band.value());
+        }
+        const auto payload=dsp::MultiBandEqParameters::create(bands);
+        if(!instance||!payload)return EXIT_FAILURE;
+        const can::OrdinaryAddition add{base.instances().size()-(base.streaming_p2_preview_instance_id()?1U:0U),
+            *instance.value(),std::string(can::multiband_eq_type),*payload.value()};
+        const auto graph=can::stage_ordinary_additions(base.registry_snapshot(),base.chain(),
+            base.execution_bindings(),std::span<const can::OrdinaryAddition>{&add,1});
+        if(!graph)return EXIT_FAILURE;
+        auto staged=base.prepare_ordinary_additions_state(graph->chain,graph->bindings);
+        if(!staged)return EXIT_FAILURE;
+        masteringChainStateRes=std::move(staged);
+    }
+    // Historical explicit screenshot/P2 fixture paths retain their
+    // qualified topology; normal Product bootstrap uses the native bank.
+    if(mbeqShotDir.isEmpty()&&!manualMatchSmoke&&!p2GuiSmoke){
+        const auto newUuid=[](){
+            return *rgsml::core::Uuid::parse(
+                QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString()).value();
+        };
+        std::array<rgsml::core::Uuid,32> ids;
+        for(auto& id:ids)id=newUuid();
+        const auto instance=rgsml::dsp::ModuleInstanceId::from_uuid(newUuid());
+        const auto payload=rgsml::dsp::native_mbeq_neutral(ids);
+        if(!instance||!payload)return EXIT_FAILURE;
+        masteringChainStateRes=rgsml::app::MasteringChainState::with_native_mbeq(
+            std::move(*masteringChainStateRes.value()),*instance.value(),*payload.value());
+        if(!masteringChainStateRes){
+            std::fprintf(stderr,"NATIVE_MBEQ_BOOTSTRAP_REFUSED=%s\n",
+                masteringChainStateRes.error()->message().c_str());
+            return EXIT_FAILURE;
+        }
+    }
     auto masteringChainState = std::move(*masteringChainStateRes.value());
+    if(mbeqShotDir.isEmpty()&&!manualMatchSmoke&&!p2GuiSmoke){
+        const auto nativeId=masteringChainState.native_mbeq_instance_id();
+        const auto nodes=masteringChainState.instances();
+        const auto p2=masteringChainState.streaming_p2_preview_instance_id();
+        const auto* params=nativeId
+            ?masteringChainState.parameters_for_instance<rgsml::dsp::MultiBandEqParameters>(*nativeId):nullptr;
+        const auto terminalCount=p2?2U:1U;
+        const bool positionOk=nativeId&&nodes.size()>=terminalCount&&
+            nodes[nodes.size()-terminalCount].instance_id()==*nativeId&&
+            (!p2||nodes.back().instance_id()==*p2);
+        const auto bypass=nativeId?masteringChainState.is_bypassed(*nativeId):
+            rgsml::core::Result<bool>::failure(rgsml::core::Error{
+                rgsml::core::ErrorCode::InvalidState,"NATIVE_MBEQ_MISSING"});
+        const bool nativeOk=positionOk&&params&&rgsml::dsp::is_native_mbeq_neutral(*params)&&
+            bypass&&*bypass.value()&&!masteringChainState.is_removable_ordinary_addition(*nativeId);
+        if(deploySmoke||!nativeOk)
+            std::fprintf(stdout,"NATIVE_MBEQ_DEFAULT position=%d bands=%zu bypass=%d result=%s\n",
+                positionOk?1:0,params?params->bands().size():std::size_t{0},
+                bypass&&*bypass.value()?1:0,nativeOk?"PASS":"FAIL");
+        if(!nativeOk)return EXIT_FAILURE;
+    }
+
     // M17 has its own real MASTER/TERMINAL DSP segment, distinct from
     // manual Gain/EQ/Compressor/Stereo-M/S and the M16 analysis-only meter.
     // The current Product audition renderer is still SOURCE_PROCESSING_RATE.
@@ -720,7 +952,15 @@ int main(int argc, char* argv[])
                     rgsml::core::ErrorCode::InvalidState,
                     "OFFLINE_MASTER_REQUIRES_CURRENT_MANUAL_CHAIN_REVISION"});
             return auditionSelector.authorize_offline_processed_for_final_master();
+        },
+        [&auditionSelector,&previewController,&masteringChainState] {
+            const auto processed=auditionSelector.processed_realization_snapshot();
+            return processed && previewController.preview_status()==QStringLiteral("READY")
+                && processed->chain_revision()==masteringChainState.chain().revision();
         });
+    QObject::connect(&previewController,&rgsml::app::MasteringPreviewController::changed,
+        &terminalMonitorViewModel,
+        &rgsml::app::TerminalMonitorViewModel::refresh_install_availability);
     // Product-private output rate is now explicitly discoverable but no
     // automatic call or QML sonic activation takes place.
     // A PRIVATE read-only GR presenter. It observes actual Windows-worker
@@ -913,9 +1153,11 @@ int main(int argc, char* argv[])
         });
     // The C++ service must enforce the same exclusivity as the QML button:
     // callers can invoke calibrate() directly when the popup is not shown.
+    const auto rpDcActivity=std::make_shared<std::atomic<bool>>(false);
     prepareRateAdvisor.set_calibration_activity_guard(
-        [&privateProductSession,&privateTerminalRenderer] {
-            return !privateProductSession.monitoring_transaction_active()
+        [&privateProductSession,&privateTerminalRenderer,rpDcActivity] {
+            return !rpDcActivity->load(std::memory_order_acquire)&&
+                !privateProductSession.monitoring_transaction_active()
                 &&privateTerminalRenderer.status()!=QStringLiteral("RENDERING");
         });
     masterOutputRate.set_target_selection_guard(
@@ -968,6 +1210,9 @@ int main(int argc, char* argv[])
                 return rgsml::render::AuditionTarget::PREPARED;
             }
             switch (*target) {
+            case rgsml::app::AuditionTarget::RAW:
+                // No compressor telemetry belongs to RAW. PREPARED here
+                // is the existing non-PROCESSED telemetry suppression.
             case rgsml::app::AuditionTarget::PREPARED:
                 return rgsml::render::AuditionTarget::PREPARED;
             case rgsml::app::AuditionTarget::PROCESSED:
@@ -1028,6 +1273,11 @@ int main(int argc, char* argv[])
         nullptr, &stereoMsViewModel, true,
         &terminalLimiterState, &terminalLimiterViewModel,
         &terminalMonitorViewModel, &previewController};
+
+    if(!p2PreviewOptIn)dspChainAdapterModel.enableProductP2Slot(p2InstanceId);
+
+    rgsml::app::DspPresetController dspPresetController{
+        &masteringChainState,&previewController,&dspChainAdapterModel};
 
     rgsml::app::GoldSelectionViewModel goldSelection{
         &auditionSelector};
@@ -1128,7 +1378,7 @@ int main(int argc, char* argv[])
          &auditionSelector, &goldSelection, &dspChainAdapterModel,
          &projectSession, &stereoMsViewModel, &compressorViewModel,
          &staticTruePeak, &liveTruePeak, &terminalProductActivation,
-         &masterOutputRate](
+         &masterOutputRate,&rpRawSession,rpRawPreview,&playbackTransport](
             const rgsml::core::ResourceReference& source)
                 ->rgsml::core::Status {
             liveTruePeak.invalidate();
@@ -1150,7 +1400,20 @@ int main(int argc, char* argv[])
                     rgsml::core::ErrorCode::InvalidState,
                     "M18_PRODUCT_SOURCE_RATE_MUTATION_REFUSED"});
             auditionRegion.source_committed(*frameCount.value(),*rate.value());
-            auto prepared=auditionSelector.source_committed(source);
+            using Selector=rgsml::app::AuditionSourceSelector;
+            auto* reopen=projectSession.private_rp_reopen_source_dispatch();
+            if(reopen&&!rpRawPreview)
+                return rgsml::core::Status::failure(rgsml::core::Error{
+                    rgsml::core::ErrorCode::InvalidState,"RP_REOPEN_REQUIRES_RAW_PREVIEW"});
+            auto prepared=reopen?
+                reopen->consume(auditionSelector,sourceSelection,source):
+                rpRawPreview?
+                auditionSelector.source_committed(source,nullptr,Selector::RawRetention::retain_immutable,{},
+                    [&rpRawSession,&playbackTransport](const Selector::RawAllocationRequest& request){
+                        return rpRawSession.acquire_current(request,
+                            rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot()));
+                    }):
+                auditionSelector.source_committed(source);
             if(!prepared)return prepared;
             // The terminal M17 device handoff and QML displays may only
             // observe an accepted fresh SOURCE. Consent is never minted here.
@@ -1179,6 +1442,16 @@ int main(int argc, char* argv[])
                 sourceSelection.channel_count());
             return rgsml::core::Status::success();
         });
+    if(rpRawPreview){
+        sourceSelection.set_private_m18_source_candidate_preflight(
+            [&rpRawSession,&playbackTransport,&projectSession,&auditionSelector,&sourceSelection](
+                const rgsml::audio::SourceResource& candidate){
+                if(auto* reopen=projectSession.private_rp_reopen_source_dispatch())
+                    return reopen->preflight(auditionSelector,sourceSelection,candidate);
+                return rpRawSession.preflight_current(candidate,
+                    rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot()));
+            });
+    }
     // M18 Product authority: install once, before QML can issue Export.
     // No SOURCE is selected at startup. The supported seed rate below is
     // only a valid, UNCONSENTED identity; it grants NO right to export.
@@ -1217,6 +1490,44 @@ int main(int argc, char* argv[])
         m18Controllers,m18Fanout};
     rgsml::app::M18ProductExportViewModel m18ExportViewModel{
         m18ExportAction,m18Controllers};
+    // Keep the large native action storage off the Windows main stack,
+    // just as in the actual qualified ViewModel lifecycle fixture.
+    // Writer181 activation candidate. Promotion of this commit requires
+    // successful CI180 Product and changed-path musical qualification.
+    // Explicit legacy recovery remains available; no implicit downgrade
+    // or project migration.
+    constexpr bool directOrdinaryProductDefault=true;
+    const bool directOrdinaryProductCandidate=!p2PreviewOptIn&&!legacyAmountRequested&&
+        (directOrdinaryProductDefault||directAutoMatchRequested);
+    using AutoMatchEngine=rgsml::app::AutoMatchViewModel::EngineComposition;
+#if defined(RGSML_PRODUCT_AUTOMATCH_V2)
+    const auto autoMatchEngine=directOrdinaryProductCandidate?AutoMatchEngine::v2_product:AutoMatchEngine::v1;
+#else
+    constexpr auto autoMatchEngine=AutoMatchEngine::v1;
+#endif
+    const auto offlineProfilePreference=std::make_shared<rgsml::app::offline::ProcessingProfilePreference>();
+    const auto autoMatchOwner=std::make_unique<rgsml::app::AutoMatchViewModel>(
+        m18Controllers,m18Fanout,auditionSelector,goldSelection,nullptr,directOrdinaryProductCandidate,
+        directOrdinaryProductCandidate,autoMatchEngine,offlineProfilePreference);
+    auto& autoMatchViewModel=*autoMatchOwner;
+    autoMatchViewModel.bind_offline_transport(playbackTransport);
+    if(deploySmoke){
+        std::fprintf(stdout,"RP_RAW_PRODUCT_MODE=%s\n",rpRawExplicit?"explicit-preview":rpRawDefault?"guarded-default":"legacy-discard");
+        const auto mode=autoMatchViewModel.endpoint_direct_mode()?"direct":
+            autoMatchViewModel.endpoint_button_mode()?"toggle":"legacy-amount";
+        std::fprintf(stdout,"AUTOMATCH_PRODUCT_STARTUP_MODE=%s\n",mode);
+        std::fprintf(stdout,"AUTOMATCH_PRODUCT_ENGINE=%s\n",autoMatchEngine==AutoMatchEngine::v2_product?"V2":"V1");
+        std::fflush(stdout);
+    }
+    // CI #120 qualified the real canonical owner lifecycle. Clean ordinary
+    // projects now use it by default; exact historic linked owners retain
+    // compatibility, and incompatible graphs never migrate silently.
+    // The explicit canonical preview remains stricter than the default.
+    if(!p2PreviewOptIn){
+        if(qEnvironmentVariableIntValue("RGSML_AUTOMATCH_CANONICAL_PREVIEW")==1)
+            autoMatchViewModel.enable_canonical_product_preview();
+        else autoMatchViewModel.enable_canonical_product_default();
+    }
 
     // M19-M21 use the real M18 Product authority and independent
     // SOURCE / REFERENCE owners. The status envelope remains strictly
@@ -1232,13 +1543,127 @@ int main(int argc, char* argv[])
     // The 250ms owner loop never performs PCM I/O or numerical DSP;
     // each completion is reauthenticated under the current M18 owner.
     // AnalysisReadouts is DEVELOPMENT-only; Phase-6 release stays gated.
+    rgsml::app::internal::RpDcAnalysisCoordinator rpDcCoordinator{
+        auditionSelector,sourceSelection,m18Fanout};
+    rgsml::app::internal::RpDehumH1Coordinator rpH1Coordinator{
+        auditionSelector,sourceSelection,m18Fanout,rpRawSession};
+    autoMatchViewModel.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
+    m18ExportViewModel.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
+    privateTerminalRenderer.bind_rp_diagnostic_activity(rpH1Coordinator.activity_signal());
+    autoMatchViewModel.bind_rp_intervention_activity(rpDcActivity);
+    m18ExportViewModel.bind_rp_intervention_activity(rpDcActivity);
+    privateTerminalRenderer.bind_rp_intervention_activity(rpDcActivity);
+    previewController.bind_rp_intervention_activity(rpDcActivity);
+    terminalMonitorViewModel.bind_rp_intervention_activity(rpDcActivity);
+    terminalProductActivation.bind_rp_intervention_activity(rpDcActivity);
+    const auto rpOfflineScanActivity=std::make_shared<std::atomic<bool>>(false);
     rgsml::app::internal::M21PrivateProductAnalysisCoordinator
         m21AnalysisCoordinator{
             m18Controllers,m18Fanout,auditionSelector,goldSelection,
             m21ProductInbox,m21ProductStatusViewModel,
             [&previewController] {
                 return previewController.published_preview_matches_current_bindings();
-            }};
+            },
+            [&autoMatchViewModel,&rpDcCoordinator,&rpH1Coordinator,rpDcActivity,rpOfflineScanActivity] {
+                return !rpOfflineScanActivity->load(std::memory_order_acquire)&&
+                    !rpDcActivity->load(std::memory_order_acquire)&&
+                    !autoMatchViewModel.busy()&&!rpDcCoordinator.busy()&&!rpH1Coordinator.busy();}};
+    rgsml::app::RpDcAnalysisViewModel rpDcViewModel{rpDcCoordinator,
+        [&autoMatchViewModel,&m21AnalysisCoordinator,&playbackTransport,&m18ExportViewModel,&rpH1Coordinator,rpDcActivity]{
+            return !rpDcActivity->load(std::memory_order_acquire)&&!rpH1Coordinator.busy()&&!autoMatchViewModel.busy()&&!m21AnalysisCoordinator.busy()&&
+                !m18ExportViewModel.export_in_progress()&&
+                rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot());
+        }};
+    // Native intervention composition only. No UI correction or consent
+    // entry until the complete Product admission boundary is qualified.
+    // In particular, do not use transport-idle in this shared predicate:
+    // the existing paired A/B owner must retain admission while playing.
+    rgsml::app::internal::RpDcProductInterventionOwner rpDcIntervention{
+        projectSession,auditionSelector,sourceSelection,m18Fanout,rpRawSession,playbackTransport,
+        [&,rpRawPreview]{
+            return rpRawPreview&&!projectSession.degraded()&&
+                !rpOfflineScanActivity->load(std::memory_order_acquire)&&
+                !projectSession.is_committing_project_open()&&
+                !rpDcCoordinator.busy()&&!rpH1Coordinator.busy()&&!m21AnalysisCoordinator.busy()&&
+                !autoMatchViewModel.busy()&&!autoMatchViewModel.adoption_pending()&&
+                !autoMatchViewModel.transfer_ready()&&!autoMatchViewModel.transfer_listening()&&
+                !m18ExportViewModel.export_in_progress()&&
+                !previewController.native_work_outstanding()&&
+                !terminalProductActivation.rp_intervention_conflict()&&
+                !prepareRateAdvisor.native_calibration_work_outstanding()&&
+                !privateTerminalRenderer.native_work_outstanding()&&
+                privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
+                !privateProductSession.monitoring_transaction_active()&&
+                !terminalMonitorViewModel.monitor_preparing()&&!terminalMonitorViewModel.monitor_cancelling()&&
+                !terminalMonitorViewModel.monitor_exclusive();
+        },rpDcActivity};
+    QTimer rpDcInterventionPollTimer;
+    rpDcInterventionPollTimer.setInterval(125);
+    if(rpRawPreview){
+        QObject::connect(&rpDcInterventionPollTimer,&QTimer::timeout,&application,
+            [&rpDcIntervention,&autoMatchViewModel,&m18ExportViewModel,&terminalMonitorViewModel,
+             rpDcActivity,lastActivity=false]() mutable{
+                if(rpDcIntervention.busy()||rpDcIntervention.review_status().state())
+                    (void)rpDcIntervention.poll();
+                const bool current=rpDcActivity->load(std::memory_order_acquire);
+                if(current!=lastActivity){
+                    lastActivity=current;
+                    autoMatchViewModel.refresh_rp_intervention_admission();
+                    m18ExportViewModel.refresh();
+                    terminalMonitorViewModel.refresh_rp_intervention_admission();
+                }
+            });
+        rpDcInterventionPollTimer.start();
+    }
+    QTimer rpDcPollTimer;
+    rpDcPollTimer.setInterval(125);
+    QObject::connect(&rpDcPollTimer,&QTimer::timeout,&rpDcViewModel,
+        &rgsml::app::RpDcAnalysisViewModel::refresh);
+    rpDcPollTimer.start();
+    rgsml::app::RpDehumH1ReadoutViewModel rpH1Readout{rpH1Coordinator};
+    QTimer rpH1ReadoutTimer;
+    rpH1ReadoutTimer.setInterval(125);
+    if(rpRawPreview){
+        QObject::connect(&rpH1ReadoutTimer,&QTimer::timeout,&rpH1Readout,
+            &rgsml::app::RpDehumH1ReadoutViewModel::refresh);
+        rpH1ReadoutTimer.start();
+    }
+    // Ordinary GUI diagnostic entry. Real transport, project, owner and
+    // resource checks; no synthetic fixture authority or correction path.
+    QPointer<QObject> rpOfflineScanRoot;
+    using OfflineScan=rgsml::app::internal::RpOfflineDiagnosticScan;
+    OfflineScan rpOfflineScan{auditionSelector,sourceSelection,m18Fanout,
+        rpDcCoordinator,rpH1Coordinator,
+        [&]{
+            return rpRawPreview&&!rpRawEvidence&&rpOfflineScanRoot&&
+                rpOfflineScanRoot->property("privateAutoHealOfflineRosterBlocked").isValid()&&
+                !rpOfflineScanRoot->property("privateAutoHealOfflineRosterBlocked").toBool()&&
+                !rpOfflineScanRoot->property("privateAutoHealOfflineRosterReady").toBool()&&
+                !projectSession.degraded()&&!projectSession.is_committing_project_open()&&
+                !rpDcActivity->load(std::memory_order_acquire)&&
+                !m21AnalysisCoordinator.busy()&&!autoMatchViewModel.busy()&&
+                !autoMatchViewModel.adoption_pending()&&!autoMatchViewModel.transfer_ready()&&
+                !autoMatchViewModel.transfer_listening()&&!m18ExportViewModel.export_in_progress()&&
+                !previewController.native_work_outstanding()&&
+                !terminalProductActivation.rp_intervention_conflict()&&
+                !prepareRateAdvisor.native_calibration_work_outstanding()&&
+                !privateTerminalRenderer.native_work_outstanding()&&
+                privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
+                !privateProductSession.monitoring_transaction_active()&&
+                !terminalMonitorViewModel.monitor_preparing()&&!terminalMonitorViewModel.monitor_cancelling()&&
+                !terminalMonitorViewModel.monitor_exclusive()&&
+                rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot());
+        },[&]{
+            return rgsml::app::offline::current_resource_sample_unadjusted(
+                rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot()));
+        },[] {return OfflineScan::Ledger::Clock::now();},rpOfflineScanActivity};
+    rpDcViewModel.set_offline_scan_lock([&rpOfflineScan]{return rpOfflineScan.holds_diagnostics();});
+    rgsml::app::RpOfflineScanViewModel rpOfflineScanViewModel{rpOfflineScan};
+    QTimer rpOfflineScanTimer;
+    rpOfflineScanTimer.setInterval(125);
+    QObject::connect(&rpOfflineScanTimer,&QTimer::timeout,&rpOfflineScanViewModel,
+        &rgsml::app::RpOfflineScanViewModel::refresh);
+    if(rpRawPreview&&!rpRawEvidence)rpOfflineScanTimer.start();
     QTimer m21AnalysisPollTimer;
     m21AnalysisPollTimer.setInterval(250);
     QObject::connect(&m21AnalysisPollTimer,&QTimer::timeout,
@@ -1246,10 +1671,21 @@ int main(int argc, char* argv[])
             m21AnalysisCoordinator.tick();
         });
     m21AnalysisPollTimer.start();
-    // PO: the three analysis panels precede Master Audition in the VISUAL
-    // selector; real numeric publication still requires Phase-6 Product gates.
+    QTimer rpRawCollectionTimer;
+    if(rpRawPreview){
+        rpRawCollectionTimer.setInterval(250);
+        QObject::connect(&rpRawCollectionTimer,&QTimer::timeout,&application,
+            [&rpRawSession]{(void)rpRawSession.collect();});
+        rpRawCollectionTimer.start();
+    }
+    // Master listening is a service behind M17 and Main transport, not a
+    // separate Product selector row. Keep native monitor ownership intact.
+    dspChainAdapterModel.setLegacyMonitorRowVisible(false);
+    // Real numeric publication still requires Phase-6 Product gates.
     dspChainAdapterModel.bindAnalysisStatusViewModel(
         &m21ProductStatusViewModel);
+    dspChainAdapterModel.bindLinkedEditorPreviewController(&previewController);
+    dspChainAdapterModel.bindLinkedEditorActivity(&auditionSelector,&playbackTransport);
     // All these signals are QUEUED: the full Product mutation has
     // finished before we reconcile the three independent measurements.
     // Reauthenticate cache first, THEN refresh QML, instead of showing
@@ -1391,10 +1827,10 @@ int main(int argc, char* argv[])
         });
     QObject::connect(
         &auditionRegion,
-        &rgsml::app::AuditionRegionViewModel::changed,
+        &rgsml::app::AuditionRegionViewModel::presentationChanged,
         &waveformPresentation,
         [&auditionRegion, &waveformPresentation] {
-            waveformPresentation.set_displayed_region(auditionRegion.region());
+            waveformPresentation.set_displayed_region(auditionRegion.display_region());
         });
     QObject::connect(
         &waveformPresentation,
@@ -1403,10 +1839,35 @@ int main(int argc, char* argv[])
         [&waveformPresentation, &auditionRegion] {
             auditionRegion.set_waveform_ready(waveformPresentation.ready());
         });
+    // Dormant until an independently authorized native review is supplied.
+    // No UI installation entry or authority provider is registered.
+    rgsml::app::internal::RpPrivateReviewProductPort privateReviewPort;
+    rgsml::app::OvertoneDiagnosticViewModel overtoneDiagnostic{
+        [&]{
+            return rpOfflineScanRoot&&
+                !rpOfflineScanRoot->property("privateAutoHealOfflineRosterBlocked").toBool()&&
+                !rpOfflineScan.busy()&&!rpDcActivity->load(std::memory_order_acquire)&&
+                !rpDcCoordinator.busy()&&!rpH1Coordinator.busy()&&!autoMatchViewModel.busy()&&
+                !m21AnalysisCoordinator.busy()&&!m18ExportViewModel.export_in_progress()&&
+                !projectSession.is_committing_project_open()&&!previewController.native_work_outstanding()&&
+                !terminalMonitorViewModel.monitor_exclusive()&&
+                rgsml::app::offline::transport_idle_for_concurrency(playbackTransport.playback_snapshot());
+        }};
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("overtoneDiagnosticViewModel"),&overtoneDiagnostic);
+    engine.rootContext()->setContextProperty(QStringLiteral("privateReviewProductPort"),&privateReviewPort);
     engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
     engine.rootContext()->setContextProperty(
+        QStringLiteral("rpDcAnalysisViewModel"),&rpDcViewModel);
+    engine.rootContext()->setContextProperty(QStringLiteral("rpOfflineScanViewModel"),
+        static_cast<QObject*>(rpRawPreview&&!rpRawEvidence?&rpOfflineScanViewModel:nullptr));
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("rpDehumH1ReadoutViewModel"),
+        static_cast<QObject*>(rpRawPreview?&rpH1Readout:nullptr));
+    engine.rootContext()->setContextProperty(
         QStringLiteral("m18ProductExportViewModel"),&m18ExportViewModel);
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("autoMatchViewModel"),&autoMatchViewModel);
     // Real Product-backed M19/M20/M21 readiness only. This QML
     // context never certifies Phase-6 or exposes synthetic/demo numbers.
     engine.rootContext()->setContextProperty(
@@ -1428,6 +1889,8 @@ int main(int argc, char* argv[])
     engine.rootContext()->setContextProperty(
         QStringLiteral("sourceWaveform"),
         &waveformPresentation);
+    engine.rootContext()->setContextProperty(
+        QStringLiteral("autoHealWaveform"),&autoHealWaveform);
     engine.rootContext()->setContextProperty(
         QStringLiteral("referenceWaveform"),
         &referenceWaveformPresentation);
@@ -1483,6 +1946,8 @@ int main(int argc, char* argv[])
         QStringLiteral("dspChainAdapterModel"),
         &dspChainAdapterModel);
     engine.rootContext()->setContextProperty(
+        QStringLiteral("dspPresetController"),&dspPresetController);
+    engine.rootContext()->setContextProperty(
         QStringLiteral("truePeakStatic"), &staticTruePeak);
     engine.rootContext()->setContextProperty(
         QStringLiteral("truePeakLive"), &liveTruePeak);
@@ -1507,12 +1972,513 @@ int main(int argc, char* argv[])
         &QCoreApplication::quit,
         Qt::QueuedConnection);
     engine.loadFromModule("Rgsml.Ui", "Main");
+    if(!engine.rootObjects().isEmpty()&&!privateReviewPort.set_root(*engine.rootObjects().first()))
+        return EXIT_FAILURE;
+    if(!engine.rootObjects().isEmpty())rpOfflineScanRoot=engine.rootObjects().first();
+
+    // Explicit, local Windows evidence harness. Requires a usable native
+    // output device; never counted as a headless CI or formal audio proof.
+    // No playback, project save or external source mutation.
+    if(rpRawEvidence){
+        if(engine.rootObjects().isEmpty())return EXIT_FAILURE;
+        auto* evidenceWindow=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if(!evidenceWindow)return EXIT_FAILURE;
+        const auto evidenceShotDir=qEnvironmentVariable("RGSML_RP_H1_PHYSICAL_SHOT_DIR");
+        QTimer::singleShot(0,&application,[&application,&sourceSelection,&auditionSelector,&rpRawSession,&rpEvidenceDirectory,
+            evidenceWindow,evidenceShotDir,&rpH1Readout,
+            rpH1Evidence,&rpH1Coordinator,&rpDcCoordinator,&m21AnalysisCoordinator,&m18Fanout,
+            &autoMatchViewModel,&m18ExportViewModel,&playbackTransport,&privateTerminalRenderer,&privateProductSession,&terminalMonitorViewModel,rpDcActivity]{
+            const auto& directory=*rpEvidenceDirectory;
+            const auto createWav=[&](const QString& name,qint16 left,qint16 right){
+                const auto path=directory.filePath(name);
+                QFile file(path);
+                if(!file.open(QIODevice::WriteOnly|QIODevice::NewOnly))return QString{};
+                QDataStream out(&file);
+                out.setByteOrder(QDataStream::LittleEndian);
+                if(out.writeRawData("RIFF",4)!=4)return QString{};
+                out<<quint32(36+kRpRawEvidencePayloadBytes);
+                if(out.writeRawData("WAVEfmt ",8)!=8)return QString{};
+                out<<quint32(16)<<quint16(1)<<quint16(2)<<quint32(48000)
+                   <<quint32(192000)<<quint16(4)<<quint16(16);
+                if(out.writeRawData("data",4)!=4)return QString{};
+                out<<quint32(kRpRawEvidencePayloadBytes);
+                for(qint32 i=0;i<kRpRawEvidenceFrames;++i)out<<left<<right;
+                if(out.status()!=QDataStream::Ok||!file.flush())return QString{};
+                file.close();return path;
+            };
+            const auto verify=[&](const auto& raw,const auto& prepared,qint16 left,qint16 right){
+                if(!raw||!raw->pcm||!prepared)return false;
+                const auto a=raw->pcm->view(),b=prepared->view();
+                if(a.format()!=b.format()||a.format().sample_rate().value()!=48000||
+                   a.format().channel_count()!=2||a.frame_count().value()!=kRpRawEvidenceFrames||
+                   b.frame_count().value()!=kRpRawEvidenceFrames)return false;
+                for(std::size_t channel=0;channel<2;++channel){
+                    const auto x=a.channel(channel),y=b.channel(channel);
+                    if(!x||!y)return false;
+                    const auto target=static_cast<double>(channel==0?left:right)/32768.0;
+                    for(std::size_t i=0;i<x.value()->size();++i)
+                        if((*x.value())[i]!=target||(*y.value())[i]!=target)return false;
+                }
+                return true;
+            };
+            const auto reportMemory=[](const char* stage){
+                const auto memory=rgsml::app::offline::observe_process_memory();
+                if(memory)std::fprintf(stdout,"RP_RAW_PROCESS_MEMORY %s working_set=%llu private_commit=%llu\n",
+                    stage,static_cast<unsigned long long>(memory->working_set),
+                    static_cast<unsigned long long>(memory->private_commit));
+            };
+            if(!directory.isValid()){application.exit(EXIT_FAILURE);return;}
+            const auto first=createWav(QStringLiteral("rp-evidence-first.wav"),1024,-2048);
+            const auto second=createWav(QStringLiteral("rp-evidence-second.wav"),3072,-4096);
+            if(first.isEmpty()||second.isEmpty()){application.exit(EXIT_FAILURE);return;}
+            reportMemory("before");
+            sourceSelection.selectSource(QUrl::fromLocalFile(first));
+            auto oldRaw=auditionSelector.raw_source_snapshot();
+            auto oldPrepared=auditionSelector.prepared_realization_snapshot();
+            const bool firstOk=sourceSelection.has_source()&&sourceSelection.error_message().isEmpty()&&
+                verify(oldRaw,oldPrepared,1024,-2048)&&rpRawSession.outstanding()==2;
+            std::fprintf(stdout,"RP_RAW_ACTUAL_FIRST=%s\n",firstOk?"PASS":"FAIL");
+            reportMemory("first");
+            if(!firstOk){
+                std::fprintf(stderr,"RP_RAW_SOURCE_OPEN_ERROR=%s\n",
+                    sourceSelection.error_message().toUtf8().constData());
+                application.exit(EXIT_FAILURE);return;
+            }
+            sourceSelection.selectSource(QUrl::fromLocalFile(second));
+            const auto newRaw=auditionSelector.raw_source_snapshot();
+            const auto newPrepared=auditionSelector.prepared_realization_snapshot();
+            const bool replaced=sourceSelection.has_source()&&sourceSelection.error_message().isEmpty()&&
+                newRaw&&oldRaw&&newRaw->pcm!=oldRaw->pcm&&
+                verify(newRaw,newPrepared,3072,-4096)&&verify(oldRaw,oldPrepared,1024,-2048)&&
+                rpRawSession.outstanding()>=4;
+            std::fprintf(stdout,"RP_RAW_ACTUAL_REPLACEMENT=%s\n",replaced?"PASS":"FAIL");
+            reportMemory("retained-old");
+            oldRaw.reset();oldPrepared.reset();
+            const auto collected=rpRawSession.collect();
+            std::fprintf(stdout,"RP_RAW_COLLECTION released=%zu remaining=%zu\n",collected,rpRawSession.outstanding());
+            reportMemory("after-collection");
+            std::fflush(stdout);
+            if(!replaced||!rpH1Evidence){
+                application.exit(replaced?EXIT_SUCCESS:EXIT_FAILURE);return;
+            }
+            // The real Product emits queued M18 reconciliation on SOURCE,
+            // preview and project changes. Do not start a diagnostic on
+            // the transitional epoch or count a retiring old RAW charge
+            // as its baseline. Wait on the owner event loop for the same
+            // replacement tap and three consecutive stable snapshots.
+            if(!evidenceShotDir.isEmpty()){
+                evidenceWindow->setWidth(1184);evidenceWindow->setHeight(688);
+                auto* panel=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
+                if(!panel){application.exit(EXIT_FAILURE);return;}
+                panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            }
+            using H1Job=rgsml::app::internal::RpDehumH1SnapshotJob;
+            auto* settleTimer=new QTimer(&application);
+            settleTimer->setInterval(125);
+            QObject::connect(settleTimer,&QTimer::timeout,&application,
+                [settleTimer,&application,&sourceSelection,&auditionSelector,&rpRawSession,&m18Fanout,
+                 &rpH1Coordinator,&rpDcCoordinator,&m21AnalysisCoordinator,&autoMatchViewModel,
+                 &m18ExportViewModel,&playbackTransport,&privateTerminalRenderer,&privateProductSession,
+                 &terminalMonitorViewModel,evidenceWindow,evidenceShotDir,&rpH1Readout,
+                 newPrepared,newRaw,verify,rpDcActivity,previous=std::optional<H1Job>{},stable=0,settleAttempts=0]() mutable{
+                (void)rpRawSession.collect();
+                const auto snapshot=H1Job::capture(auditionSelector,sourceSelection,m18Fanout,1U,
+                    newPrepared->view().absolute_range());
+                const auto raw=auditionSelector.raw_source_snapshot();
+                const bool sameTap=raw&&raw->pcm==newRaw->pcm&&
+                    auditionSelector.prepared_realization_snapshot()==newPrepared;
+                const auto mismatch=previous?previous->owner_mismatch(auditionSelector,sourceSelection,m18Fanout,1U):1U;
+                if(snapshot&&sameTap&&rpRawSession.outstanding()==2U){
+                    stable=mismatch==0?stable+1:1;
+                }else stable=0;
+                previous=snapshot;
+                if(stable<3){
+                    if(++settleAttempts<80)return;
+                    settleTimer->stop();
+                    std::fprintf(stdout,"RP_H1_SETTLE=FAIL mismatch=%u same_tap=%u outstanding=%zu\n",
+                        mismatch,sameTap?1U:0U,rpRawSession.outstanding());
+                    application.exit(EXIT_FAILURE);return;
+                }
+                settleTimer->stop();
+                settleTimer->deleteLater();
+                std::fprintf(stdout,"RP_H1_SETTLE=PASS attempts=%d outstanding=%zu\n",
+                    settleAttempts+1,rpRawSession.outstanding());
+            // Explicit physical diagnostic fixture only. Frequencies and
+            // support below are test inputs, not Product policy/defaults.
+            const bool idle=rgsml::app::offline::transport_idle_for_concurrency(
+                playbackTransport.playback_snapshot());
+            const bool admitted=!rpDcActivity->load(std::memory_order_acquire)&&
+                !rpDcCoordinator.busy()&&!m21AnalysisCoordinator.busy()&&
+                !autoMatchViewModel.busy()&&!autoMatchViewModel.adoption_pending()&&
+                !autoMatchViewModel.transfer_ready()&&!autoMatchViewModel.transfer_listening()&&
+                !m18ExportViewModel.export_in_progress()&&
+                !privateTerminalRenderer.native_work_outstanding()&&
+                privateTerminalRenderer.status()!=QStringLiteral("RENDERING")&&
+                !privateProductSession.monitoring_transaction_active()&&
+                !terminalMonitorViewModel.monitor_preparing()&&!terminalMonitorViewModel.monitor_cancelling();
+            const auto baseline=rpRawSession.outstanding();
+            const std::array<double,2> requested{50.0,60.0};
+            using L=rgsml::app::offline::ResourceLedger;
+            const auto sample=rgsml::app::offline::current_resource_sample_unadjusted(idle);
+            if(!newPrepared||!rpH1Coordinator.start(newPrepared->view().absolute_range(),65536,
+                requested,admitted,idle,rgsml::app::offline::ProcessingProfile::balanced,true,
+                sample,L::Clock::now())){
+                std::fprintf(stdout,"RP_H1_ACTUAL_ADMISSION=REFUSED\n");
+                application.exit(EXIT_FAILURE);return;
+            }
+            auto* timer=new QTimer(&application);
+            timer->setInterval(125);
+            QObject::connect(timer,&QTimer::timeout,&application,
+                [timer,&application,&rpH1Coordinator,&rpRawSession,&auditionSelector,&playbackTransport,
+                 evidenceWindow,evidenceShotDir,&rpH1Readout,
+                 newPrepared,newRaw,baseline,verify,ticks=0,settleTicks=0,timedOut=false,drainTicks=0]() mutable{
+                    const bool stillIdle=rgsml::app::offline::transport_idle_for_concurrency(
+                        playbackTransport.playback_snapshot());
+                    (void)rpH1Coordinator.poll(stillIdle);
+                    if(rpH1Coordinator.busy()){
+                        if(!timedOut&&++ticks<240)return;
+                        if(!timedOut){
+                            timedOut=true;
+                            const auto progress=rpH1Coordinator.worker_progress();
+                            std::fprintf(stdout,"RP_H1_TIMEOUT state=%u stage=%u started=%u finished=%u idle=%u outstanding=%zu baseline=%zu\n",
+                                static_cast<unsigned>(rpH1Coordinator.state()),progress.stage,progress.started,progress.finished,
+                                stillIdle?1U:0U,rpRawSession.outstanding(),baseline);
+                            rpH1Coordinator.discard(); // request cooperative cancellation, not completed release
+                            std::fflush(stdout);
+                            return;
+                        }
+                        if(++drainTicks<240)return;
+                    }
+                    if(timedOut){
+                        const auto progress=rpH1Coordinator.worker_progress();
+                        std::fprintf(stdout,"RP_H1_TIMEOUT_DRAIN=%s stage=%u started=%u finished=%u outstanding=%zu baseline=%zu\n",
+                            !rpH1Coordinator.busy()&&rpRawSession.outstanding()==baseline?"PASS":"FAIL",
+                            progress.stage,progress.started,progress.finished,rpRawSession.outstanding(),baseline);
+                    }
+                    if(!evidenceShotDir.isEmpty()&&rpH1Coordinator.current()&&stillIdle&&settleTicks++<3){
+                        rpH1Readout.refresh();
+                        return; // settle real QML/framebuffer without nested event loop
+                    }
+                    timer->stop();
+                    const auto projection=rgsml::app::internal::RpDehumH1Projection::from_current(rpH1Coordinator);
+                    const auto receipt=rpH1Coordinator.current_batch_receipt();
+                    const bool measured=!timedOut&&projection&&receipt&&receipt->reconciled()&&receipt->jobs==2U&&
+                        projection->scope().region==newPrepared->view().absolute_range()&&
+                        projection->frequency_count()==2U&&
+                        auditionSelector.prepared_realization_snapshot()==newPrepared&&
+                        verify(newRaw,newPrepared,3072,-4096)&&rpRawSession.outstanding()==baseline+1U;
+                    if(receipt)std::fprintf(stdout,"RP_H1_BATCH jobs=%u submitted=%u companion_completed=%u inline=%u\n",
+                        static_cast<unsigned>(receipt->jobs),static_cast<unsigned>(receipt->submitted),
+                        static_cast<unsigned>(receipt->companion_completed),static_cast<unsigned>(receipt->inline_completed));
+                    bool guiOk=true;
+                    if(!evidenceShotDir.isEmpty()){
+                        auto* panel=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
+                        auto* status=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Status"));
+                        auto* measurement=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Measurement"));
+                        auto* insight=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
+                        auto* insightStatus=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightStatus"));
+                        const auto findVisual=[](auto&& self,QQuickItem* item,const QString& name)->QQuickItem*{
+                            if(!item)return nullptr;
+                            if(item->objectName()==name)return item;
+                            for(auto* child:item->childItems())
+                                if(auto* found=self(self,child,name))return found;
+                            return nullptr;
+                        };
+                        auto* humIndicator=findVisual(findVisual,evidenceWindow->contentItem(),QStringLiteral("autoHealIndicator_HUM"));
+                        auto* dcContext=evidenceWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightContext"));
+                        QVariant geometry;
+                        const auto image=evidenceWindow->grabWindow();
+                        const bool saved=!image.isNull()&&image.save(
+                            evidenceShotDir+QStringLiteral("/minimum-autoheal-h1-measured.png"),"PNG");
+                        guiOk=measured&&stillIdle&&saved&&panel&&status&&measurement&&
+                            evidenceWindow->width()==1184&&evidenceWindow->height()==688&&
+                            status->isVisible()&&measurement->isVisible()&&
+                            insight&&insightStatus&&insight->isVisible()&&insightStatus->isVisible()&&
+                            insight->property("source").toUrl().fileName()==QStringLiteral("DH-01.svg")&&
+                            insightStatus->property("text").toString()==QStringLiteral("HUM · OBSERVATION")&&
+                            humIndicator&&humIndicator->isVisible()&&
+                            humIndicator->property("activity").toString()==QStringLiteral("inactive")&&
+                            dcContext&&!dcContext->isVisible()&&
+                            status->property("text").toString()==rpH1Readout.status_text()&&
+                            measurement->property("text").toString()==rpH1Readout.measurement_text()&&
+                            !rpH1Readout.measurement_text().isEmpty()&&
+                            QMetaObject::invokeMethod(panel,"verifyAmountLayout",Q_RETURN_ARG(QVariant,geometry))&&geometry.toBool();
+                        std::fprintf(stdout,"RP_H1_MEASURED_GUI_LAYOUT=%s\n",guiOk?"PASS":"FAIL");
+                    }
+                    std::fprintf(stdout,"RP_H1_FINAL state=%u busy=%u projection=%u receipt=%u idle=%u outstanding=%zu baseline=%zu\n",
+                        static_cast<unsigned>(rpH1Coordinator.state()),rpH1Coordinator.busy()?1U:0U,
+                        projection?1U:0U,receipt?1U:0U,stillIdle?1U:0U,rpRawSession.outstanding(),baseline);
+                    std::fprintf(stdout,"RP_H1_STALE_MASK=%u\n",rpH1Coordinator.stale_reason());
+                    rpH1Coordinator.discard();
+                    const bool released=!rpH1Coordinator.busy()&&rpRawSession.outstanding()==baseline;
+                    std::fprintf(stdout,"RP_H1_ACTUAL_PREPARED=%s\n",measured?"PASS":"FAIL");
+                    std::fprintf(stdout,"RP_H1_ACTUAL_RESOURCE_RELEASE=%s\n",released?"PASS":"FAIL");
+                    std::fflush(stdout);
+                    application.exit(measured&&released&&guiOk?EXIT_SUCCESS:EXIT_FAILURE);
+                });
+            timer->start();
+            });
+            settleTimer->start();
+        });
+    }
 
     // An explicit real-Main M17/M18 geometry probe must run its delayed
     // physical-layout checks, not exit through the zero-delay deploy smoke.
-    if (deploySmoke && !p2GuiSmoke && !m17MainEvidence
-        && !engine.rootObjects().isEmpty()) {
+    const auto h1LayoutDir=qEnvironmentVariable("RGSML_RP_H1_LAYOUT_DIR");
+    const bool h1LayoutSmoke=deploySmoke&&rpRawPreview&&!rpRawEvidence&&!h1LayoutDir.isEmpty();
+    if(h1LayoutSmoke){
+        if(engine.rootObjects().isEmpty())return EXIT_FAILURE;
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if(!window)return EXIT_FAILURE;
+        window->setWidth(1184);window->setHeight(688);
+        QTimer::singleShot(400,&application,[window,&application,&rpH1Readout,h1LayoutDir]{
+            auto* panel=window->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
+            if(!panel){application.exit(EXIT_FAILURE);return;}
+            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            QEventLoop settle;QTimer::singleShot(350,&settle,&QEventLoop::quit);settle.exec();
+            QVariant check;
+            auto* status=window->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Status"));
+            auto* measurement=window->findChild<QQuickItem*>(QStringLiteral("rpDehumH1Measurement"));
+            auto* insight=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
+            auto* insightStatus=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightStatus"));
+            auto* dcContext=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightContext"));
+            const auto findVisual=[](auto&& self,QQuickItem* item,const QString& name)->QQuickItem*{
+                if(!item)return nullptr;
+                if(item->objectName()==name)return item;
+                for(auto* child:item->childItems())
+                    if(auto* found=self(self,child,name))return found;
+                return nullptr;
+            };
+            auto* humIndicator=findVisual(findVisual,window->contentItem(),QStringLiteral("autoHealIndicator_HUM"));
+            auto* dcIndicator=findVisual(findVisual,window->contentItem(),QStringLiteral("autoHealIndicator_DC"));
+            const auto shot=window->grabWindow();
+            const bool saved=!shot.isNull()&&shot.save(h1LayoutDir+QStringLiteral("/minimum-autoheal-h1-idle.png"),"PNG");
+            const bool sizeOk=window->width()==1184&&window->height()==688;
+            const bool statusOk=status&&status->isVisible()&&
+                status->property("text").toString()==rpH1Readout.status_text();
+            const bool measurementOk=measurement&&!measurement->isVisible();
+            const bool insightOk=insight&&!insight->isVisible()&&insight->property("source").toUrl().isEmpty();
+            const bool insightStatusOk=insightStatus&&insightStatus->isVisible()&&
+                insightStatus->property("text").toString()==QStringLiteral("Unavailable");
+            const bool contextOk=dcContext&&!dcContext->isVisible();
+            const bool lampsOk=humIndicator&&dcIndicator&&humIndicator->isVisible()&&dcIndicator->isVisible()&&
+                humIndicator->property("activity").toString()==QStringLiteral("inactive")&&
+                dcIndicator->property("activity").toString()==QStringLiteral("inactive");
+            const bool geometryOk=QMetaObject::invokeMethod(panel,"verifyAmountLayout",Q_RETURN_ARG(QVariant,check))&&check.toBool();
+            std::fprintf(stdout,"RP_H1_IDLE_DETAIL size=%d status=%d measurement=%d diagram=%d insight_status=%d context=%d lamps=%d geometry=%d saved=%d hum_found=%d dc_found=%d\n",
+                sizeOk?1:0,statusOk?1:0,measurementOk?1:0,insightOk?1:0,insightStatusOk?1:0,
+                contextOk?1:0,lampsOk?1:0,geometryOk?1:0,saved?1:0,humIndicator?1:0,dcIndicator?1:0);
+            const bool ok=sizeOk&&statusOk&&measurementOk&&insightOk&&insightStatusOk&&contextOk&&lampsOk&&geometryOk&&saved;
+            std::fprintf(stdout,"RP_H1_IDLE_GUI_LAYOUT=%s\n",ok?"PASS":"FAIL");
+            application.exit(ok?EXIT_SUCCESS:EXIT_FAILURE);
+        });
+    }
+    if (deploySmoke && !p2GuiSmoke && !m17MainEvidence && !manualMatchSmoke && !rpRawEvidence
+        && !h1LayoutSmoke && !engine.rootObjects().isEmpty()) {
         QTimer::singleShot(0, &application, &QCoreApplication::quit);
+    }
+    // Exercise real native adapters and the two actual QML editor trees
+    // before admitting the normal Product topology. No physical device or
+    // Source PCM is needed for this initial bootstrap/interaction check.
+    if(manualMatchSmoke) {
+        if(engine.rootObjects().isEmpty()||masteringChainState.module_count()!=6U)
+            return EXIT_FAILURE;
+        auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if(!window)return EXIT_FAILURE;
+        window->setWidth(1184);
+        window->setHeight(688);
+        window->show();
+        dspChainAdapterModel.setSelectedIndex(2);
+        QTimer::singleShot(400,&application,[window,&application,&dspChainAdapterModel,&masteringChainState] {
+            auto* dynamic=qobject_cast<rgsml::app::ManualDynamicEqModuleAdapter*>(
+                dspChainAdapterModel.selected_module());
+            auto* editor=window->findChild<QQuickItem*>(QStringLiteral("dynamicEqEditor"));
+            bool ok=dynamic&&editor&&editor->isVisible()&&editor->property("manualEditable").toBool()
+                &&dynamic->bypass()&&window->width()==1184&&window->height()==688;
+            if(ok) {
+                const auto id=QString::fromStdString(
+                    masteringChainState.dynamic_eq_parameters()->bands().front().spec().band_id.to_string());
+                ok=dynamic->editBandText(id,QStringLiteral("threshold"),QStringLiteral("-47,5"))
+                    &&masteringChainState.dynamic_eq_parameters()->bands().front().spec().control.threshold_dbfs==-47.5;
+                dynamic->undo();
+            }
+            const auto output=qEnvironmentVariable("RGSML_MANUAL_MATCH_SCREENSHOT_DIR");
+            if(ok&&!output.isEmpty()) {
+                const auto image=window->grabWindow();
+                ok=!image.isNull()&&image.save(output+QStringLiteral("/manual-dynamic-eq.png"),"PNG");
+            }
+            // Inspect scene bounds at the actual Product minimum, not just
+            // the editor's visibility. Open the in-panel Dynamics without
+            // creating a native top-level window or covering the graph.
+            std::function<QQuickItem*(QQuickItem*,const QString&)> findDynamicVisual;
+            findDynamicVisual=[&](QQuickItem* item,const QString& name)->QQuickItem* {
+                if(!item)return nullptr;
+                if(item->objectName()==name)return item;
+                for(auto* child:item->childItems())
+                    if(auto* found=findDynamicVisual(child,name))return found;
+                return nullptr;
+            };
+            const auto inside=[window,editor,&findDynamicVisual](const QString& name) {
+                auto* item=findDynamicVisual(editor,name);
+                if(!item||!item->isVisible())return false;
+                const auto top=item->mapToScene(QPointF(0,0));
+                const auto bottom=item->mapToScene(QPointF(item->width(),item->height()));
+                const auto editorTop=editor->mapToScene(QPointF(0,0));
+                const auto editorBottom=editor->mapToScene(QPointF(editor->width(),editor->height()));
+                return top.x()>=editorTop.x()-1&&top.y()>=editorTop.y()-1
+                    &&bottom.x()<=editorBottom.x()+1&&bottom.y()<=editorBottom.y()+1
+                    &&bottom.x()<=window->width()+1&&bottom.y()<=window->height()+1;
+            };
+            if(ok) {
+                ok=inside(QStringLiteral("parametricEqGraph"))
+                    &&inside(QStringLiteral("dynamicEqDynamicsWindowButton"))
+                    &&inside(QStringLiteral("removeBandButton"));
+                auto* graph=editor->findChild<QQuickItem*>(QStringLiteral("parametricEqGraph"));
+                const auto graphBefore=graph?graph->mapToScene(QPointF(0,0)):QPointF{};
+                const auto graphSize=graph?QSizeF(graph->width(),graph->height()):QSizeF{};
+                const auto before=masteringChainState.execution_bindings();
+                editor->setProperty("showDynamics",true);
+                QCoreApplication::processEvents();
+                ok=ok&&inside(QStringLiteral("dynamicEqDynamicsCompanion"))
+                    &&inside(QStringLiteral("dynamicEqControl_range"))
+                    &&inside(QStringLiteral("dynamicEqControl_threshold"))
+                    &&inside(QStringLiteral("dynamicEqControl_ratio"))
+                    &&inside(QStringLiteral("dynamicEqControl_rmsTime"))
+                    &&inside(QStringLiteral("dynamicEqControl_attack"))
+                    &&inside(QStringLiteral("dynamicEqControl_release"))
+                    &&graph&&graph->mapToScene(QPointF(0,0))==graphBefore
+                    &&QSizeF(graph->width(),graph->height())==graphSize
+                    &&masteringChainState.execution_bindings()==before;
+                if(ok&&!output.isEmpty()) {
+                    const auto image=window->grabWindow();
+                    ok=!image.isNull()&&image.save(output+QStringLiteral("/manual-dynamic-eq-dynamics.png"),"PNG");
+                }
+                editor->setProperty("showDynamics",false);
+                editor->setProperty("showActivity",true);
+                QCoreApplication::processEvents();
+                auto* activity=findDynamicVisual(editor,QStringLiteral("dynamicEqActivityCompanion"));
+                ok=ok&&inside(QStringLiteral("dynamicEqActivityCompanion"))
+                    &&inside(QStringLiteral("dynamicEqActivityHistoryGraph"))
+                    &&inside(QStringLiteral("dynamicEqActivityBand_0"))
+                    &&inside(QStringLiteral("eqFilterGroup"))
+                    &&!inside(QStringLiteral("parametricEqGraph"))
+                    &&!inside(QStringLiteral("dynamicEqDynamicsCompanion"))
+                    &&activity&&activity->mapToScene(QPointF(0,0))==graphBefore
+                    &&QSizeF(activity->width(),activity->height())==graphSize
+                    &&masteringChainState.execution_bindings()==before;
+                if(ok&&!output.isEmpty()) {
+                    const auto image=window->grabWindow();
+                    ok=!image.isNull()&&image.save(output+QStringLiteral("/manual-dynamic-eq-activity.png"),"PNG");
+                }
+                editor->setProperty("showDynamics",true);
+                QCoreApplication::processEvents();
+                ok=ok&&inside(QStringLiteral("dynamicEqActivityCompanion"))
+                    &&inside(QStringLiteral("dynamicEqDynamicsCompanion"))
+                    &&inside(QStringLiteral("dynamicEqControl_range"))
+                    &&!inside(QStringLiteral("eqFilterGroup"))
+                    &&!inside(QStringLiteral("parametricEqGraph"))
+                    &&activity&&activity->mapToScene(QPointF(0,0))==graphBefore
+                    &&QSizeF(activity->width(),activity->height())==graphSize
+                    &&masteringChainState.execution_bindings()==before;
+                editor->setProperty("showActivity",false);
+                QCoreApplication::processEvents();
+                ok=ok&&inside(QStringLiteral("parametricEqGraph"))
+                    &&inside(QStringLiteral("dynamicEqDynamicsCompanion"))
+                    &&!inside(QStringLiteral("dynamicEqActivityCompanion"));
+                editor->setProperty("showDynamics",false);
+                QCoreApplication::processEvents();
+                ok=ok&&inside(QStringLiteral("parametricEqGraph"))
+                    &&inside(QStringLiteral("eqFilterGroup"));
+            }
+            // Exercise the actual QML selection/draft surface, not just the native setter.
+            if(ok) {
+                const auto vm=[window]() -> QObject* {
+                    auto* current=window->findChild<QQuickItem*>(QStringLiteral("dynamicEqEditor"));
+                    return current?current->property("viewModel").value<QObject*>():nullptr;
+                };
+                auto* model=vm();
+                ok=model&&model->property("bandCount").toInt()==1;
+                for(int count=2;ok&&count<=3;++count) {
+                    model=vm();
+                    ok=model&&QMetaObject::invokeMethod(model,"addBand");
+                    QCoreApplication::processEvents();
+                    model=vm();
+                    ok=ok&&model&&model->property("bandCount").toInt()==count
+                        &&model->property("selectedIndex").toInt()==count-1;
+                }
+                model=vm();
+                if(ok&&model) {
+                    const auto selected=model->property("selectedBandId").toString();
+                    const auto bindings=masteringChainState.execution_bindings();
+                    const auto oldFrequency=model->property("frequency").toDouble();
+                    const auto target=oldFrequency==1600.0?1200.0:1600.0;
+                    ok=QMetaObject::invokeMethod(model,"setDraftFieldValue",
+                        Q_ARG(QVariant,QVariant(QStringLiteral("frequency"))),
+                        Q_ARG(QVariant,QVariant(target)));
+                    QCoreApplication::processEvents();
+                    model=vm();
+                    ok=ok&&model&&model->property("selectedBandId").toString()==selected
+                        &&model->property("frequency").toDouble()==target
+                        &&masteringChainState.execution_bindings()==bindings;
+                    if(model)ok=QMetaObject::invokeMethod(model,"commitDraft")&&ok;
+                    QCoreApplication::processEvents();
+                    model=vm();
+                    ok=ok&&model&&model->property("selectedBandId").toString()==selected
+                        &&model->property("frequency").toDouble()==target
+                        &&masteringChainState.execution_bindings()!=bindings;
+                }
+                if(ok) {
+                    auto* current=window->findChild<QQuickItem*>(QStringLiteral("dynamicEqEditor"));
+                    ok=current!=nullptr;
+                    if(current) {
+                        const auto bindings=masteringChainState.execution_bindings();
+                        current->setProperty("showActivity",true);
+                        current->setProperty("showDynamics",true);
+                        QCoreApplication::processEvents();
+                        auto* marker=findDynamicVisual(current,QStringLiteral("dynamicEqActivityBand_1"));
+                        ok=ok&&marker&&marker->isVisible()
+                            &&QMetaObject::invokeMethod(marker,"clicked");
+                        QCoreApplication::processEvents();
+                        model=vm();
+                        auto* b2=findDynamicVisual(current,QStringLiteral("dynamicEqActivityBand_1"));
+                        auto* b3=findDynamicVisual(current,QStringLiteral("dynamicEqActivityBand_2"));
+                        ok=ok&&model&&model->property("selectedIndex").toInt()==1
+                            &&b2&&b2->property("selectedBand").toBool()
+                            &&b3&&!b3->property("selectedBand").toBool()
+                            &&current->property("showActivity").toBool()
+                            &&current->property("showDynamics").toBool()
+                            &&masteringChainState.execution_bindings()==bindings;
+                        if(ok&&!output.isEmpty()) {
+                            const auto image=window->grabWindow();
+                            ok=!image.isNull()&&image.save(output+QStringLiteral("/manual-dynamic-eq-activity-dynamics.png"),"PNG");
+                        }
+                    }
+                }
+                std::fprintf(stdout,"MANUAL_DYNAMIC_EQ_SELECTION_DRAFT=%s\n",ok?"PASS":"FAIL");
+            }
+            std::fprintf(stdout,"MANUAL_DYNAMIC_EQ_NATIVE_GUI=%s\n",ok?"PASS":"FAIL");
+            if(!ok){application.exit(EXIT_FAILURE);return;}
+            dspChainAdapterModel.setSelectedIndex(3);
+            QTimer::singleShot(400,&application,[window,&application,&dspChainAdapterModel,&masteringChainState,output] {
+                auto* transient=qobject_cast<rgsml::app::ManualTransientShaperModuleAdapter*>(
+                    dspChainAdapterModel.selected_module());
+                auto* panel=window->findChild<QQuickItem*>(QStringLiteral("transientShaperEditor"));
+                bool valid=transient&&panel&&panel->isVisible()&&panel->property("editorEnabled").toBool()
+                    &&transient->bypass();
+                if(valid) {
+                    valid=transient->setAttackAmountDb(3.0)
+                        &&masteringChainState.transient_shaper_parameters()->attack_amount_db()==3.0;
+                    transient->undo();
+                }
+                if(valid&&!output.isEmpty()) {
+                    const auto image=window->grabWindow();
+                    valid=!image.isNull()&&image.save(output+QStringLiteral("/manual-transient-shaper.png"),"PNG");
+                }
+                std::fprintf(stdout,"MANUAL_TRANSIENT_SHAPER_NATIVE_GUI=%s\n",valid?"PASS":"FAIL");
+                std::fflush(stdout);
+                application.exit(valid?EXIT_SUCCESS:EXIT_FAILURE);
+            });
+        });
     }
     // Product Qt smoke of the actual research-only fifth DSP and its QML
     // editor at 1184x688. This is NOT a physical Windows playback test.
@@ -1814,10 +2780,21 @@ int main(int argc, char* argv[])
         // Open ACTUAL Main.qml at the PO logical geometry, not a QML mockup.
         mainWindow->setWidth(1184);
         mainWindow->setHeight(688);
-        dspChainAdapterModel.setSelectedIndex(5); // real M17 chain adapter
+        const auto findEditor=[&dspChainAdapterModel](const char* key) {
+            const auto modules=dspChainAdapterModel.modules();
+            for(qsizetype i=0;i<modules.size();++i) {
+                const auto* m=qobject_cast<rgsml::app::DspModuleAdapter*>(modules.at(i).value<QObject*>());
+                if(m&&m->editor_content_key()==QString::fromLatin1(key))
+                    return static_cast<int>(i);
+            }
+            return -1;
+        };
+        const int limiterIndex=findEditor("TRUE_PEAK_LIMITER");
+        if(limiterIndex<0)return EXIT_FAILURE;
+        dspChainAdapterModel.setSelectedIndex(limiterIndex);
         mainWindow->show();
         QTimer::singleShot(900, &application, [mainWindow,&application,
-                                                  &dspChainAdapterModel] {
+                                                  &dspChainAdapterModel,findEditor,limiterIndex] {
             // PO 2026-11-15: compare REAL undock/title/context scene
             // coordinates against Parametric EQ, for EVERY active DSP
             // editor including M16/M17/M19-M21, at two real window sizes.
@@ -1845,8 +2822,17 @@ int main(int argc, char* argv[])
                 const QPointF baselineContext=visualPoint("dspHostWorkflowContext");
                 const auto* heading=mainWindow->findChild<QQuickItem*>(
                     QStringLiteral("dspHostHeaderRegion"));
+                const auto* utility=mainWindow->findChild<QQuickItem*>(
+                    QStringLiteral("dspHostTearOffGrip"));
+                // All module titles start after the SAME 44x40 two-row
+                // utility square, even when only Dock is meaningful
+                // (read-only Levels) or the name is longer (M17).
+                const bool footprint=utility
+                    && std::abs(utility->width()-44.0)<=0.55
+                    && std::abs(utility->height()-40.0)<=0.55;
                 const bool baselineValid=baselineGrip.x()>0.0
                     && baselineTitle.x()>0.0 && baselineContext.x()>0.0
+                    && footprint
                     && heading && std::abs(heading->height()-40.0)<=0.55;
                 bool sizeAll=baselineValid;
                 for(int i=0;i<dspChainAdapterModel.modules().size();++i) {
@@ -1883,10 +2869,12 @@ int main(int argc, char* argv[])
                 const char* editorName;
                 const char* wellName;
             };
-            const std::array<TopLeftSpec,2> wellSpecs{{
-                {3,"stereoMsEditor","stereoMsActiveSurface"},
-                {4,"streamingTruePeakLimiterEditor","streamingP2MainPanel"}
-            }};
+            std::vector<TopLeftSpec> wellSpecs;
+            const auto stereoIndex=findEditor("STEREO_MS");
+            const auto p2Index=findEditor("STREAMING_TRUE_PEAK_LIMITER");
+            if(stereoIndex<0){application.exit(EXIT_FAILURE);return;}
+            wellSpecs.push_back({stereoIndex,"stereoMsEditor","stereoMsActiveSurface"});
+            if(p2Index>=0)wellSpecs.push_back({p2Index,"streamingTruePeakLimiterEditor","streamingP2MainPanel"});
             const auto wellPoint=[mainWindow,&dspChainAdapterModel](
                 const TopLeftSpec& spec) ->std::optional<QPointF> {
                 dspChainAdapterModel.setSelectedIndex(spec.moduleIndex);
@@ -1917,9 +2905,8 @@ int main(int argc, char* argv[])
             mainWindow->setWidth(1184);
             mainWindow->setHeight(688);
             QCoreApplication::processEvents();
-            const std::array<std::optional<QPointF>,2> baselineWell{{
-                wellPoint(wellSpecs[0]),wellPoint(wellSpecs[1])
-            }};
+            std::vector<std::optional<QPointF>> baselineWell;
+            for(const auto& spec:wellSpecs)baselineWell.push_back(wellPoint(spec));
             bool allTopLeftAnchors=true;
             // Windows CI's HyperVMonitor exposes just 1200 physical
             // screen pixels: a 1350-wide QWindow request is CLAMPED and
@@ -1958,7 +2945,7 @@ int main(int argc, char* argv[])
             }
             mainWindow->setWidth(1184);
             mainWindow->setHeight(688);
-            dspChainAdapterModel.setSelectedIndex(5); // M17
+            dspChainAdapterModel.setSelectedIndex(limiterIndex);
             QCoreApplication::processEvents();
             std::fprintf(stdout,
                 "RGS_GUI_ALL_PRIMARY_WELLS_KEEP_MIN_TOP_LEFT=%s\n",
@@ -2088,6 +3075,659 @@ int main(int argc, char* argv[])
                 std::fflush(stdout);
                 application.exit(saved?EXIT_SUCCESS:EXIT_FAILURE);
             });
+        });
+    }
+
+    // Grab genuine Product framebuffers of a selected extra MBEQ,
+    // including the native floating window and the live chain row.
+    if(!mbeqShotDir.isEmpty()){
+        if(engine.rootObjects().isEmpty())return EXIT_FAILURE;
+        auto* win=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if(!win)return EXIT_FAILURE;
+        win->setWidth(1184);win->setHeight(688);win->show();
+        QTimer::singleShot(900,&application,[win,&application,&dspChainAdapterModel,mbeqShotDir,mbeqShotCount]{
+            int selected=-1;
+            for(int i=0;i<dspChainAdapterModel.modules().size();++i){
+                dspChainAdapterModel.setSelectedIndex(i);
+                const auto* m=dspChainAdapterModel.selected_module();
+                if(m&&m->type_id()==QStringLiteral("rgsml.dsp.multiband-eq")){selected=i;break;}
+            }
+            const auto settle=[](){QEventLoop loop;QTimer::singleShot(450,&loop,&QEventLoop::quit);loop.exec();};
+            settle();
+            const auto* module=dspChainAdapterModel.selected_module();
+            auto* eq=module?module->eq_view_model():nullptr;
+            const auto findVisual=[](auto&& self,QQuickItem* item,const QString& name)->QQuickItem*{
+                if(!item)return nullptr;
+                if(item->objectName()==name&&item->isVisible())return item;
+                for(auto* child:item->childItems())if(auto* found=self(self,child,name))return found;
+                return nullptr;
+            };
+            auto* editor=findVisual(findVisual,win->contentItem(),QStringLiteral("mbEqBandSelector"));
+            bool ok=selected>=0&&module&&eq&&eq->is_multiband()&&eq->band_count()==mbeqShotCount&&editor;
+            std::fprintf(stdout,"MBEQ_CAPTURE selection=%d module=%d eq=%d bands=%d selector=%d\n",
+                selected,module?1:0,eq?1:0,eq?eq->band_count():0,editor?1:0);
+            if(ok){
+                eq->selectBand(mbeqShotCount-1);
+                settle();
+                ok=eq->selected_index()==mbeqShotCount-1;
+            }
+            const auto save=[&](QQuickWindow* window,const QString& name){
+                const auto image=window->grabWindow();
+                return !image.isNull()&&image.save(mbeqShotDir+"/"+name+".png","PNG");
+            };
+            if(ok)ok=save(win,QStringLiteral("mbeq-%1-bands").arg(mbeqShotCount));
+            if(ok&&mbeqShotCount==32){
+                // Keep selection; make the real row visible in its scroll
+                // viewport and record actual visible state + trash control.
+                auto* row=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainRow_%1").arg(selected));
+                auto* scroll=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainUnifiedScroll"));
+                if(row&&scroll){
+                    auto* flick=qvariant_cast<QObject*>(scroll->property("contentItem"));
+                    if(flick&&flick->property("contentY").isValid())
+                        flick->setProperty("contentY",(std::max)(0.0,row->y()-60.0));
+                }
+                settle();
+                auto* trash=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainRemoveButton_%1").arg(selected));
+                auto* state=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainStateText_%1").arg(selected));
+                // The screenshot-only bootstrap has no loaded source or
+                // current project. Its real mutation authority must refuse
+                // removal, while retaining the visible extra-module affordance.
+                const bool removalTarget=dspChainAdapterModel.isOrdinaryRemovalTarget(module->instance_id());
+                const bool removalAllowed=dspChainAdapterModel.canRemoveOrdinaryModule(module->instance_id());
+                std::fprintf(stdout,"MBEQ_CAPTURE chain row=%d trash=%d state=%d enabled=%d target=%d authority=%d\n",
+                    row?1:0,trash?1:0,state?1:0,trash&&trash->isEnabled()?1:0,
+                    removalTarget?1:0,removalAllowed?1:0);
+                auto* glyph=findVisual(findVisual,win->contentItem(),QStringLiteral("dspChainModuleIcon_%1").arg(selected));
+                const bool distinctGlyph=glyph&&glyph->property("kind").toString()==QStringLiteral("module-multiband-eq");
+                std::fprintf(stdout,"MBEQ_CAPTURE dedicated_glyph=%d\n",distinctGlyph?1:0);
+                ok=row&&trash&&state&&removalTarget&&!removalAllowed&&!trash->isEnabled()&&distinctGlyph&&
+                    save(win,QStringLiteral("mbeq-chain"));
+                if(ok){
+                    const auto instance=module->instance_id();
+                    ok=QMetaObject::invokeMethod(win,"detachSelectedModule");
+                    settle();
+                    QQuickWindow* floating=nullptr;
+                    for(auto* window:QGuiApplication::allWindows()){
+                        auto* quick=qobject_cast<QQuickWindow*>(window);
+                        if(quick&&quick!=win&&quick->isVisible()&&
+                           quick->property("moduleInstanceId").toString()==instance){floating=quick;break;}
+                    }
+                    auto* floatingSelector=floating?findVisual(findVisual,floating->contentItem(),QStringLiteral("mbEqBandSelector")):nullptr;
+                    std::fprintf(stdout,"MBEQ_CAPTURE floating invoked=%d window=%d selector=%d\n",
+                        ok?1:0,floating?1:0,floatingSelector?1:0);
+                    ok=ok&&floating&&floatingSelector&&save(floating,QStringLiteral("mbeq-undocked"));
+                }
+            }
+            std::fprintf(stdout,"MBEQ_REAL_PRODUCT_SCREENSHOT bands=%d result=%s\n",mbeqShotCount,ok?"PASS":"FAIL");
+            application.exit(ok?EXIT_SUCCESS:EXIT_FAILURE);
+        });
+    }
+    // Explicit CI-only capture of the actual Product, not a recreated mockup.
+    const auto contextShotDir=qEnvironmentVariable("RGSML_CONTEXT_SCREENSHOT_DIR");
+    if(!contextShotDir.isEmpty() && !engine.rootObjects().isEmpty()) {
+        auto* win=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if(!win)return EXIT_FAILURE;
+        QTimer::singleShot(900,&application,[win,&application,&engine,&dspChainAdapterModel,&autoMatchViewModel,contextShotDir] {
+            auto* panel=win->findChild<QQuickItem*>(QStringLiteral("adaptiveContextWorkspace"));
+            QFile manifest(contextShotDir+QStringLiteral("/capture-geometry.txt"));
+            if(!panel || !manifest.open(QIODevice::WriteOnly | QIODevice::Text)){
+                application.exit(EXIT_FAILURE);return;
+            }
+            win->setWidth(1184);
+            win->setHeight(688);
+            const auto invokeCheck=[&](const char* method) {
+                QVariant result;
+                return QMetaObject::invokeMethod(panel,method,Q_RETURN_ARG(QVariant,result))
+                    && result.toBool();
+            };
+            const bool editorOk=invokeCheck("verifyAmountEditorContract");
+            const QByteArray editorRecord=editorOk
+                ? QByteArrayLiteral("amount-editor-contract=PASS\n")
+                : QByteArrayLiteral("amount-editor-contract=FAIL\n");
+            bool ok=manifest.write(editorRecord)==editorRecord.size() && editorOk;
+            // Exercise the idle selector on its synchronous changed notification:
+            // a transient owner reentrancy guard must not freeze the QML binding.
+            if(autoMatchViewModel.engine_menu_available() &&
+               autoMatchViewModel.engine_choice()==QStringLiteral("V2")){
+                bool editableOnNotification=false;
+                const auto probe=QObject::connect(&autoMatchViewModel,
+                    &rgsml::app::AutoMatchViewModel::changed,&application,[&]{
+                        editableOnNotification=autoMatchViewModel.engine_menu_editable();
+                    });
+                autoMatchViewModel.refresh();
+                QObject::disconnect(probe);
+                const bool engineOk=editableOnNotification
+                    && autoMatchViewModel.selectEngine(QStringLiteral("V1"))
+                    && autoMatchViewModel.engine_choice()==QStringLiteral("V1")
+                    && autoMatchViewModel.selectEngine(QStringLiteral("V2"))
+                    && autoMatchViewModel.engine_choice()==QStringLiteral("V2");
+                const QByteArray record=engineOk?QByteArrayLiteral("engine-idle-selector=PASS\n"):
+                    QByteArrayLiteral("engine-idle-selector=FAIL\n");
+                ok=(manifest.write(record)==record.size())&&engineOk&&ok;
+            }
+            // Exercise the actual Product Edit popup, not a surrogate menu.
+            auto* editMenu=win->findChild<QObject*>(QStringLiteral("desktopEditMenu"));
+            auto* copyMenu=win->findChild<QObject*>(QStringLiteral("menuCopyAutoMatchVerification"));
+            auto* copyButton=win->findChild<QQuickItem*>(QStringLiteral("autoMatchCopyVerificationDiagnostics"));
+            const bool openedRequest=editMenu && QMetaObject::invokeMethod(editMenu,"open");
+            {
+                QEventLoop settle;
+                QTimer::singleShot(350,&settle,&QEventLoop::quit);
+                settle.exec();
+            }
+            const bool editPopupOk=openedRequest && editMenu->property("opened").toBool()
+                && copyMenu && !copyMenu->property("enabled").toBool()
+                && copyButton && !copyButton->isVisible();
+            if(editMenu)QMetaObject::invokeMethod(editMenu,"close");
+            const QByteArray editRecord=editPopupOk
+                ? QByteArrayLiteral("edit-popup-unverified-gate=PASS\n")
+                : QByteArrayLiteral("edit-popup-unverified-gate=FAIL\n");
+            ok=(manifest.write(editRecord)==editRecord.size())&&editPopupOk&&ok;
+            const auto capture=[&](const QString& name) {
+                QEventLoop settle;
+                QTimer::singleShot(350,&settle,&QEventLoop::quit);
+                settle.exec();
+                const auto image=win->grabWindow();
+                const auto geometry=QStringLiteral(
+                    "%1 logical=%2x%3 image=%4x%5 panel=%6x%7 maximized=%8\n")
+                    .arg(name).arg(win->width()).arg(win->height())
+                    .arg(image.width()).arg(image.height())
+                    .arg(panel->width()).arg(panel->height())
+                    .arg(win->windowState()==Qt::WindowMaximized ? 1 : 0).toUtf8();
+                const bool logged=manifest.write(geometry)==geometry.size();
+                const bool minimumOk=!name.startsWith(QStringLiteral("minimum-"))
+                    || (win->width()==1184 && win->height()==688);
+                const bool panelOk=std::abs(panel->height()-290.0)<=0.5
+                    && std::abs(panel->width()-245.0)<=0.5;
+                const bool shellOk=invokeCheck("verifyWorkspaceShellGeometry");
+                const bool enlargedOk=!name.startsWith(QStringLiteral("enlarged-"))
+                    || (win->width()==1440 && win->height()==900);
+                const auto shellRecord=QStringLiteral("%1 workspace-shell=%2\n")
+                    .arg(name).arg(shellOk ? QStringLiteral("PASS") : QStringLiteral("FAIL")).toUtf8();
+                const bool shellLogged=manifest.write(shellRecord)==shellRecord.size();
+                const bool amountLayoutOk=invokeCheck("verifyAmountLayout");
+                const auto layoutRecord=QStringLiteral("%1 amount-layout=%2\n")
+                    .arg(name).arg(amountLayoutOk ? QStringLiteral("PASS") : QStringLiteral("FAIL")).toUtf8();
+                const bool layoutLogged=manifest.write(layoutRecord)==layoutRecord.size();
+                // Cosmetic alignment is deliberately advisory in the NON-FQ
+                // capture, but missing/unwritable diagnostics still fail.
+                QVariant alignmentValue;
+                const bool alignmentInvoked=QMetaObject::invokeMethod(panel,"verifyDirectDomainAlignment",
+                    Q_RETURN_ARG(QVariant,alignmentValue));
+                const auto alignmentRecord=QStringLiteral("%1 direct-domain-alignment=%2\n")
+                    .arg(name).arg(!alignmentInvoked ? QStringLiteral("UNAVAILABLE")
+                        : alignmentValue.toBool() ? QStringLiteral("PASS") : QStringLiteral("WARN_PO_VISUAL_REVIEW")).toUtf8();
+                const bool alignmentLogged=manifest.write(alignmentRecord)==alignmentRecord.size();
+
+                QVariant detailValue;
+                const bool detailsInvoked=QMetaObject::invokeMethod(panel,"workspaceShellDiagnostics",Q_RETURN_ARG(QVariant,detailValue));
+                const auto details=QStringLiteral("%1 details=%2 minimum=%3 enlarged=%4 panel=%5\n")
+                    .arg(name,detailsInvoked?detailValue.toString():QStringLiteral("UNAVAILABLE"))
+                    .arg(minimumOk).arg(enlargedOk).arg(panelOk).toUtf8();
+                const bool detailsLogged=manifest.write(details)==details.size();
+                // Preserve genuine framebuffer evidence even on failed assertions.
+                const bool imageSaved=!image.isNull() && image.save(contextShotDir+"/"+name+".png","PNG");
+                const bool saved=logged && layoutLogged && shellLogged && detailsLogged && detailsInvoked
+                    && alignmentInvoked && alignmentLogged
+                    && minimumOk && enlargedOk && panelOk && shellOk && amountLayoutOk && imageSaved;
+                if(!imageSaved)return false;
+                if(name==QStringLiteral("minimum-automatch-direct") || name==QStringLiteral("minimum-prepare")) {
+                    // Exact framebuffer detail of the two actual header controls.
+                    auto* selector=win->findChild<QQuickItem*>(QStringLiteral("permanentWorkspaceSelector"));
+                    if(!selector)return false;
+                    const auto logical=selector->mapRectToScene(selector->boundingRect()).adjusted(-2,-2,2,2);
+                    const double sx=static_cast<double>(image.width())/win->width();
+                    const double sy=static_cast<double>(image.height())/win->height();
+                    const QRect pixels=QRectF(logical.x()*sx,logical.y()*sy,logical.width()*sx,logical.height()*sy).toAlignedRect();
+                    if(pixels.isEmpty()||!image.rect().contains(pixels))return false;
+                    const auto file=contextShotDir+QStringLiteral("/")+name+QStringLiteral("-workspace-detail.png");
+                    if(!image.copy(pixels).save(file,"PNG"))return false;
+                    auto* separator=win->findChild<QQuickItem*>(QStringLiteral("functionalPanelSeparator"));
+                    auto* targets=win->findChild<QQuickItem*>(QStringLiteral("headerAuditionTargetSelector"));
+                    if(!separator||!targets)return false;
+                    const auto completePanel=selector->mapRectToScene(selector->boundingRect())
+                        .united(separator->mapRectToScene(separator->boundingRect()))
+                        .united(targets->mapRectToScene(targets->boundingRect())).adjusted(-2,-2,2,2);
+                    const QRect panelPixels=QRectF(completePanel.x()*sx,completePanel.y()*sy,
+                        completePanel.width()*sx,completePanel.height()*sy).toAlignedRect();
+                    if(panelPixels.isEmpty()||!image.rect().contains(panelPixels)||
+                        !image.copy(panelPixels).save(contextShotDir+"/"+name+"-functional-panel.png","PNG"))
+                        return false;
+                }
+                if(name==QStringLiteral("minimum-automatch-direct")) {
+                    // Crop the exact same captured framebuffer, never redraw
+                    // or substitute a mockup. Map logical scene coordinates
+                    // into image pixels independently of Windows DPI scale.
+                    const auto logical=panel->mapRectToScene(panel->boundingRect());
+                    const double sx=static_cast<double>(image.width())/win->width();
+                    const double sy=static_cast<double>(image.height())/win->height();
+                    const QRect pixels=QRectF(logical.x()*sx,logical.y()*sy,
+                        logical.width()*sx,logical.height()*sy).toAlignedRect();
+                    if(pixels.isEmpty()||!image.rect().contains(pixels))return false;
+                    const auto crop=image.copy(pixels);
+                    if(crop.isNull()||!crop.save(contextShotDir+"/minimum-automatch-direct-detail.png","PNG"))
+                        return false;
+                    const auto detail=QStringLiteral("direct-detail exact-framebuffer crop=%1,%2,%3,%4\n")
+                        .arg(pixels.x()).arg(pixels.y()).arg(pixels.width()).arg(pixels.height()).toUtf8();
+                    const bool cropLogged=manifest.write(detail)==detail.size();
+                    return cropLogged&&saved;
+                }
+                return saved;
+            };
+            // Qualify the candidate direct composition and every ordinary
+            // Product context in the SAME real window. The screenshot gate
+            // can then be reused unchanged after the default is promoted.
+            if(autoMatchViewModel.endpoint_direct_mode()){
+                const bool directOk=invokeCheck("verifyDirectPushLayout");
+                const QByteArray directRecord=directOk
+                    ? QByteArrayLiteral("five-direct-3d-push-buttons-pointerless=PASS\n")
+                    : QByteArrayLiteral("five-direct-3d-push-buttons-pointerless=FAIL\n");
+                ok=manifest.write(directRecord)==directRecord.size() && directOk && ok;
+                ok=capture(QStringLiteral("minimum-automatch-direct"))&&ok;
+            }
+            const QStringList ordinaryKeys{QStringLiteral("INPUT_GAIN"),
+                QStringLiteral("PARAMETRIC_EQ"),QStringLiteral("DYNAMIC_EQ"),
+                QStringLiteral("TRANSIENT_SHAPER"),QStringLiteral("COMPRESSOR"),
+                QStringLiteral("STEREO_MS")};
+            for(int i=0;i<ordinaryKeys.size();++i) {
+                dspChainAdapterModel.setSelectedIndex(i);
+                const auto* module=dspChainAdapterModel.selected_module();
+                if(!module||module->editor_content_key()!=ordinaryKeys.at(i)) {
+                    ok=false;continue;
+                }
+                ok=capture(QStringLiteral("minimum-dsp-%1").arg(i))&&ok;
+                if(i==1){
+                    // The initial PEQ Overall state is ON. Do not toggle it
+                    // to force a paint; require the actual canvas witness.
+                    const auto findVisible=[](auto&& self,QQuickItem* item)->QQuickItem*{
+                        if(!item||!item->isVisible())return nullptr;
+                        if(item->objectName()==QStringLiteral("eqResponseCurveCanvas"))return item;
+                        for(auto* child:item->childItems())
+                            if(auto* found=self(self,child))return found;
+                        return nullptr;
+                    };
+                    auto* canvas=findVisible(findVisible,win->contentItem());
+                    const bool overallOk=canvas&&canvas->property("overallStrokePainted").toBool()
+                        && canvas->property("paintedResponseModel").value<QObject*>()==module->eq_view_model();
+                    const auto overallRecord=QStringLiteral("peq-initial-overall-paint=%1\n")
+                        .arg(overallOk?QStringLiteral("PASS"):QStringLiteral("FAIL")).toUtf8();
+                    ok=(manifest.write(overallRecord)==overallRecord.size())&&overallOk&&ok;
+                }
+            }
+            // Compare the same selected module/geometry and a presentation-only
+            // round trip. This is a no-source witness, not physical audio proof.
+            dspChainAdapterModel.setSelectedIndex(0);
+            ok=capture(QStringLiteral("minimum-mastering-pair"))&&ok;
+            const auto readWorkspace=[&]() {
+                QVariant value;
+                if(!QMetaObject::invokeMethod(win,"workspacePresentationWitness",Q_RETURN_ARG(QVariant,value)))
+                    return QString{};
+                return value.toString();
+            };
+            const auto beforeWorkspace=readWorkspace();
+            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            ok=capture(QStringLiteral("minimum-prepare"))&&ok;
+            const auto duringWorkspace=readWorkspace();
+            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            ok=capture(QStringLiteral("minimum-mastering-return"))&&ok;
+            const auto afterWorkspace=readWorkspace();
+            const bool roundTrip=!beforeWorkspace.isEmpty()&&beforeWorkspace==duringWorkspace&&beforeWorkspace==afterWorkspace;
+            const auto workspaceRecord=QStringLiteral("workspace-presentation-roundtrip=%1\n")
+                .arg(roundTrip?QStringLiteral("PASS"):QStringLiteral("FAIL")).toUtf8();
+            ok=(manifest.write(workspaceRecord)==workspaceRecord.size())&&roundTrip&&ok;
+            // Exercise the real primary and secondary floating hosts. A
+            // workspace switch must suspend their presentation, not redock,
+            // recreate, mutate DSP, or lose the currently selected module.
+            const auto settleWorkspace=[](){
+                QEventLoop settle; QTimer::singleShot(350,&settle,&QEventLoop::quit); settle.exec();
+            };
+            // Single editor: real window transfer, suspension, close-to-dock.
+            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            settleWorkspace();
+            QPointer<QQuickItem> unified=win->findChild<QQuickItem*>(QStringLiteral("autoHealUnifiedEditor"));
+            auto* dockHost=win->findChild<QQuickItem*>(QStringLiteral("rpEditorSurface"));
+            const bool initialDock=unified&&dockHost&&unified->parentItem()==dockHost&&unified->window()==win;
+            const auto logInsightViewport=[&](const QString& mode) {
+                QVariant value;
+                if(!unified || !QMetaObject::invokeMethod(unified.data(),"insightViewportMetrics",Q_RETURN_ARG(QVariant,value)))
+                    return false;
+                const auto metrics=value.toString();
+                if(metrics.isEmpty())return false;
+                const auto line=QStringLiteral("autoheal-ribbon-%1=%2\n").arg(mode,metrics).toUtf8();
+                return manifest.write(line)==line.size();
+            };
+            ok=logInsightViewport(QStringLiteral("docked"))&&ok;
+            const auto beforeHeal=readWorkspace();
+            const bool detachHeal=QMetaObject::invokeMethod(win,"detachAutoHealEditor");
+            settleWorkspace();
+            QPointer<QQuickWindow> healWindow=unified?unified->window():nullptr;
+            auto* healFloatingSurface=healWindow
+                ?healWindow->findChild<QQuickItem*>(QStringLiteral("directFloatingEditorSurface")):nullptr;
+            const bool floatingHeal=initialDock&&detachHeal&&healWindow&&healWindow.data()!=win&&
+                healWindow->objectName()==QStringLiteral("autoHealFloatingWindow")&&healWindow->isVisible()&&
+                healFloatingSurface&&unified->parentItem()==healFloatingSurface&&
+                healFloatingSurface->window()==healWindow.data()&&healWindow->transientParent()==nullptr&&
+                healWindow->minimumWidth()>=static_cast<int>(win->property("autoHealDockReferenceWidth").toDouble())+20&&
+                healWindow->minimumHeight()>=static_cast<int>(win->property("autoHealDockReferenceHeight").toDouble())+20&&
+                invokeCheck("verifyAmountLayout");
+            if(floatingHeal)ok=logInsightViewport(QStringLiteral("undocked"))&&ok;
+            bool healShot=false;
+            if(floatingHeal){
+                const auto shot=healWindow->grabWindow();
+                healShot=!shot.isNull()&&shot.save(contextShotDir+QStringLiteral("/minimum-autoheal-undocked.png"),"PNG");
+            }
+            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            const bool healSuspended=healWindow&&!healWindow->isVisible()&&win->property("autoHealDetached").toBool();
+            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            settleWorkspace();
+            const bool healResumed=unified&&healWindow&&unified->window()==healWindow.data()&&healWindow->isVisible();
+            if(healWindow&&healWindow.data()!=win)healWindow->close();
+            settleWorkspace();
+            const bool healDocked=unified&&unified->window()==win&&unified->parentItem()==dockHost&&
+                !win->property("autoHealDetached").toBool()&&healWindow&&!healWindow->isVisible()&&
+                !beforeHeal.isEmpty()&&readWorkspace()==beforeHeal&&invokeCheck("verifyAmountLayout");
+            const bool healRoundTrip=floatingHeal&&healShot&&healSuspended&&healResumed&&healDocked;
+            const auto healRecord=QStringLiteral("autoheal-dock-roundtrip=%1\n")
+                .arg(healRoundTrip?QStringLiteral("PASS"):QStringLiteral("FAIL")).toUtf8();
+            ok=(manifest.write(healRecord)==healRecord.size())&&healRoundTrip&&ok;
+            ok=capture(QStringLiteral("minimum-autoheal-redocked"))&&ok;
+            // Presentation-only fixture in the existing no-source Product
+            // screenshot qualification. It cannot install or operate audio.
+            QQmlComponent privateFixtureComponent{&engine};
+            privateFixtureComponent.setData(R"qml(
+import QtQml
+QtObject {
+    property bool attached: true
+    property bool available: true
+    property string bindingKey: "9007199254740995"
+    property string revisionKey: available ? "9007199254740993" : ""
+    property string familyText: "Declip"
+    property string stateText: "Stopped"
+    property bool qualificationOnly: true
+    property bool protectedLoop: false
+    property bool automatic: false
+    property bool policyPending: false
+    property string selectedArm: "A"
+    property string consumedArm: ""
+    property real sourceFrames: 1000
+    property real cropBegin: 100
+    property real cropEnd: 400
+    property real cursorFrame: 100
+    property real sampleRate: 48000
+    property bool canPlay: available
+    property bool canPause: false
+    property bool canStop: available
+    property bool canSelectA: false
+    property bool canSelectB: available
+    property bool canChangeAutomatic: false
+    property bool canSeek: false
+    property int commands: 0
+    property int closes: 0
+    function submitKey(intent,key,frame,automatic,explicitChoice) { commands++; return false }
+    function closeKey(key,explicitChoice) { closes++; return false }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/main-private-review-fixture.qml")});
+            std::unique_ptr<QObject> privateFixture{privateFixtureComponent.create()};
+            const auto injectPrivate=[&](QObject* model){
+                QVariant result;
+                return QMetaObject::invokeMethod(win,"setPrivateAutoHealReview",Q_RETURN_ARG(QVariant,result),
+                    Q_ARG(QVariant,QVariant::fromValue(model)))&&result.toBool();
+            };
+            const auto requestWorkspace=[&](const QString& mode){
+                QVariant result;
+                return QMetaObject::invokeMethod(win,"requestWorkspaceMode",Q_RETURN_ARG(QVariant,result),
+                    Q_ARG(QVariant,QVariant{mode}))&&result.toBool();
+            };
+            const auto logPrivate=[&](const char* key,bool pass){
+                const auto row=QStringLiteral("%1=%2\n").arg(QString::fromLatin1(key),
+                    pass?QStringLiteral("PASS"):QStringLiteral("FAIL")).toUtf8();
+                ok=(manifest.write(row)==row.size())&&pass&&ok;
+            };
+            QPointer<QQuickItem> privatePanel=unified?
+                unified->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateReview")):nullptr;
+            const bool dormantPort=win->property("privateAutoHealReviewBlocked").isValid()&&
+                !win->property("privateAutoHealReviewBlocked").toBool();
+            logPrivate("autoheal-private-main-port-dormant",dormantPort);
+            const bool privateDefault=dormantPort&&privateFixture&&privatePanel&&!privatePanel->isVisible()&&
+                !win->property("privateAutoHealReviewAttached").toBool();
+            // The typed Product handoff is deliberately non-issuing: a
+            // real but unadmitted C++ binding must not populate Main.
+            rgsml::app::internal::RpPrivateReviewGuiBinding unadmittedReview;
+            using PrivateMainHost=rgsml::app::internal::RpPrivateReviewMainHost;
+            const bool nativeDenied=privateDefault&&
+                !PrivateMainHost::present(*win,unadmittedReview,false)&&
+                !PrivateMainHost::present(*win,unadmittedReview,true)&&
+                !PrivateMainHost::release(*win,unadmittedReview,true)&&
+                PrivateMainHost::current(*win)==nullptr&&
+                !win->property("privateAutoHealReviewAttached").toBool();
+            logPrivate("autoheal-private-main-native-denied",nativeDenied);
+            const bool privateOpen=privateDefault&&nativeDenied&&injectPrivate(privateFixture.get());
+            settleWorkspace();
+            logPrivate("autoheal-private-main-attach",privateOpen&&privatePanel&&privatePanel->isVisible()&&
+                privatePanel->property("available").toBool()&&
+                win->property("privateAutoHealReviewAttached").toBool()&&
+                unified->property("privateReviewModel").value<QObject*>()==privateFixture.get());
+            const auto privateBinding=privateFixture?privateFixture->property("bindingKey").toString():QString{};
+            const bool privateDetached=privateOpen&&QMetaObject::invokeMethod(win,"detachAutoHealEditor");
+            settleWorkspace();
+            QPointer<QQuickWindow> privateWindow=unified?unified->window():nullptr;
+            const bool privateFloating=privateDetached&&privateWindow&&privateWindow.data()!=win&&
+                privateWindow->isVisible()&&privatePanel&&privatePanel->isVisible()&&
+                privatePanel->window()==privateWindow.data();
+            if(privateFloating)privateWindow->close();
+            settleWorkspace();
+            logPrivate("autoheal-private-main-dock",privateFloating&&privatePanel&&privatePanel->isVisible()&&
+                unified&&unified->window()==win&&privatePanel->window()==win&&
+                unified->property("privateReviewModel").value<QObject*>()==privateFixture.get()&&
+                privateFixture->property("bindingKey").toString()==privateBinding&&
+                privateFixture->property("commands").toInt()==0&&privateFixture->property("closes").toInt()==0);
+            const auto privateTarget=[&]{
+                QVariant result;
+                return QMetaObject::invokeMethod(win,"requestAuditionTarget",Q_RETURN_ARG(QVariant,result),
+                    Q_ARG(QVariant,QVariant{QStringLiteral("PREPARED")}))&&result.toBool();
+            };
+            const auto* privateMasterButton=win->findChild<QQuickItem*>(QStringLiteral("adaptiveModeToggle_Gold"));
+            const auto* privateSourceButton=win->findChild<QQuickItem*>(QStringLiteral("sourceOpenButton"));
+            const auto* privatePlayButton=win->findChild<QQuickItem*>(QStringLiteral("playPauseButton"));
+            const auto* privateStopButton=win->findChild<QQuickItem*>(QStringLiteral("stopButton"));
+            const bool privateRefused=privateOpen&&!requestWorkspace(QStringLiteral("GOLD_AUTOMATCH"))&&
+                !privateTarget()&&!injectPrivate(nullptr)&&
+                privateMasterButton&&!privateMasterButton->isEnabled()&&
+                privateSourceButton&&!privateSourceButton->isEnabled()&&
+                privatePlayButton&&!privatePlayButton->isEnabled()&&
+                privateStopButton&&!privateStopButton->isEnabled();
+            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            logPrivate("autoheal-private-main-exclusion",privateRefused&&privatePanel&&privatePanel->isVisible()&&
+                !win->property("masteringWorkspace").toBool()&&
+                panel->property("activeContextMode").toString()==QStringLiteral("PREPARE_RESTORATION"));
+            bool privateRetained=false;
+            if(privateOpen){
+                privateFixture->setProperty("available",false);
+                settleWorkspace();
+                privateRetained=privatePanel&&privatePanel->isVisible()&&
+                    !privatePanel->property("available").toBool()&&
+                    !requestWorkspace(QStringLiteral("GOLD_AUTOMATCH"))&&!injectPrivate(nullptr)&&
+                    !win->close()&&win->isVisible()&&
+                    privateFixture->property("commands").toInt()==0&&privateFixture->property("closes").toInt()==0;
+            }
+            logPrivate("autoheal-private-main-retained",privateRetained);
+            if(privateFixture)privateFixture->setProperty("attached",false);
+            settleWorkspace();
+            const bool privateReleased=injectPrivate(nullptr)&&privatePanel&&!privatePanel->isVisible()&&
+                !win->property("privateAutoHealReviewAttached").toBool()&&
+                !win->property("privateAutoHealReviewBlocked").toBool()&&
+                requestWorkspace(QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            if(privateFixture){
+                privateFixture->setProperty("attached",true);
+                privateFixture->setProperty("available",true);
+            }
+            logPrivate("autoheal-private-main-release",privateReleased&&win->property("masteringWorkspace").toBool()&&
+                privateFixture&&!injectPrivate(privateFixture.get())&&
+                !win->property("privateAutoHealReviewAttached").toBool());
+            // Exercise the real Main presentation route with a metadata-only
+            // fixture. Actual native decisions are witnessed separately.
+            QQmlComponent offlineFixtureComponent{&engine};
+            offlineFixtureComponent.setData(R"qml(
+import QtQml
+QtObject {
+    property bool available: true
+    property string revisionKey: "9007199254740997"
+    property var rows: []
+    property var families: []
+    property bool canUndo: false
+    property bool canRedo: false
+    property int commands: 0
+    function submitKey(intent,revision,target,explicitChoice) { commands++; return false }
+}
+)qml",QUrl{QStringLiteral("qrc:/rgsml/tests/main-offline-roster-fixture.qml")});
+            std::unique_ptr<QObject> offlineFixture{offlineFixtureComponent.create()};
+            const auto injectOffline=[&](QObject* model){
+                QVariant result;
+                return QMetaObject::invokeMethod(win,"setPrivateAutoHealOfflineRoster",Q_RETURN_ARG(QVariant,result),
+                    Q_ARG(QVariant,QVariant::fromValue(model)))&&result.toBool();
+            };
+            using OfflineMainHost=rgsml::app::internal::RpPrivateOfflineMainHost;
+            QPointer<QQuickItem> offlinePanel=unified?
+                unified->findChild<QQuickItem*>(QStringLiteral("autoHealPrivateOfflineRoster")):nullptr;
+            const bool offlineDormant=offlineFixture&&offlinePanel&&!offlinePanel->isVisible()&&
+                OfflineMainHost::current(*win)==nullptr&&!injectOffline(offlineFixture.get())&&
+                requestWorkspace(QStringLiteral("PREPARE_RESTORATION"));
+            settleWorkspace();
+            const bool offlineOpen=offlineDormant&&injectOffline(offlineFixture.get());
+            settleWorkspace();
+            logPrivate("autoheal-offline-main-attach",offlineOpen&&offlinePanel&&offlinePanel->isVisible()&&
+                OfflineMainHost::current(*win)==offlineFixture.get()&&
+                unified->property("privateOfflineRosterModel").value<QObject*>()==offlineFixture.get()&&
+                !win->property("privateAutoHealReviewBlocked").toBool());
+            const bool offlineDetached=offlineOpen&&QMetaObject::invokeMethod(win,"detachAutoHealEditor");
+            settleWorkspace();
+            QPointer<QQuickWindow> offlineWindow=unified?unified->window():nullptr;
+            const bool offlineFloating=offlineDetached&&offlineWindow&&offlineWindow.data()!=win&&
+                offlineWindow->isVisible()&&offlinePanel&&offlinePanel->isVisible()&&
+                offlinePanel->window()==offlineWindow.data();
+            if(offlineFloating)offlineWindow->close();
+            settleWorkspace();
+            logPrivate("autoheal-offline-main-dock",offlineFloating&&offlinePanel&&offlinePanel->isVisible()&&
+                unified&&unified->window()==win&&OfflineMainHost::current(*win)==offlineFixture.get());
+            const bool offlineConflict=offlineOpen&&requestWorkspace(QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            const bool offlineRetired=offlineConflict&&OfflineMainHost::current(*win)==nullptr&&
+                offlinePanel&&!offlinePanel->isVisible()&&!injectOffline(offlineFixture.get())&&
+                requestWorkspace(QStringLiteral("PREPARE_RESTORATION"));
+            settleWorkspace();
+            const bool offlineNotRevived=offlineRetired&&OfflineMainHost::current(*win)==nullptr&&
+                offlinePanel&&!offlinePanel->isVisible()&&injectOffline(offlineFixture.get());
+            if(offlineNotRevived)offlineFixture->setProperty("available",false);
+            settleWorkspace();
+            logPrivate("autoheal-offline-main-retirement",offlineNotRevived&&
+                OfflineMainHost::current(*win)==nullptr&&offlinePanel&&!offlinePanel->isVisible()&&
+                offlineFixture->property("commands").toInt()==0&&injectOffline(nullptr));
+            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            const auto findFloating=[&](const QString& id)->QQuickWindow*{
+                for(auto* candidate:QGuiApplication::allWindows()){
+                    auto* quick=qobject_cast<QQuickWindow*>(candidate);
+                    if(quick && quick!=win && quick->property("moduleInstanceId").toString()==id
+                        && quick->property("detached").toBool())return quick;
+                }
+                return nullptr;
+            };
+            dspChainAdapterModel.setSelectedIndex(0);
+            const auto firstId=dspChainAdapterModel.selected_module()
+                ?dspChainAdapterModel.selected_module()->instance_id():QString{};
+            const bool firstRequested=QMetaObject::invokeMethod(win,"detachSelectedModule");
+            settleWorkspace();
+            QPointer<QQuickWindow> firstFloating=findFloating(firstId);
+            dspChainAdapterModel.setSelectedIndex(1);
+            const auto secondId=dspChainAdapterModel.selected_module()
+                ?dspChainAdapterModel.selected_module()->instance_id():QString{};
+            const bool secondRequested=QMetaObject::invokeMethod(win,"detachSelectedModule");
+            settleWorkspace();
+            QPointer<QQuickWindow> secondFloating=findFloating(secondId);
+            const auto floatingBefore=readWorkspace();
+            const bool bothVisible=firstRequested && secondRequested && !firstId.isEmpty()
+                && firstId!=secondId && firstFloating && secondFloating
+                && firstFloating.data()!=secondFloating.data() && firstFloating->isVisible() && secondFloating->isVisible();
+            panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+            settleWorkspace();
+            const bool suspended=firstFloating && secondFloating
+                && !firstFloating->isVisible() && !secondFloating->isVisible()
+                && firstFloating->property("detached").toBool() && secondFloating->property("detached").toBool()
+                && readWorkspace()==floatingBefore;
+            panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            settleWorkspace();
+            const bool resumed=firstFloating && secondFloating
+                && firstFloating.data()==findFloating(firstId) && secondFloating.data()==findFloating(secondId)
+                && firstFloating->isVisible() && secondFloating->isVisible()
+                && !floatingBefore.isEmpty() && readWorkspace()==floatingBefore;
+            // Close through real native onClosing/redock, then verify the
+            // selected ordinary editor returns to the existing main slot.
+            if(secondFloating)secondFloating->close();
+            settleWorkspace();
+            if(firstFloating)firstFloating->close();
+            settleWorkspace();
+            dspChainAdapterModel.setSelectedIndex(0);
+            settleWorkspace();
+            const bool redocked=!findFloating(firstId) && !findFloating(secondId)
+                && invokeCheck("verifyWorkspaceShellGeometry");
+            const bool floatingOk=bothVisible&&suspended&&resumed&&redocked;
+            const auto floatingRecord=QStringLiteral("workspace-floating-roundtrip=%1\nworkspace-floating-detail visible=%2 suspended=%3 resumed=%4 redocked=%5\n")
+                .arg(floatingOk?QStringLiteral("PASS"):QStringLiteral("FAIL"))
+                .arg(bothVisible).arg(suspended).arg(resumed).arg(redocked).toUtf8();
+            ok=(manifest.write(floatingRecord)==floatingRecord.size())&&floatingOk&&ok;
+            const auto available=win->screen()?win->screen()->availableGeometry():QRect{};
+            const auto screenRecord=QStringLiteral("screen-available=%1x%2 dpr=%3\n")
+                .arg(available.width()).arg(available.height()).arg(win->devicePixelRatio()).toUtf8();
+            ok=(manifest.write(screenRecord)==screenRecord.size())&&ok;
+            if(available.width()>=1440 && available.height()>=900) {
+                win->resize(1440,900);
+                ok=capture(QStringLiteral("enlarged-mastering"))&&ok;
+                panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+                ok=capture(QStringLiteral("enlarged-prepare"))&&ok;
+                panel->setProperty("activeContextMode",QStringLiteral("GOLD_AUTOMATCH"));
+            } else {
+                const auto skipped=QByteArrayLiteral("enlarged=SKIPPED_INSUFFICIENT_SCREEN_GEOMETRY\n");
+                ok=(manifest.write(skipped)==skipped.size())&&ok;
+            }
+            if(available.width()>=1440 && available.height()>=900) {
+                win->showMaximized();
+                ok=capture(autoMatchViewModel.endpoint_direct_mode()
+                    ?QStringLiteral("maximized-automatch-direct")
+                    :QStringLiteral("maximized-automatch"))&&ok;
+                panel->setProperty("activeContextMode",QStringLiteral("PREPARE_RESTORATION"));
+                ok=capture(QStringLiteral("maximized-prepare"))&&ok;
+            } else {
+                const auto skipped=QByteArrayLiteral("maximized=SKIPPED_INSUFFICIENT_SCREEN_GEOMETRY\n");
+                ok=(manifest.write(skipped)==skipped.size())&&ok;
+            }
+            // The profile proof uses the actual StudioIcon Canvas painter.
+            // It is instantiated only in this explicit capture harness.
+            QVariant iconProofCreated;
+            const bool iconProofRequested=QMetaObject::invokeMethod(
+                win,"createProcessingProfileIconProof",Q_RETURN_ARG(QVariant,iconProofCreated))
+                && iconProofCreated.toBool();
+            {
+                QEventLoop settle;
+                QTimer::singleShot(500,&settle,&QEventLoop::quit);
+                settle.exec();
+            }
+            auto* iconProof=win->findChild<QQuickItem*>(QStringLiteral("processingProfileIconProof"));
+            // Dynamic QML visual parenting may not set QObject ancestry.
+            if(!iconProof && win->contentItem())
+                iconProof=win->contentItem()->findChild<QQuickItem*>(QStringLiteral("processingProfileIconProof"));
+            const auto proofImage=win->grabWindow();
+            const bool iconProofOk=iconProofRequested && iconProof && iconProof->isVisible()
+                && !proofImage.isNull()
+                && proofImage.save(contextShotDir+"/processing-profile-icons-native.png","PNG");
+            const QByteArray proofRecord=iconProofOk
+                ? QByteArrayLiteral("processing-profile-icon-proof=PASS\n")
+                : QByteArrayLiteral("processing-profile-icon-proof=FAIL\n");
+            ok=(manifest.write(proofRecord)==proofRecord.size())&&iconProofOk&&ok;
+            ok=manifest.flush()&&ok;
+            application.exit(ok?EXIT_SUCCESS:EXIT_FAILURE);
         });
     }
 

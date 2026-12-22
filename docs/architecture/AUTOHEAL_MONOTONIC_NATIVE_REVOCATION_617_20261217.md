@@ -1,0 +1,5 @@
+# AutoHeal monotonic native revocation — CI617 candidate
+Single-Writer chat161 | HOLD unchanged | O2-P1 frozen
+Baseline CI616 run 49927027658, HEAD e7fa294658a3155440ef0334bb76dce837070506, ratified SUCCESS.
+A shared const monotonic latch accompanies issuer session decisions and composed grants, including the actual native permit identity predicate. Terminal refusal, explicit revocation and composer destruction invalidate exported copies even when an observer retains a strong grant identity. Exact matching also rejects latch removal or replacement. The worker rechecks authority after device validation. The older raw synthetic envelope remains compatible without latches; no external issuer is registered.
+Three mandatory software-only witness families add 2160 rows (3 x 6 rates x 2 channels x 15 families x 2 modes x 2 routes). Existing gates remain. These cases do not authorize actual native installation, physical playback, hardware protection or repair consent. No external authority registration, QML, DSP, O2-P1, FQ, production release or main merge. Windows qualification delegated to CI; no claim of zero-latency physical stop.

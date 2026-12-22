@@ -25,6 +25,7 @@ namespace rgsml::app {
 class EqViewModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(int bandCount READ band_count NOTIFY changed)
+    Q_PROPERTY(int maximumBandCount READ maximum_band_count CONSTANT)
     Q_PROPERTY(int selectedIndex READ selected_index NOTIFY changed)
     Q_PROPERTY(QString selectedBandId READ selected_band_id NOTIFY changed)
     Q_PROPERTY(bool enabled READ enabled NOTIFY changed)
@@ -44,6 +45,7 @@ class EqViewModel final : public QObject {
     Q_PROPERTY(bool qApplicable READ q_applicable NOTIFY changed)
     Q_PROPERTY(bool shelfSlopeApplicable READ shelf_slope_applicable NOTIFY changed)
     Q_PROPERTY(bool slopeApplicable READ slope_applicable NOTIFY changed)
+    Q_PROPERTY(bool fixedBandBank READ fixed_band_bank NOTIFY changed)
     Q_PROPERTY(bool addAvailable READ add_available NOTIFY changed)
     Q_PROPERTY(bool removeAvailable READ remove_available NOTIFY changed)
     Q_PROPERTY(bool routeAvailable READ route_available NOTIFY changed)
@@ -96,13 +98,16 @@ public:
         QString q_text{QStringLiteral("0.707")};
         QString shelf_slope_text{QStringLiteral("1")};
         dsp::SlopeDbPerOctave slope_db_per_octave{dsp::SlopeDbPerOctave::DB_12};
+        bool q_text_is_user_input{false};
+        friend bool operator==(const DraftBand&,const DraftBand&)=default;
     };
 
     explicit EqViewModel(
         MasteringChainState* chainState = nullptr,
         MasteringPreviewController* previewController = nullptr,
         IdGenerator idGenerator = nullptr,
-        QObject* parent = nullptr);
+        QObject* parent = nullptr,
+        std::optional<dsp::ModuleInstanceId> targetInstance = std::nullopt);
 
     // Overload for backwards-compatibility with tests supplying (snapshotProvider, publisher, idGenerator)
     explicit EqViewModel(
@@ -120,6 +125,8 @@ public:
 
     // Property getters
     [[nodiscard]] int band_count() const noexcept;
+    [[nodiscard]] int maximum_band_count() const noexcept;
+    [[nodiscard]] bool is_multiband() const noexcept { return multiband_; }
     [[nodiscard]] int selected_index() const noexcept;
     [[nodiscard]] QString selected_band_id() const;
     [[nodiscard]] bool enabled() const noexcept;
@@ -140,6 +147,7 @@ public:
     [[nodiscard]] bool shelf_slope_applicable() const noexcept;
     [[nodiscard]] bool slope_applicable() const noexcept;
 
+    [[nodiscard]] bool fixed_band_bank() const noexcept;
     [[nodiscard]] bool add_available() const noexcept;
     [[nodiscard]] bool remove_available() const noexcept;
     [[nodiscard]] bool route_available() const noexcept;
@@ -162,6 +170,10 @@ public:
     void setShowCombinedResponse(bool show);
 
     [[nodiscard]] dsp::ModuleInstanceId instance_id() const noexcept;
+    [[nodiscard]] bool instance_current() const noexcept;
+    [[nodiscard]] MasteringPreviewController* preview_controller() const noexcept {
+        return externalPreviewController_?externalPreviewController_:ownedPreviewController_.get();
+    }
     [[nodiscard]] const dsp::ParametricEqParameters& committed_parameters() const noexcept;
     [[nodiscard]] std::uint64_t stale_results_discarded() const noexcept;
 
@@ -222,12 +234,19 @@ private:
         const DraftBand& draft,
         double max_freq);
 
+    void set_draft_q_text(const QString& text, bool userInput);
     void update_response_grid();
     void update_validation_state();
     void request_preview();
     void push_undo_snapshot(EqStateSnapshot previousSnapshot);
     [[nodiscard]] EqStateSnapshot capture_current_snapshot() const;
-    void restore_snapshot(const EqStateSnapshot& snapshot);
+    [[nodiscard]] bool restore_snapshot(const EqStateSnapshot& snapshot);
+    [[nodiscard]] bool editor_authority_current() const noexcept;
+    [[nodiscard]] const std::vector<dsp::EqBandParameters>* authoritative_bands() const noexcept;
+    [[nodiscard]] core::Result<dsp::ModuleParameterPayload> make_eq_payload(
+        const std::vector<dsp::EqBandParameters>& bands) const;
+    [[nodiscard]] core::Status write_eq(const dsp::ModuleParameterPayload& params,
+        std::optional<bool> bypass=std::nullopt);
 
     MasteringChainState* externalChainState_{nullptr};
     std::unique_ptr<MasteringChainState> ownedChainState_;
@@ -236,6 +255,8 @@ private:
     std::unique_ptr<MasteringPreviewController> ownedPreviewController_;
 
     IdGenerator idGenerator_;
+    std::optional<dsp::ModuleInstanceId> targetInstance_;
+    bool multiband_{false};
 
     std::vector<dsp::EqBandParameters> committedBands_;
     DraftBand draftBand_;

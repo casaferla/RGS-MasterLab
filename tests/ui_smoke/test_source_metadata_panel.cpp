@@ -422,8 +422,7 @@ struct LayoutEvalResult {
         metrics.eqHeaderControlsContained =
             check_item_contained_in_ancestor(qobject_cast<QQuickItem*>(abActive), hostItem) &&
             check_item_contained_in_ancestor(qobject_cast<QQuickItem*>(abBypass), hostItem) &&
-            check_item_contained_in_ancestor(qobject_cast<QQuickItem*>(undoBtn), hostItem) &&
-            check_item_contained_in_ancestor(qobject_cast<QQuickItem*>(redoBtn), hostItem);
+            !undoBtn && !redoBtn;
 
         // Filter Buttons
         bool filterButtonsOk = true;
@@ -1516,6 +1515,15 @@ Window {
             QTRY_VERIFY_WITH_TIMEOUT(srcStatus->property("text")
                 .toString().contains(QStringLiteral("UNQUALIFIED")),2000);
             QVERIFY(selectedMasterRate.choose_master_rate(192000));
+            // An open WAV export overlay must close on DSP selection;
+            // returning to the limiter never implicitly reopens it.
+            model.setSelectedIndex(3);
+            QTRY_VERIFY_WITH_TIMEOUT(!popup->property("opened").toBool(),2000);
+            model.setSelectedIndex(5);
+            QTRY_VERIFY_WITH_TIMEOUT(editor->isVisible(),2000);
+            QVERIFY(!popup->property("opened").toBool());
+            QVERIFY(QMetaObject::invokeMethod(toggle,"clicked"));
+            QTRY_VERIFY_WITH_TIMEOUT(popup->property("opened").toBool(),2000);
             QVERIFY(QMetaObject::invokeMethod(popup,"close"));
         }
         if (fit.index==6) {
@@ -2843,7 +2851,7 @@ Window {
     QVERIFY2(host && chain && meter && recent && hold && full && provenance
              && staticBay && leftLane && rightLane && sharedRail
              && railContents && leftScale && row
-             && previewBadge && active && bypass && undo && redo,
+             && previewBadge && active && bypass && !undo && !redo,
              "M16 needs a real row/editor/cards in the standard DSP host");
     QCOMPARE(host->property("moduleTitle").toString(),
              QStringLiteral("TP Meter"));
@@ -4044,8 +4052,10 @@ void SourceMetadataPanelSmokeTest::referenceTerminologyOnRealMain()
     QVERIFY(openSourceShortcut->property("enabled").toBool());
     QVERIFY2(checkLabel("menuClearGold","Clear Reference"),
         "Real Main file menu must show Clear Reference");
-    QVERIFY2(checkLabel("adaptiveModeToggle_Gold","Reference / AutoMatch"),
-        "Real Main tab must show Reference / AutoMatch");
+    QVERIFY2(checkLabel("adaptiveModeToggle_Gold","MASTERING"),
+        "Real Main workspace selector must show MASTERING");
+    QVERIFY2(checkLabel("adaptiveModeToggle_Restoration","RESTORE / PREPARE"),
+        "Real Main workspace selector must show RESTORE / PREPARE");
     QVERIFY2(checkLabel("auditionGoldButton","REFERENCE"),
         "Real Main audition control must show REFERENCE");
     qobject_cast<QQuickWindow*>(root)->close();
@@ -4284,6 +4294,13 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         QStringLiteral("transportMasterMemoryConfirmation"));
     QVERIFY(memoryDialog);
     QVERIFY(!memoryDialog->property("visible").toBool());
+    for(auto* dialog:{recoveryExitDialog,memoryDialog}) {
+        QVERIFY(dialog->findChild<QObject*>(QStringLiteral("studioProductDialogBackground")));
+        QVERIFY(dialog->findChild<QObject*>(QStringLiteral("studioProductDialogAccent")));
+    }
+    QVERIFY(memoryDialog->findChild<QObject*>(QStringLiteral("transportMasterMemoryCancelButton")));
+    QVERIFY(memoryDialog->findChild<QObject*>(QStringLiteral("transportMasterMemoryRetryButton")));
+    QVERIFY(recoveryExitDialog->findChild<QObject*>(QStringLiteral("m17KeepRecoverySessionButton")));
     // Consent is contextual, not a permanently visible checkbox.
     QVERIFY(root->findChild<QObject*>(
         QStringLiteral("transportMasterMemoryConsent")) == nullptr);
@@ -4543,7 +4560,14 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         QStringLiteral("undock"));
 
     // Verify Adaptive Context Workspace and visual shell placeholders exist
-    QVERIFY(root->findChild<QObject*>(QStringLiteral("adaptiveContextWorkspace")) != nullptr);
+    auto* adaptiveUnderlightWorkspace=root->findChild<QObject*>(QStringLiteral("adaptiveContextWorkspace"));
+    QVERIFY(adaptiveUnderlightWorkspace);
+    QVERIFY(root->findChild<QObject*>(QStringLiteral("autoMatchActionUnderlightHalo")));
+    QVERIFY(root->findChild<QObject*>(QStringLiteral("autoMatchActionUnderlightCore")));
+    QVariant underlightContract;
+    QVERIFY(QMetaObject::invokeMethod(adaptiveUnderlightWorkspace,"verifyActionUnderlightContract",
+        Q_RETURN_ARG(QVariant,underlightContract)));
+    QVERIFY2(underlightContract.toBool(),"AutoMatch underlight must fade symmetrically to transparent ends");
     QVERIFY(root->findChild<QObject*>(QStringLiteral("goldAutomatchView")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("prepareRestorationView")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("goldReferenceCard")) != nullptr);
@@ -4554,6 +4578,28 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QVERIFY(root->findChild<QObject*>(QStringLiteral("automatchKnob_Dynamics")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("automatchKnob_Stereo")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("automatchKnob_Loudness")) != nullptr);
+    const std::array<QString,5> amountKnobNames{
+        QStringLiteral("totalMatchAmountKnob"),QStringLiteral("automatchKnob_Tonal"),
+        QStringLiteral("automatchKnob_Dynamics"),QStringLiteral("automatchKnob_Stereo"),
+        QStringLiteral("automatchKnob_Loudness")};
+    for(std::size_t i=0;i<amountKnobNames.size();++i) {
+        auto* knob=root->findChild<QQuickItem*>(amountKnobNames[i]);
+        auto* field=root->findChild<QQuickItem*>(
+            QStringLiteral("autoMatchPanelAmount_%1").arg(static_cast<int>(i)));
+        QVERIFY(knob&&field);
+        QCOMPARE(field->width(),36.0);
+        QCOMPARE(field->height(),24.0);
+        QCOMPARE(field->property("inputPixelSize").toInt(),13);
+        const auto knobCenter=knob->mapToScene(QPointF{knob->width()/2.0,0.0});
+        const auto fieldCenter=field->mapToScene(QPointF{field->width()/2.0,0.0});
+        QVERIFY2(std::abs(knobCenter.x()-fieldCenter.x())<0.5,
+            "Each compact AutoMatch number field must remain centered under its dial");
+        auto* input=field->findChild<QQuickItem*>(
+            QStringLiteral("matchAmount%1Input").arg(static_cast<int>(i)));
+        QVERIFY(input);
+        QVERIFY(input->width()>=28.0);
+    }
+
     QVERIFY(root->findChild<QObject*>(QStringLiteral("sourceHealthCard")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("restorationPlanCard")) != nullptr);
     QVERIFY(root->findChild<QObject*>(QStringLiteral("restorationControlsGroup")) != nullptr);
@@ -4582,14 +4628,22 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QVERIFY(sourceOpen);
     auto* sourcePanel = root->findChild<QObject*>(QStringLiteral("sourceMetadataPanel"));
     QVERIFY(sourcePanel);
-    QCOMPARE(sourceOpen->property("height").toInt(), 32);
-    QCOMPARE(sourceOpen->property("width").toInt(), 110);
+    QCOMPARE(sourceOpen->property("height").toInt(), 44);
+    QCOMPARE(sourceOpen->property("width").toInt(), 134);
+    QCOMPARE(sourceOpen->property("text").toString(), QStringLiteral("Open Source"));
+    QVERIFY(sourceOpen->property("illuminatedImport").toBool());
     // Both independently selected WAVs have first-class adjacent load actions.
     auto* referenceOpen = root->findChild<QObject*>(
         QStringLiteral("referenceOpenButton"));
     QVERIFY2(referenceOpen, "Compact layout must expose Open/Replace Reference next to Source");
-    QCOMPARE(referenceOpen->property("height").toInt(), 32);
-    QVERIFY(referenceOpen->property("width").toInt() >= 150);
+    QCOMPARE(referenceOpen->property("height").toInt(), 44);
+    QCOMPARE(referenceOpen->property("width").toInt(), 157);
+    QVERIFY(referenceOpen->property("illuminatedImport").toBool());
+    for (auto* command : {sourceOpen, referenceOpen}) {
+        QVariant validFace;
+        QVERIFY(QMetaObject::invokeMethod(command, "verifyImportFace", Q_RETURN_ARG(QVariant, validFace)));
+        QVERIFY(validFace.toBool());
+    }
     QCOMPARE(referenceOpen->property("text").toString(),
              QStringLiteral("Open Reference"));
     QVERIFY(root->findChild<QObject*>(QStringLiteral("sourceFileDialog")));
@@ -4620,6 +4674,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         QStringLiteral("playbackErrorMessage"));
     QVERIFY(playPause);
     QVERIFY(stop);
+    QCOMPARE(sourceOpen->property("height").toReal(), stop->property("height").toReal());
+    QCOMPARE(referenceOpen->property("height").toReal(), stop->property("height").toReal());
     QVERIFY(playbackState);
     QVERIFY(playbackTime);
     QVERIFY(playbackError);
@@ -4646,9 +4702,17 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         QStringLiteral("adaptiveModeToggle_Gold")); // internal ID unchanged
     QVERIFY(referenceContextTab);
     QCOMPARE(referenceContextTab->property("text").toString(),
-             QStringLiteral("Reference / AutoMatch"));
-    QVERIFY2(referenceContextTab->property("implicitWidth").toReal()>=166,
-             "Reference/AutoMatch needs enough width at minimum UI scale");
+             QStringLiteral("MASTERING"));
+    QCOMPARE(referenceContextTab->property("subtitle").toString(),
+             QStringLiteral("PREPARED → PROCESSED"));
+    QVERIFY2(referenceContextTab->property("width").toReal()>=186
+             && referenceContextTab->property("height").toReal()>=42,
+             "Workspace selector must retain the premium face at minimum UI scale");
+    auto* restoreContextTab=root->findChild<QObject*>(QStringLiteral("adaptiveModeToggle_Restoration"));
+    auto* workspaceSelector=root->findChild<QObject*>(QStringLiteral("permanentWorkspaceSelector"));
+    QVERIFY(restoreContextTab && workspaceSelector);
+    QCOMPARE(restoreContextTab->property("subtitle").toString(),QStringLiteral("RAW → PREPARED"));
+    QCOMPARE(restoreContextTab->property("height"),referenceContextTab->property("height"));
     auto* referenceStatus = root->findChild<QObject*>(
         QStringLiteral("goldReferenceStatus")); // internal ID unchanged
     QVERIFY(referenceStatus);
@@ -4709,10 +4773,40 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(playPause->property("width").toInt(), 56);
     QCOMPARE(playPause->property("height").toInt(), 56);
     const int focusEnvelope = playPause->property("width").toInt() + playPause->property("focusHaloExtra").toInt();
-    QVERIFY2(focusEnvelope <= 68, "Play/Pause complete external focus envelope must be <= 68 logical px");
+    QVERIFY2(focusEnvelope <= 68, "Play/Pause complete external focus envelope must fit transport strip");
+    for(auto* object:{playPause,stop,zoomOut,zoomIn,fitSource}) {
+        auto* button=qobject_cast<QQuickItem*>(object);
+        QVERIFY(button);
+        for(const auto* name:{"transportCommandRim","transportCommandFace",
+                 "transportCommandFocusRing","transportCommandGlyph"}) {
+            auto* face=button->findChild<QQuickItem*>(QString::fromLatin1(name));
+            QVERIFY2(face,name);
+            const auto mapped=face->mapRectToItem(button,face->boundingRect());
+            QVERIFY(mapped.width()>0&&mapped.height()>0);
+            QVERIFY(mapped.left()>=-0.01&&mapped.top()>=-0.01&&
+                mapped.right()<=button->width()+0.01&&mapped.bottom()<=button->height()+0.01);
+        }
+    }
     QCOMPARE(transportTimeModule->property("width").toInt(), 246);
-    QCOMPARE(transportTimeModule->property("height").toInt(), 56);
+    QCOMPARE(transportTimeModule->property("height").toInt(), 38);
     QVERIFY(fitRegion && loopRegion && clearRegion);
+    const auto checkRow=[&](const char* ancestorName,std::initializer_list<QObject*> objects) {
+        auto* ancestor=qobject_cast<QQuickItem*>(root->findChild<QObject*>(QString::fromLatin1(ancestorName)));
+        QVERIFY(ancestor);
+        double right=0.0;
+        for(auto* object:objects) {
+            auto* item=qobject_cast<QQuickItem*>(object);
+            QVERIFY(item);
+            QVERIFY2(check_item_contained_in_ancestor(item,ancestor),qPrintable(item->objectName()));
+            const auto pos=item->mapToItem(ancestor,QPointF{0,0});
+            QVERIFY2(pos.x()>=right-0.5,qPrintable(item->objectName()));
+            right=pos.x()+item->width();
+        }
+    };
+    checkRow("controlStrip",{playPause,stop,transportTimeModule,zoomOut,continuousZoom,zoomIn,fitSource,preparedTarget,processedTarget,goldTarget});
+    checkRow("applicationHeader",{workspaceSelector});
+    checkRow("auditionRegionControls",{segmentFields[0],segmentFields[1],segmentFields[2],segmentFields[3],
+        segmentFields[4],segmentFields[5],segmentFields[6],segmentFields[7],fitRegion,loopRegion,clearRegion});
 
     const std::array menuNames{
         QStringLiteral("File"),
@@ -4901,7 +4995,7 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(segmentFields[1]->property("width").toInt(), 44);
     QCOMPARE(segmentFields[2]->property("width").toInt(), 44);
     QCOMPARE(segmentFields[3]->property("width").toInt(), 96);
-    QCOMPARE(segmentFields[0]->property("height").toInt(), 28);
+    QCOMPARE(segmentFields[0]->property("height").toInt(), 25);
     for (const auto& separatorName : {
              QStringLiteral("auditionRegionStartHoursMinutesSeparator"),
              QStringLiteral("auditionRegionStartMinutesSecondsSeparator"),
@@ -4929,6 +5023,13 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
              QStringLiteral("Replace Source\tCtrl+O"));
     QCOMPARE(sourceDialogAfterLoad->property("title").toString(),
              QStringLiteral("Replace Source WAV"));
+    QCOMPARE(sourceOpen->property("text").toString(), QStringLiteral("Replace Source"));
+    QCOMPARE(sourceOpen->property("width").toInt(), 134);
+    QCOMPARE(sourceOpen->property("height").toInt(), 32);
+    QCOMPARE(referenceOpen->property("text").toString(), QStringLiteral("Open Reference"));
+    QVariant loadedFace;
+    QVERIFY(QMetaObject::invokeMethod(sourceOpen, "verifyImportFace", Q_RETURN_ARG(QVariant, loadedFace)));
+    QVERIFY(loadedFace.toBool());
     QVERIFY(saveProjectItem->property("enabled").toBool());
     QVERIFY(eqMenuItem->property("enabled").toBool());
 
@@ -5051,8 +5152,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCoreApplication::processEvents();
     thresholdInputItem->forceActiveFocus(Qt::TabFocusReason);
     QVERIFY2(thresholdInputItem->hasActiveFocus(), "thresholdDbfsInput must receive active focus");
-
-    QMetaObject::invokeMethod(thresholdInput, "selectAll");
+    QTRY_COMPARE(thresholdInput->property("selectedText").toString(),
+                 thresholdInput->property("text").toString());
     for (const char c : std::string_view{"-18.0"}) {
         QTest::keyClick(window, c);
     }
@@ -5224,16 +5325,16 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(gainTrackColor.green(), 200);
     QCOMPARE(gainTrackColor.blue(), 255);
     QVERIFY(std::abs(gainTrackColor.alphaF() - 0.38) <= 0.006);
-    QCOMPARE(gainDbDisplay->property("text").toString(), QStringLiteral("0.0 dB"));
-    QCOMPARE(gainDbInput->property("text").toString(), QStringLiteral("0.0"));
+    QCOMPARE(gainDbDisplay->property("text").toString(), QStringLiteral("0.000 dB"));
+    QCOMPARE(gainDbInput->property("text").toString(), QStringLiteral("0.000"));
     QVERIFY(gainDbInput->property("interactionHint").toString().contains(QStringLiteral("slider")));
     auto* gainParameterLabel = inputGainEditor->findChild<QObject*>(QStringLiteral("gainParameterLabel"));
     QVERIFY2(gainParameterLabel != nullptr, "Input Gain parameter label must exist");
     QCOMPARE(gainParameterLabel->property("text").toString(), QStringLiteral("GAIN"));
 
     auto* dspHostWorkflowContext = dspEditorHostObj->findChild<QObject*>(QStringLiteral("dspHostWorkflowContext"));
-    auto* gainHostUndoBtn = dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqUndoButton"));
-    auto* gainHostRedoBtn = dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqRedoButton"));
+    auto* gainHostUndoBtn = root->findChild<QObject*>(QStringLiteral("globalUndoButton"));
+    auto* gainHostRedoBtn = root->findChild<QObject*>(QStringLiteral("globalRedoButton"));
     auto* dspEditorHostItem = qobject_cast<QQuickItem*>(dspEditorHostObj);
     auto* dspHostModuleTitleItem = qobject_cast<QQuickItem*>(dspHostModuleTitle);
     auto* dspHostWorkflowContextItem = qobject_cast<QQuickItem*>(dspHostWorkflowContext);
@@ -5250,8 +5351,20 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
 
     const QPointF moduleTitlePosGain = dspHostModuleTitleItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0});
     const QPointF workflowContextPosGain = dspHostWorkflowContextItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0});
-    const QPointF undoPosGain = gainHostUndoItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0});
-    const QPointF redoPosGain = gainHostRedoItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0});
+    auto* historyGroup=qobject_cast<QQuickItem*>(find_child_by_name(root,QStringLiteral("globalHistoryControls")));
+    QVERIFY(historyGroup);
+    QVERIFY(check_item_contained_in_ancestor(gainHostUndoItem,historyGroup));
+    QVERIFY(check_item_contained_in_ancestor(gainHostRedoItem,historyGroup));
+    QVERIFY(!dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqUndoButton")));
+    QVERIFY(!dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqRedoButton")));
+    auto* previewBadgeItem=qobject_cast<QQuickItem*>(dspEditorHostObj->findChild<QObject*>(QStringLiteral("dspHostPreviewBadge")));
+    auto* bypassHeaderItem=qobject_cast<QQuickItem*>(dspEditorHostObj->findChild<QObject*>(QStringLiteral("abButtonBypass")));
+    QVERIFY(previewBadgeItem&&bypassHeaderItem&&previewBadgeItem->isVisible());
+    QVERIFY(check_item_contained_in_ancestor(previewBadgeItem,dspEditorHostItem));
+    QVERIFY(previewBadgeItem->mapToItem(dspEditorHostItem,QPointF{0.,0.}).x()>=
+        bypassHeaderItem->mapToItem(dspEditorHostItem,QPointF{bypassHeaderItem->width(),0.}).x()-0.5);
+    const QPointF undoPosGain = gainHostUndoItem->mapToItem(historyGroup, QPointF{0.0, 0.0});
+    const QPointF redoPosGain = gainHostRedoItem->mapToItem(historyGroup, QPointF{0.0, 0.0});
 
     const auto subtreeHasExactText = [](QObject* parent, const QString& expected) {
         if (parent->property("text").toString() == expected) {
@@ -5295,7 +5408,7 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     // Modify Input Gain to +3.5 dB via ViewModel
     QVERIFY(gainViewModel.setGainDb(3.5));
     QCoreApplication::processEvents();
-    QCOMPARE(gainDbDisplay->property("text").toString(), QStringLiteral("+3.5 dB"));
+    QCOMPARE(gainDbDisplay->property("text").toString(), QStringLiteral("+3.500 dB"));
     QVERIFY2(gainFillTracksKnob(),
              "Positive Input Gain track must end at the actual knob center");
     QCOMPARE(dspChainStateText0->property("text").toString(), QStringLiteral("+3.5 dB Manual"));
@@ -5459,6 +5572,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCoreApplication::processEvents();
     gainDbInputItem->forceActiveFocus();
     QVERIFY(gainDbInputItem->hasActiveFocus());
+    QTRY_COMPARE(gainDbInput->property("selectedText").toString(),
+                 gainDbInput->property("text").toString());
     QTest::keyClick(window, Qt::Key_Escape);
     QCoreApplication::processEvents();
     QVERIFY2(dspChainRow0Item->hasActiveFocus(), "Escape key in editor host must restore focus to active chain row");
@@ -5507,9 +5622,9 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(dspHostModuleTitleItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0}), moduleTitlePosGain);
     QCOMPARE(dspHostWorkflowContextItem->mapToItem(dspEditorHostItem, QPointF{0.0, 0.0}), workflowContextPosGain);
     const QPointF undoPosEq=gainHostUndoItem->mapToItem(
-        dspEditorHostItem,QPointF{0.0,0.0});
+        historyGroup,QPointF{0.0,0.0});
     const QPointF redoPosEq=gainHostRedoItem->mapToItem(
-        dspEditorHostItem,QPointF{0.0,0.0});
+        historyGroup,QPointF{0.0,0.0});
     const QString headerParity=QStringLiteral(
         "M12C host header: Undo %1->%2, Redo %3->%4, host width=%5, title width=%6")
         .arg(QStringLiteral("(%1,%2)").arg(undoPosGain.x()).arg(undoPosGain.y()))
@@ -5673,8 +5788,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCoreApplication::processEvents();
     freqInputItem->forceActiveFocus(Qt::TabFocusReason);
     QVERIFY2(freqInputItem->hasActiveFocus(), "frequencyInput must receive active focus");
-
-    QMetaObject::invokeMethod(freqInput, "selectAll");
+    QTRY_COMPARE(freqInput->property("selectedText").toString(),
+                 freqInput->property("text").toString());
     for (const char c : std::string_view{"99999"}) {
         QTest::keyClick(window, c);
     }
@@ -5723,8 +5838,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         "Native Qt evidence of centralized EQ correction must be captured");
 
     qInfo().noquote() << "M12C_SMOKE_PHASE=ab-and-byp-semantics";
-    auto* undoBtn = dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqUndoButton"));
-    auto* redoBtn = dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqRedoButton"));
+    auto* undoBtn = root->findChild<QObject*>(QStringLiteral("globalUndoButton"));
+    auto* redoBtn = root->findChild<QObject*>(QStringLiteral("globalRedoButton"));
     auto* resetFlatBtn = eqEditor->findChild<QObject*>(QStringLiteral("eqResetFlatButton"));
     auto* overallToggleBtn = eqEditor->findChild<QObject*>(QStringLiteral("eqOverallToggleButton"));
     auto* spectrumToggleBtn = eqEditor->findChild<QObject*>(QStringLiteral("eqSpectrumToggleButton"));
@@ -5819,7 +5934,7 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QCOMPARE(chainEqIcon->opacity(), 0.58);
 
     // Undo -> restores 2-band non-default state -> family symbol brightens
-    QVERIFY2(QMetaObject::invokeMethod(undoBtn, "clicked"), "Clicking eqUndoButton must succeed");
+    QVERIFY2(QMetaObject::invokeMethod(undoBtn, "clicked"), "Clicking globalUndoButton must succeed");
     QCoreApplication::processEvents();
     QVERIFY2(!eqViewModel.is_default(), "EQ state must be non-default after Undo");
     QCOMPARE(chainEqIcon->opacity(), 1.0);
@@ -5910,15 +6025,15 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     // There is no width/height density breakpoint: the upper strips keep stable
     // geometry and padding while waveform/editor surfaces absorb extra space.
     const auto verifyUpperPadding = [](const LayoutEvalMetrics& metrics) {
-        QCOMPARE(metrics.sourceHeight, 196.0);
+        QCOMPARE(metrics.sourceHeight, 168.0);
         QCOMPARE(metrics.controlHeight, 72.0);
-        QCOMPARE(metrics.regionHeight, 72.0);
+        QCOMPARE(metrics.regionHeight, 44.0);
         QCOMPARE(metrics.controlContentLeft, 12.0);
         QCOMPARE(metrics.controlContentRight, 12.0);
         QCOMPARE(metrics.regionContentLeft, 12.0);
         QCOMPARE(metrics.regionContentRight, 12.0);
-        QCOMPARE(metrics.regionContentTop, 6.0);
-        QCOMPARE(metrics.regionContentBottom, 6.0);
+        QCOMPARE(metrics.regionContentTop, 2.0);
+        QCOMPARE(metrics.regionContentBottom, 2.0);
     };
 
     const auto verifyContainmentMetrics = [](const LayoutEvalMetrics& metrics, const char* sizeLabel) {
@@ -6023,6 +6138,14 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QTest::qWait(50);
     QCoreApplication::processEvents();
     QCOMPARE(window->size(), QSize(compactW, compactH));
+    checkRow("controlStrip",{playPause,stop,transportTimeModule,zoomOut,continuousZoom,zoomIn,fitSource,preparedTarget,processedTarget,goldTarget});
+    checkRow("applicationHeader",{workspaceSelector});
+    checkRow("auditionRegionControls",{segmentFields[0],segmentFields[1],segmentFields[2],segmentFields[3],
+        segmentFields[4],segmentFields[5],segmentFields[6],segmentFields[7],fitRegion,loopRegion,clearRegion});
+    auto* amWorkspace=root->findChild<QObject*>(QStringLiteral("adaptiveContextWorkspace"));
+    QVERIFY(amWorkspace);
+    QCOMPARE(amWorkspace->property("height").toInt(),236);
+    QVERIFY(capture_visual_evidence(window,QStringLiteral("gui_upper_compact_1184x688.png"),QSize{compactW,compactH}));
     // PO post-FQ80: NO vertical scrolling or hidden lower controls in
     // M15, M16, M17 and Master Audition at the 1184x688 native minimum.
     // Inspect the actual visible scenegraph, not an illustrative fixture.
@@ -6147,8 +6270,9 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QVERIFY2(check_item_contained_in_ancestor(dspChainSelectorNative, compactBottomSplitNative),
         "DSP Chain selector must stay inside compactBottomSplit at minimum size");
 
-    for (const auto& name : {QStringLiteral("abButtonActive"), QStringLiteral("abButtonBypass"),
-                             QStringLiteral("eqUndoButton"), QStringLiteral("eqRedoButton")}) {
+    QVERIFY(!dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqUndoButton")));
+    QVERIFY(!dspEditorHostObj->findChild<QObject*>(QStringLiteral("eqRedoButton")));
+    for (const auto& name : {QStringLiteral("abButtonActive"), QStringLiteral("abButtonBypass")}) {
         auto* item = qobject_cast<QQuickItem*>(find_child_by_name(dspEditorHostObj, name));
         QVERIFY2(item != nullptr, qPrintable(name + QStringLiteral(" must exist")));
         QVERIFY2(check_item_contained_in_ancestor(item, dspEditorHostNative),
@@ -6379,9 +6503,29 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         QVERIFY(dspWorkspaceObj->setProperty("selectedModuleIndex", 0));
         QCoreApplication::processEvents();
         QVERIFY(root->property("statusDspErrorText").toString().isEmpty());
-        QVERIFY2(!statusBarMessage->property("text").toString().contains(
+        QVERIFY2(statusBarMessage->property("text").toString().contains(
             QStringLiteral("Compressor")),
-            "Inactive DSP errors must not replace the active module's status");
+            "An unresolved Compressor validation must survive selection changes");
+        QVERIFY(!gainViewModel.setGainDbText(QStringLiteral("invalid")));
+        QCoreApplication::processEvents();
+        const int countBefore = root->property("statusMessageCount").toInt();
+        QVERIFY(countBefore >= 2);
+        auto* details = root->findChild<QObject*>(QStringLiteral("activeStatusMessagesPopup"));
+        QVERIFY(details);
+        QVERIFY(QMetaObject::invokeMethod(root, "toggleStatusDetails"));
+        QTRY_VERIFY(details->property("opened").toBool());
+        QCOMPARE(root->property("statusMessageCount").toInt(), countBefore);
+        QVERIFY(compressorViewModel.validation_message().size() > 0);
+        QVERIFY(!gainViewModel.validation_error().isEmpty());
+        QVERIFY(capture_visual_evidence(window,
+            QStringLiteral("active_status_messages_expanded_1184x688.png"),
+            QSize{1184, 688}));
+        QVERIFY(QMetaObject::invokeMethod(root, "toggleStatusDetails"));
+        QTRY_VERIFY(!details->property("opened").toBool());
+        QCOMPARE(root->property("statusMessageCount").toInt(), countBefore);
+        QVERIFY(gainViewModel.setGainDbText(QString::number(gainViewModel.gain_db())));
+        QCoreApplication::processEvents();
+        QVERIFY(gainViewModel.validation_error().isEmpty());
         QVERIFY(dspWorkspaceObj->setProperty("selectedModuleIndex", 2));
         QTest::qWait(80);
         QCoreApplication::processEvents();
@@ -6915,7 +7059,7 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
         "The fourth View action must be selectable, not a placeholder");
     QVERIFY2(stereoMenuItem->property("text").toString().contains(
         QStringLiteral("Stereo Imager")),
-        "The fourth View entry must label the live Stereo/M-S adapter");
+        "The fourth View entry must label the live Stereo Imager adapter");
     QCOMPARE(cleanupViewMenu->property("count").toInt(),
              viewEditorInstantiator->property("count").toInt() + 7);
     QVERIFY2(QMetaObject::invokeMethod(stereoMenuItem, "triggered"),
@@ -7036,9 +7180,8 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
 
     // Compare the actual validation diagnostic, not the generic word
     // "Stereo": a stereo Source legitimately appears in the Ready footer.
-    // A retained M15 invalid draft MUST NOT contaminate another DSP's
-    // global footer; returning to Stereo/M-S must restore that exact
-    // unapplied error without mutating its audible parameters.
+    // A retained M15 invalid draft remains in the global active register
+    // even when another DSP is selected. Reading cannot clear the draft.
     const QString m15Diagnostic = root->property("statusDspErrorText").toString();
     QVERIFY(!m15Diagnostic.isEmpty());
     QVERIFY(dspWorkspaceObj->setProperty("selectedModuleIndex", 0));
@@ -7047,11 +7190,10 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
     QVERIFY(root->property("statusDspErrorText").toString().isEmpty());
     const QString selectedGainFooter = statusBarMessage->property("text").toString();
     QCOMPARE(selectedGainFooter, root->property("statusText").toString());
-    QVERIFY2(!selectedGainFooter.contains(m15Diagnostic),
-        "Inactive Stereo/M-S validation diagnostic must not replace the selected Gain status");
-    QVERIFY2(!selectedGainFooter.contains(stereoMsViewModel.validation_message()),
-        "Inactive M15 validation message must not leak into the Source/Ready footer");
-    QCOMPARE(root->property("statusSeverity").toString(), QStringLiteral("INFO"));
+    QVERIFY2(selectedGainFooter.contains(m15Diagnostic),
+        "Inactive Stereo/M-S validation must remain visible until corrected");
+    QCOMPARE(root->property("statusSeverity").toString(), QStringLiteral("ERROR"));
+    QVERIFY(root->property("statusMessageCount").toInt() >= 1);
     QCOMPARE(QRectF(globalStatusBarItem->mapToScene(QPointF{}),
                      globalStatusBarItem->size()), footerBefore);
     QVERIFY(dspWorkspaceObj->setProperty("selectedModuleIndex", 3));
@@ -7225,10 +7367,10 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
                     tickLabels[static_cast<std::size_t>(tick)]);
             }
         } else {
-            for(int row=0;row<9;++row) {
+            for(int row=0;row<11;++row) {
                 QVERIFY2(find_child_by_name(originalPages[index],
                     QStringLiteral("m21MetricRow_%1").arg(row)),
-                    "Missing one of the nine approved M21 metric rows");
+                    "Missing one of the eleven approved M21 metric rows");
                 for(int deltaColumn=4;deltaColumn<=5;++deltaColumn) {
                     const auto barName=QStringLiteral("m21DeltaBar_%1_%2")
                         .arg(row).arg(deltaColumn);
@@ -7443,7 +7585,7 @@ void SourceMetadataPanelSmokeTest::emptyReadyErrorAndWindowLifecycle()
                     ?QStringLiteral("m19ReferenceRelationPanel")
                     :index==1
                     ?QStringLiteral("m20TonalProfilePanel")
-                    :QStringLiteral("m21MetricRow_8");
+                    :QStringLiteral("m21MetricRow_9");
                 auto* last=qobject_cast<QQuickItem*>(
                     find_child_by_name(originalPages[index],lastName));
                 QVERIFY2(last&&last->isVisible(),

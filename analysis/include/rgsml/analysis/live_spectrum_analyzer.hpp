@@ -44,6 +44,12 @@ private:
     void worker_loop();
     void reconfigure_if_needed(std::uint32_t sampleRateHz, std::size_t channelCount);
     void process_window();
+    [[nodiscard]] bool identity_matches(std::uint64_t generation, std::uint64_t epoch) const noexcept;
+
+    // Private deterministic worker-publication test seam; configured only while stopped.
+    friend struct LiveSpectrumAnalyzerTestAccess;
+    void (*before_publish_for_test_)(void*){nullptr};
+    void* before_publish_context_{nullptr};
 
     std::atomic<bool> running_{false};
     std::thread worker_thread_;

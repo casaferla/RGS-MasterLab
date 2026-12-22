@@ -115,6 +115,15 @@ private:
     }
 }
 
+[[nodiscard]] QString user_message(const core::Error& error)
+{
+    if(error.message()=="RP_RAW_SOURCE_PREFLIGHT_REFUSED")
+        return QStringLiteral("RAW memory check refused. Stop playback, free memory and retry the Source.");
+    if(error.message()=="RP_RAW_ALLOCATION_LEASE_REFUSED")
+        return QStringLiteral("RAW/PREPARED memory reservation refused during preparation. Free memory and reopen the Source.");
+    return user_message(error.code());
+}
+
 }  // namespace
 
 SourceSelectionViewModel::SourceSelectionViewModel(QObject* parent)
@@ -195,7 +204,7 @@ void SourceSelectionViewModel::set_playback_transport(
 {
     // The callback publisher must not retarget its transport while
     // the preceding SOURCE's entire M18 epoch remains in publication.
-    if((m18SourceMutationAdmission_||m18SourceBatchBegin_)
+    if((m18SourceMutationAdmission_||m18SourceBatchBegin_||m18SourceCandidatePreflight_)
        &&(m18SourcePublishing_||m18SourceAdmitting_
           ||QThread::currentThread()!=thread()))return;
     playbackTransport_ = playback;
@@ -207,7 +216,7 @@ void SourceSelectionViewModel::set_source_committed_handler(
     // Mutating a std::function while it is being invoked would also
     // destroy the active callback closure. Keep the Product handler
     // constant from admission through all synchronous Qt observers.
-    if((m18SourceMutationAdmission_||m18SourceBatchBegin_)
+    if((m18SourceMutationAdmission_||m18SourceBatchBegin_||m18SourceCandidatePreflight_)
        &&(m18SourcePublishing_||m18SourceAdmitting_
           ||QThread::currentThread()!=thread()))return;
     sourceCommittedHandler_ = std::move(handler);
@@ -253,11 +262,11 @@ void SourceSelectionViewModel::selectSource(const QUrl& selectedFile)
     // M18 opt-in gate: never let a foreign worker enter Qt path parsing
     // or publish an error before the real SOURCE admission is checked.
     // Legacy M17 behavior remains unchanged when no guard is installed.
-    if((m18SourceMutationAdmission_||m18SourceBatchBegin_)
+    if((m18SourceMutationAdmission_||m18SourceBatchBegin_||m18SourceCandidatePreflight_)
        &&QThread::currentThread()!=thread())return;
     // Never start a second QFile/Qt notification path from an admission
     // callback or from the outer SOURCE commit's changed() listener.
-    if((m18SourceMutationAdmission_||m18SourceBatchBegin_)
+    if((m18SourceMutationAdmission_||m18SourceBatchBegin_||m18SourceCandidatePreflight_)
        &&(m18SourceAdmitting_||m18SourcePublishing_))return;
     if (!selectedFile.isValid() || !selectedFile.isLocalFile()) {
         publish_error(QStringLiteral("Choose one local WAV file."));
@@ -303,7 +312,7 @@ core::Status SourceSelectionViewModel::adopt_probed_source(
     // The direct Project-open path must not bypass owner-thread or
     // publication-level exclusion provided to the native SOURCE picker.
     const bool guarded=static_cast<bool>(
-        m18SourceMutationAdmission_||m18SourceBatchBegin_);
+        m18SourceMutationAdmission_||m18SourceBatchBegin_||m18SourceCandidatePreflight_);
     if(guarded &&QThread::currentThread()!=thread())
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
@@ -320,6 +329,21 @@ core::Status SourceSelectionViewModel::adopt_probed_source(
         return core::Status::failure(core::Error{
             core::ErrorCode::InvalidState,
             "M18_SOURCE_BATCH_REQUIRES_STATUS_PRODUCT_DISPATCHER"});
+    if(m18SourceCandidatePreflight_) {
+        if(!m18SourceBatchBegin_||!m18CheckedSourceCommittedHandler_)
+            return core::Status::failure(core::Error{
+                core::ErrorCode::InvalidState,
+                "RP_SOURCE_PREFLIGHT_REQUIRES_CHECKED_M18_BATCH"});
+        // Preflight is not a batch token. Keep the prior selection intact
+        // on refusal and prevent callbacks from replacing their own gate.
+        M18ScopedSourcePublication checking{&m18SourceAdmitting_};
+        try {
+            M18ScopedSourcePublication callback{&rpCandidatePreflightActive_};
+            const auto admitted=m18SourceCandidatePreflight_(candidate);
+            if(!admitted)return admitted;
+        }catch(...){return core::Status::failure(core::Error{
+            core::ErrorCode::InvalidState,"RP_SOURCE_CANDIDATE_PREFLIGHT_THROWN"});}
+    }
     std::shared_ptr<const void> heldSourceBatch;
     if(m18SourceBatchBegin_) {
         // Also guard the *begin callback*, before the exclusive physical
@@ -374,6 +398,7 @@ core::Status SourceSelectionViewModel::adopt_probed_source(
             core::ErrorCode::InvalidState,
             "M18_SOURCE_PRODUCT_DISPATCHER_THROWN"});
         try {
+            M18ScopedSourcePublication callback{&rpCheckedDispatchActive_};
             dispatched=m18CheckedSourceCommittedHandler_(
                 source_->reference());
         }catch(...) {}
@@ -423,7 +448,7 @@ void SourceSelectionViewModel::fail_closed_checked_source_commit(
     channelCount_=0;
     frameCount_=0;
     durationLabel_.clear();
-    const auto message=user_message(error.code());
+    const auto message=user_message(error);
     const bool hadDifferentError=errorMessage_!=message;
     errorMessage_=message;
     emit sourceChanged();
@@ -443,7 +468,7 @@ void SourceSelectionViewModel::publish_error(const QString& message)
 
 void SourceSelectionViewModel::publish_error(const core::Error& error)
 {
-    publish_error(user_message(error.code()));
+    publish_error(user_message(error));
 }
 
 }  // namespace rgsml::app

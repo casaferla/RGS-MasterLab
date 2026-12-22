@@ -7,6 +7,10 @@
 #include <rgsml/core/error.hpp>
 #include <rgsml/dsp/compressor_module.hpp>
 #include <rgsml/dsp/compressor_parameters.hpp>
+#include <rgsml/dsp/dynamic_eq_parameters.hpp>
+#include <rgsml/dsp/dynamic_eq_module.hpp>
+#include <rgsml/dsp/transient_shaper_parameters.hpp>
+#include <rgsml/dsp/transient_shaper_module.hpp>
 #include <rgsml/dsp/gain_parameters.hpp>
 #include <rgsml/dsp/imodule.hpp>
 #include <rgsml/dsp/module_registry.hpp>
@@ -32,6 +36,9 @@ namespace {
 
 constexpr auto kGainTypeId = "rgsml.dsp.gain";
 constexpr auto kEqTypeId = "rgsml.dsp.parametric-eq";
+constexpr auto kMbeqTypeId = "rgsml.dsp.multiband-eq";
+constexpr auto kDynamicEqTypeId = "rgsml.dsp.dynamic-eq";
+constexpr auto kTransientTypeId = "rgsml.dsp.transient-shaper";
 constexpr auto kCompressorTypeId = "rgsml.dsp.compressor";
 constexpr auto kStereoMsTypeId = "rgsml.dsp.stereo-ms";
 constexpr auto kTruePeakLimiterTypeId = "rgsml.dsp.true-peak-limiter";
@@ -67,6 +74,46 @@ struct PreparedModule final {
             return binding.instance_id == id;
         });
     return iterator == bindings.end() ? nullptr : std::addressof(*iterator);
+}
+
+[[nodiscard]] ModuleExecutionSignature make_dynamic_eq_signature(
+    const rgsml::dsp::ModuleDescriptor& descriptor,
+    const rgsml::dsp::ModuleInstanceId& id,
+    const rgsml::dsp::DynamicEqParameters& parameters,
+    bool bypass)
+{
+    std::vector<DynamicEqBandExecutionSignaturePayload> active;
+    for(const auto& band:parameters.bands()) {
+        const auto& spec=band.spec();
+        if(spec.enabled)
+            active.push_back(DynamicEqBandExecutionSignaturePayload{
+                spec.filter_type,spec.routing,spec.shape,spec.control});
+    }
+    return ModuleExecutionSignature{
+        id,std::string{kDynamicEqTypeId},
+        std::string{descriptor.algorithm_version().value_or("1.0.0")},
+        std::string{descriptor.parameter_schema_id().value_or(
+            "rgsml.dsp.dynamic-eq.parameters/1.0.0")},
+        bypass?ModuleExecutionDisposition::BYPASS_IDENTITY:
+               ModuleExecutionDisposition::PROCESSED,
+        DynamicEqExecutionSignaturePayload{std::move(active)}};
+}
+
+[[nodiscard]] ModuleExecutionSignature make_transient_shaper_signature(
+    const rgsml::dsp::ModuleDescriptor& descriptor,
+    const rgsml::dsp::ModuleInstanceId& id,
+    const rgsml::dsp::TransientShaperParameters& p,bool bypass)
+{
+    return ModuleExecutionSignature{
+        id,std::string{kTransientTypeId},
+        std::string{descriptor.algorithm_version().value_or("1.0.0")},
+        std::string{descriptor.parameter_schema_id().value_or(
+            "rgsml.dsp.transient-shaper.parameters/1.0.0")},
+        bypass?ModuleExecutionDisposition::BYPASS_IDENTITY:
+               ModuleExecutionDisposition::PROCESSED,
+        TransientShaperExecutionSignaturePayload{
+            p.attack_amount_db()==0.0?0.0:p.attack_amount_db(),
+            p.sustain_amount_db()==0.0?0.0:p.sustain_amount_db()}};
 }
 
 // Direct, integer Grid100 evaluation avoids cumulative rounding drift at
@@ -613,11 +660,14 @@ rgsml::core::Result<RenderResult> render_preview(
             // M15-B2c: Stereo/M-S uses only its exact immutable typed binding.
             // Never call the generic default factory for this module.
             const bool is_gain = (instance.module_type_id() == kGainTypeId);
+            const bool is_mbeq = (instance.module_type_id() == kMbeqTypeId);
             const bool is_eq = (instance.module_type_id() == kEqTypeId);
+            const bool is_dynamic_eq = (instance.module_type_id() == kDynamicEqTypeId);
+            const bool is_transient = (instance.module_type_id() == kTransientTypeId);
             const bool is_compressor = (instance.module_type_id() == kCompressorTypeId);
             const bool is_stereo_ms = (instance.module_type_id() == kStereoMsTypeId);
             const bool is_streaming_p2 = (instance.module_type_id() == kStreamingTruePeakTypeId);
-            const bool is_parameterized = is_gain || is_eq || is_compressor
+            const bool is_parameterized = is_gain || is_eq || is_mbeq || is_dynamic_eq || is_transient || is_compressor
                 || is_stereo_ms || is_streaming_p2;
 
             if (!instance.active() && is_streaming_p2) {
@@ -678,6 +728,23 @@ rgsml::core::Result<RenderResult> render_preview(
                             std::string{descriptor.value()->get().parameter_schema_id().value_or("rgsml.dsp.gain.parameters/1.0.0")},
                             ModuleExecutionDisposition::BYPASS_IDENTITY,
                             GainExecutionSignaturePayload{gain_params->gain_db()}});
+                    } else if (is_mbeq) {
+                        const auto* params = std::get_if<rgsml::dsp::MultiBandEqParameters>(&binding->parameters);
+                        if (!params || !descriptor.value()->get().algorithm_version() ||
+                            !descriptor.value()->get().parameter_schema_id())
+                            return rgsml::core::Result<RenderResult>::failure(render_error(
+                                rgsml::core::ErrorCode::InvalidArgument, "MBEQ_TYPED_SIGNATURE_INVALID",
+                                "MBEQ requires typed parameters and exact descriptor identity."));
+                        std::vector<EqBandSignaturePayload> enabled_bands;
+                        for (const auto& band : params->bands())
+                            if (band.enabled())
+                                enabled_bands.push_back({band.filter_type(),band.routing(),band.payload()});
+                        signatures.push_back(ModuleExecutionSignature{
+                            instance.instance_id(),std::string{kMbeqTypeId},
+                            std::string{*descriptor.value()->get().algorithm_version()},
+                            std::string{*descriptor.value()->get().parameter_schema_id()},
+                            ModuleExecutionDisposition::BYPASS_IDENTITY,
+                            ParametricEqExecutionSignaturePayload{std::move(enabled_bands)}});
                     } else if (is_eq) {
                         const auto* eq_params = std::get_if<rgsml::dsp::ParametricEqParameters>(&binding->parameters);
                         std::vector<EqBandSignaturePayload> enabled_bands;
@@ -696,6 +763,27 @@ rgsml::core::Result<RenderResult> render_preview(
                             std::string{descriptor.value()->get().parameter_schema_id().value_or("rgsml.dsp.parametric-eq.parameters/1.0.0")},
                             ModuleExecutionDisposition::BYPASS_IDENTITY,
                             ParametricEqExecutionSignaturePayload{std::move(enabled_bands)}});
+                    } else if (is_dynamic_eq) {
+                        const auto* parameters=std::get_if<rgsml::dsp::DynamicEqParameters>(
+                            &binding->parameters);
+                        if(!parameters)
+                            return rgsml::core::Result<RenderResult>::failure(render_error(
+                                rgsml::core::ErrorCode::InvalidArgument,
+                                "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                                "Bypassed Dynamic EQ requires typed parameters."));
+                        signatures.push_back(make_dynamic_eq_signature(
+                            descriptor.value()->get(),instance.instance_id(),
+                            *parameters,true));
+                    } else if (is_transient) {
+                        const auto* params=std::get_if<rgsml::dsp::TransientShaperParameters>(
+                            &binding->parameters);
+                        if(!params)return rgsml::core::Result<RenderResult>::failure(
+                            render_error(rgsml::core::ErrorCode::InvalidArgument,
+                                "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                                "Bypassed Transient Shaper needs two-control typed binding."));
+                        signatures.push_back(make_transient_shaper_signature(
+                            descriptor.value()->get(),instance.instance_id(),
+                            *params,true));
                     } else if (is_compressor) {
                         const auto* comp_params = std::get_if<rgsml::dsp::CompressorParameters>(&binding->parameters);
                         const bool is_mono = (source.format().channel_layout() == rgsml::audio::ChannelLayout::MONO_C);
@@ -746,7 +834,36 @@ rgsml::core::Result<RenderResult> render_preview(
                 return rgsml::core::Result<RenderResult>::failure(*module.error());
             }
 
-            auto requirements = (*module.value())->runtime_requirements(process_spec);
+            // Enabled C01 has conditional, state/input-bound finite-memory
+            // certificates. This renderer cannot claim a fabricated 0-frame
+            // pre-context for a selected region. The only valid opt-in path
+            // here is exact execution from genuine programme frame zero
+            // through its true end, with no approximate random-access seek.
+            if (is_dynamic_eq && (source.absolute_start_frame().value()!=0
+                || window!=source.absolute_range())) {
+                return rgsml::core::Result<RenderResult>::failure(render_error(
+                    rgsml::core::ErrorCode::UnsupportedOperation,
+                    "DYNAMIC_EQ_FULL_PREFIX_REQUIRED",
+                    "Active C01 RenderPreview requires exact full-programme source from frame zero; arbitrary partial-region context is not certified."));
+            }
+            if(is_transient &&(source.absolute_start_frame().value()!=0
+                ||window!=source.absolute_range())) {
+                return rgsml::core::Result<RenderResult>::failure(
+                    render_error(rgsml::core::ErrorCode::UnsupportedOperation,
+                        "TRANSIENT_SHAPER_EXACT_PREFIX_REQUIRED",
+                        "M03 causal modulation requires the real source prefix; this offline adapter only accepts whole-programme replay."));
+            }
+            // Local full-prefix scheduler bounds. These are NOT module
+            // DYN_EQ_EFFECTIVE_MEMORY_V1 certificate values and MUST NOT
+            // be reused by arbitrary seek/region/tail rendering. C01's
+            // accepted latency/lookahead is zero and programme N->N.
+            const auto z=*rgsml::core::FrameCount::create(0).value();
+            auto requirements=is_dynamic_eq
+                ?rgsml::core::Result<rgsml::dsp::DspRuntimeRequirements>::success(
+                    rgsml::dsp::DspRuntimeRequirements{
+                        rgsml::dsp::DspExecutionModel::STREAMING_CAUSAL,
+                        z,z,z,z,z,false})
+                :(*module.value())->runtime_requirements(process_spec);
             if (!requirements) {
                 return rgsml::core::Result<RenderResult>::failure(*requirements.error());
             }
@@ -767,6 +884,21 @@ rgsml::core::Result<RenderResult> render_preview(
             }
             cumulative_latency = *next_cum_res.value();
 
+            // Only an explicitly observed, active native instance receives a
+            // borrowed render-local sink. Ordinary search requests have none.
+            if(auto* observation=request.linked_activity()) {
+                if(is_dynamic_eq) {
+                    if(auto* typed=dynamic_cast<rgsml::dsp::DynamicEqModule*>(
+                            module.value()->get()))
+                        static_cast<void>(typed->set_activity_sink(
+                            observation->dynamic_eq_sink(instance.instance_id())));
+                } else if(is_transient) {
+                    if(auto* typed=dynamic_cast<rgsml::dsp::TransientShaperModule*>(
+                            module.value()->get()))
+                        static_cast<void>(typed->set_activity_sink(
+                            observation->transient_shaper_sink(instance.instance_id())));
+                }
+            }
             auto prepared = (*module.value())->prepare(process_spec);
             if (!prepared) {
                 return rgsml::core::Result<RenderResult>::failure(*prepared.error());
@@ -827,6 +959,23 @@ rgsml::core::Result<RenderResult> render_preview(
                     std::string{descriptor.value()->get().parameter_schema_id().value_or("rgsml.dsp.gain.parameters/1.0.0")},
                     ModuleExecutionDisposition::PROCESSED,
                     GainExecutionSignaturePayload{gain_params->gain_db()}});
+            } else if (is_mbeq) {
+                const auto* params = std::get_if<rgsml::dsp::MultiBandEqParameters>(&binding->parameters);
+                if (!params || !descriptor.value()->get().algorithm_version() ||
+                    !descriptor.value()->get().parameter_schema_id())
+                    return rgsml::core::Result<RenderResult>::failure(render_error(
+                        rgsml::core::ErrorCode::InvalidArgument, "MBEQ_TYPED_SIGNATURE_INVALID",
+                        "MBEQ requires typed parameters and exact descriptor identity."));
+                std::vector<EqBandSignaturePayload> enabled_bands;
+                for (const auto& band : params->bands())
+                    if (band.enabled())
+                        enabled_bands.push_back({band.filter_type(),band.routing(),band.payload()});
+                signatures.push_back(ModuleExecutionSignature{
+                    instance.instance_id(),std::string{kMbeqTypeId},
+                    std::string{*descriptor.value()->get().algorithm_version()},
+                    std::string{*descriptor.value()->get().parameter_schema_id()},
+                    ModuleExecutionDisposition::PROCESSED,
+                    ParametricEqExecutionSignaturePayload{std::move(enabled_bands)}});
             } else if (is_eq) {
                 const auto* eq_params = std::get_if<rgsml::dsp::ParametricEqParameters>(&binding->parameters);
                 std::vector<EqBandSignaturePayload> enabled_bands;
@@ -845,6 +994,27 @@ rgsml::core::Result<RenderResult> render_preview(
                     std::string{descriptor.value()->get().parameter_schema_id().value_or("rgsml.dsp.parametric-eq.parameters/1.0.0")},
                     ModuleExecutionDisposition::PROCESSED,
                     ParametricEqExecutionSignaturePayload{std::move(enabled_bands)}});
+            } else if (is_dynamic_eq) {
+                const auto* parameters=std::get_if<rgsml::dsp::DynamicEqParameters>(
+                    &binding->parameters);
+                if(!parameters)
+                    return rgsml::core::Result<RenderResult>::failure(render_error(
+                        rgsml::core::ErrorCode::InvalidArgument,
+                        "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                        "Active Dynamic EQ requires typed parameters."));
+                signatures.push_back(make_dynamic_eq_signature(
+                    descriptor.value()->get(),instance.instance_id(),
+                    *parameters,false));
+            } else if (is_transient) {
+                const auto* params=std::get_if<rgsml::dsp::TransientShaperParameters>(
+                    &binding->parameters);
+                if(!params)return rgsml::core::Result<RenderResult>::failure(
+                    render_error(rgsml::core::ErrorCode::InvalidArgument,
+                        "MODULE_PARAMETER_PAYLOAD_MISMATCH",
+                        "Active Transient Shaper needs typed two-control binding."));
+                signatures.push_back(make_transient_shaper_signature(
+                    descriptor.value()->get(),instance.instance_id(),
+                    *params,false));
             } else if (is_compressor) {
                 const auto* comp_params = std::get_if<rgsml::dsp::CompressorParameters>(&binding->parameters);
                 const bool is_mono = (source.format().channel_layout() == rgsml::audio::ChannelLayout::MONO_C);
@@ -1273,7 +1443,7 @@ core::Result<RenderResult> render_preview_p2_cached_prefix(
             core::ErrorCode::InvalidState,
             "P2_INCREMENTAL_PREFIX_NOT_VERIFIED",
             "Streaming P2 incremental render requires an exact owned "
-            "four-node full-programme prefix without upstream telemetry."));
+            "full-programme prefix without upstream latency or telemetry."));
     };
     try {
         const auto instances = full.chain_instances();
@@ -1283,15 +1453,24 @@ core::Result<RenderResult> render_preview_p2_cached_prefix(
         // or Stereo/M-S may carry latency, lookahead or source-bound M15/M14
         // sidecars. Those configurations must render the full chain until
         // their full telemetry rebase has independent qualification.
-        if (instances.size()!=5U || full.bindings().size()!=5U
+        const bool manualShape=instances.size()==5U &&
+            full.chain_context().segment==dsp::ChainSegment::MANUAL &&
+            instances[0].module_type_id()==kGainTypeId &&
+            instances[1].module_type_id()==kEqTypeId &&
+            instances[2].module_type_id()==kCompressorTypeId &&
+            instances[3].module_type_id()==kStereoMsTypeId &&
+            !instances[2].active() && !instances[3].active();
+        // REF_LINKED cache is deliberately restricted to zero-latency
+        // Gain/EQ upstream. Do not split latency/tail-bearing processors.
+        const bool ownedShape=!instances.empty()&&
+            full.chain_context().segment==dsp::ChainSegment::REF_LINKED&&
+            std::all_of(instances.begin(),instances.end()-1,[](const auto& node){
+                return node.module_type_id()==kGainTypeId||node.module_type_id()==kEqTypeId;
+            });
+        if ((!manualShape&&!ownedShape) || instances.empty()
+            || full.bindings().size()!=instances.size()
             || full.chain_context().stage!=dsp::ProcessingStage::MASTER
-            || full.chain_context().segment!=dsp::ChainSegment::MANUAL
-            || instances[0].module_type_id()!=kGainTypeId
-            || instances[1].module_type_id()!=kEqTypeId
-            || instances[2].module_type_id()!=kCompressorTypeId
-            || instances[3].module_type_id()!=kStereoMsTypeId
-            || instances[4].module_type_id()!=kStreamingTruePeakTypeId
-            || instances[2].active() || instances[3].active()
+            || instances.back().module_type_id()!=kStreamingTruePeakTypeId
             || src.absolute_range()!=full.render_window()
             || prior.absolute_range()!=full.render_window()
             || prior.format()!=src.format()
@@ -1299,40 +1478,39 @@ core::Result<RenderResult> render_preview_p2_cached_prefix(
                 audio::FrameDomainId::SOURCE_PROCESSING_RATE
             || prefix.frame_domain_id()!=src.timebase().frame_domain_id()
             || prefix.render_window()!=full.render_window()
-            || prefix.signatures().size()!=4U
+            || prefix.signatures().size()!=instances.size()-1U
             || prefix.compressor_telemetry_sidecar()
             || !prefix.stereo_ms_stage_output_sidecars().empty()
             || full.realization_id()
             || full.max_telemetry_bytes())
             return fail();
 
-        for (std::size_t i=0;i<4U;++i) {
+        for (std::size_t i=0;i<instances.size()-1U;++i) {
             if (prefix.signatures()[i].instance_id!=instances[i].instance_id()
                 || prefix.signatures()[i].type_id!=instances[i].module_type_id())
                 return fail();
         }
-        // These first four signatures were constructed by the canonical
-        // renderer from the exact upstream typed dependency key; the
-        // Product worker must pin that key to the immutable SOURCE owner.
-        std::vector<dsp::ModuleInstance> fifth{instances[4]};
+        // The prefix signatures were constructed by the canonical
+        // renderer. The caller pins exact typed dependencies and owner.
+        std::vector<dsp::ModuleInstance> terminal{instances.back()};
         auto suffixChain=dsp::ProcessingChain::restore(
-            registry,full.chain_context(),full.chain_revision(),std::move(fifth));
+            registry,full.chain_context(),full.chain_revision(),std::move(terminal));
         if(!suffixChain) return R::failure(*suffixChain.error());
-        const auto fifthBinding=std::find_if(
+        const auto terminalBinding=std::find_if(
             full.bindings().begin(),full.bindings().end(),
             [&](const dsp::ModuleExecutionBinding& b) {
-                return b.instance_id==instances[4].instance_id();
+                return b.instance_id==instances.back().instance_id();
             });
-        if(fifthBinding==full.bindings().end())return fail();
+        if(terminalBinding==full.bindings().end())return fail();
         auto suffixRequest=RenderRequest::create(
             prior,full.render_window(),*suffixChain.value(),
-            {*fifthBinding},full.maximum_block_frames());
+            {*terminalBinding},full.maximum_block_frames());
         if(!suffixRequest)return R::failure(*suffixRequest.error());
         auto suffix=render_preview(*suffixRequest.value(),registry);
         if(!suffix)return suffix;
         if(suffix.value()->signatures().size()!=1U
             || suffix.value()->signatures()[0].instance_id
-                !=instances[4].instance_id()
+                !=instances.back().instance_id()
             || suffix.value()->compressor_telemetry_sidecar()
             || !suffix.value()->stereo_ms_stage_output_sidecars().empty())
             return fail();

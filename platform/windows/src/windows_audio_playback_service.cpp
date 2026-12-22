@@ -7,6 +7,8 @@
 #include <rgsml/platform/windows/windows_audio_playback_service.hpp>
 
 #include "internal/playback_support.hpp"
+#include "internal/stopped_pair_qualification.hpp"
+#include "internal/stopped_pair_endpoint.hpp"
 #include "internal/c2_consumed_prefix_projection.hpp"
 
 #include <rgsml/analysis/live_spectrum_analyzer.hpp>
@@ -201,7 +203,7 @@ private:
     rgsml::analysis::SampleEncoding encoding_{rgsml::analysis::SampleEncoding::IEEE_FLOAT32};
 };
 
-// Only the experimental monitor route pins a device across prepare/play.
+// Experimental monitor and finite private A/B routes pin an endpoint across prepare/play.
 struct MonitoringEndpointLock final {
     QByteArray deviceId;
     int preferredRateHz;
@@ -463,11 +465,130 @@ private:
     std::unique_ptr<QAudioSink> sink_;
 };
 
+// This backend cannot accept even one audio byte or start a sink.
+// Only STOP is meaningful, with controlled failure for retirement tests.
+class StoppedQualificationOutput final : public IPlaybackOutput {
+public:
+    explicit StoppedQualificationOutput(std::shared_ptr<internal::StoppedPairQualification> state)
+        :state_(std::move(state)){}
+    [[nodiscard]] std::size_t writable_bytes()const noexcept override{return 0;}
+    [[nodiscard]] std::size_t queued_bytes()const noexcept override{return 0;}
+    [[nodiscard]] core::Result<std::size_t> enqueue(std::span<const std::byte>)override{
+        ++state_->enqueues;
+        return failure<std::size_t>(core::ErrorCode::InvalidState,"AH_QUALIFICATION_NO_BYTES");
+    }
+    void clear_queue()noexcept override{}
+    [[nodiscard]] core::Status start()override{
+        ++state_->starts;return denied();
+    }
+    [[nodiscard]] core::Status suspend()override{return denied();}
+    [[nodiscard]] core::Status resume()override{return denied();}
+    [[nodiscard]] core::Status stop()override{
+        ++state_->stops;
+        return state_->refuse_stop.load(std::memory_order_acquire)?
+            status_failure(core::ErrorCode::IoFailure,"AH_QUALIFICATION_RETIRE_REFUSED"):
+            core::Status::success();
+    }
+    [[nodiscard]] std::int64_t processed_frames()const noexcept override{return 0;}
+    [[nodiscard]] OutputState state()const noexcept override{return OutputState::STOPPED;}
+    [[nodiscard]] std::optional<core::Error> error()const override{return std::nullopt;}
+private:
+    const std::shared_ptr<internal::StoppedPairQualification> state_;
+    [[nodiscard]] static core::Status denied(){
+        return status_failure(core::ErrorCode::InvalidState,"AH_QUALIFICATION_NO_PLAY");
+    }
+};
+
+// Separate active laboratory sink: bounded queue of frame counts, not a
+// QAudioSink or device. Consumption advances only by an exact owner step.
+class ActiveQualificationOutput final : public IPlaybackOutput {
+public:
+    ActiveQualificationOutput(std::shared_ptr<internal::StoppedPairQualification> state,std::size_t frameBytes)
+        :state_(std::move(state)),frameBytes_(frameBytes){
+        state_->queued_frames=0;state_->consumed_frames=0;
+    }
+    [[nodiscard]] std::size_t writable_bytes()const noexcept override{return capacity_-queued_;}
+    [[nodiscard]] std::size_t queued_bytes()const noexcept override{return queued_;}
+    [[nodiscard]] core::Result<std::size_t> enqueue(std::span<const std::byte> bytes)override{
+        ++state_->enqueues;
+        if(bytes.size()>writable_bytes()||bytes.size()%frameBytes_)
+            return failure<std::size_t>(core::ErrorCode::InvalidArgument,"AH_ACTIVE_QUALIFICATION_BAD_QUEUE");
+        queued_+=bytes.size();state_->queued_frames=queued_/frameBytes_;
+        if(outputState_==OutputState::IDLE&&queued_)outputState_=OutputState::ACTIVE;
+        return core::Result<std::size_t>::success(bytes.size());
+    }
+    void clear_queue()noexcept override{queued_=0;state_->queued_frames=0;}
+    [[nodiscard]] core::Status start()override{
+        ++state_->starts;outputState_=queued_?OutputState::ACTIVE:OutputState::IDLE;
+        return core::Status::success();
+    }
+    [[nodiscard]] core::Status suspend()override{
+        ++state_->pauses;outputState_=OutputState::SUSPENDED;return core::Status::success();
+    }
+    [[nodiscard]] core::Status resume()override{
+        ++state_->resumes;outputState_=queued_?OutputState::ACTIVE:OutputState::IDLE;
+        return core::Status::success();
+    }
+    [[nodiscard]] core::Status stop()override{
+        ++state_->stops;
+        if(state_->refuse_stop.load(std::memory_order_acquire))
+            return status_failure(core::ErrorCode::IoFailure,"AH_QUALIFICATION_RETIRE_REFUSED");
+        outputState_=OutputState::STOPPED;clear_queue();processed_=0;
+        return core::Status::success();
+    }
+    [[nodiscard]] std::int64_t processed_frames()const noexcept override{return processed_;}
+    [[nodiscard]] OutputState state()const noexcept override{return outputState_;}
+    [[nodiscard]] std::optional<core::Error> error()const override{return std::nullopt;}
+    [[nodiscard]] bool consume(std::uint64_t frames)noexcept{
+        if(outputState_!=OutputState::ACTIVE||!frames||frames>queued_/frameBytes_||
+           frames>static_cast<std::uint64_t>((std::numeric_limits<std::int64_t>::max)()-processed_))return false;
+        queued_-=static_cast<std::size_t>(frames)*frameBytes_;
+        processed_+=static_cast<std::int64_t>(frames);
+        state_->queued_frames=queued_/frameBytes_;state_->consumed_frames+=frames;
+        if(!queued_)outputState_=OutputState::IDLE;
+        return true;
+    }
+private:
+    const std::shared_ptr<internal::StoppedPairQualification> state_;
+    const std::size_t frameBytes_;
+    static constexpr std::size_t capacity_=64U*1024U;
+    std::size_t queued_{0};
+    std::int64_t processed_{0};
+    OutputState outputState_{OutputState::STOPPED};
+};
+
 struct OutputCandidate final {
     std::unique_ptr<IPlaybackOutput> output;
     DeviceSampleFormat sampleFormat;
     std::optional<audio::PlaybackSampleRateAdapter> rateAdapter;
+    std::optional<InterventionDeviceBinding> finiteDevice{};
 };
+
+[[nodiscard]] core::Result<OutputCandidate> make_stopped_qualification_candidate(
+    const audio::AudioFormat& format,double gain,
+    const std::shared_ptr<internal::StoppedPairQualification>& state,bool active=false)
+{
+    if(!state||(active&&!state->active_capable)||!state->endpoint_current.load(std::memory_order_acquire)||
+       (state->encoding!=InterventionDeviceEncoding::pcm_s16&&
+        state->encoding!=InterventionDeviceEncoding::ieee_f32))
+        return failure<OutputCandidate>(core::ErrorCode::InvalidState,"AH_QUALIFICATION_ENDPOINT_UNAVAILABLE");
+    const auto rate=static_cast<int>(format.sample_rate().value());
+    const auto channels=static_cast<int>(format.channel_count());
+    const auto encoding=state->encoding==InterventionDeviceEncoding::ieee_f32?
+        DeviceSampleFormat::IEEE_F32:DeviceSampleFormat::PCM_S16;
+    try{
+        std::unique_ptr<IPlaybackOutput> output;
+        if(active)output=std::make_unique<ActiveQualificationOutput>(state,
+            static_cast<std::size_t>(channels)*(state->encoding==InterventionDeviceEncoding::ieee_f32?4U:2U));
+        else output=std::make_unique<StoppedQualificationOutput>(state);
+        ++state->candidates;
+        return core::Result<OutputCandidate>::success(OutputCandidate{
+            std::move(output),encoding,std::nullopt,InterventionDeviceBinding{
+                0,"qualification-only/stopped",rate,rate,channels,state->encoding,gain,true}});
+    }catch(const std::bad_alloc&){
+        return failure<OutputCandidate>(core::ErrorCode::IoFailure,"AH_QUALIFICATION_ALLOCATION_FAILED");
+    }
+}
 
 [[nodiscard]] QAudioFormat make_format(
     const audio::AudioFormat& source,
@@ -485,9 +606,68 @@ struct OutputCandidate final {
     return format;
 }
 
+// Read native capabilities twice on the actual default Qt endpoint.
+// No queue allocation, QAudioSink construction or physical playback.
+[[nodiscard]] core::Result<InterventionStoppedEndpointPlan> observe_stopped_endpoint(
+    const audio::AudioFormat& format,const InterventionParkedReadback& parked,double gain)
+{
+    using R=core::Result<InterventionStoppedEndpointPlan>;
+    const auto observe=[&]()->R{
+        const auto device=QMediaDevices::defaultAudioOutput();
+        if(device.isNull()||device.mode()!=QAudioDevice::Output||device.id().isEmpty())
+            return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::UnsupportedOperation,
+                "AH_STOPPED_NATIVE_ENDPOINT_UNAVAILABLE");
+        const auto rate=static_cast<int>(format.sample_rate().value());
+        return internal::stopped_endpoint_plan(parked,std::string(opaque_device_id(device.id())),
+            device.preferredFormat().sampleRate(),rate,static_cast<int>(format.channel_count()),
+            device.isFormatSupported(make_format(format,rate,QAudioFormat::Float)),
+            device.isFormatSupported(make_format(format,rate,QAudioFormat::Int16)),gain);
+    };
+    const auto before=observe();
+    if(!before)return before;
+    const auto after=observe();
+    if(!after||*before.value()!=*after.value())
+        return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::InvalidState,
+            "AH_STOPPED_ENDPOINT_CHANGED_DURING_OBSERVATION");
+    return after;
+}
+
+// Re-observe the approved endpoint before constructing a STOPPED output.
+// The candidate's own lock preserves the exact identity until any later
+// start, which the stopped-only worker still refuses.
+[[nodiscard]] core::Result<OutputCandidate> make_stopped_endpoint_candidate(
+    const audio::AudioFormat& format,const InterventionStoppedEndpointPlan& expected)
+{
+    using R=core::Result<OutputCandidate>;
+    const auto observed=observe_stopped_endpoint(format,expected.parked,expected.common_gain);
+    if(!observed||*observed.value()!=expected||expected.qualification_only)
+        return failure<OutputCandidate>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_PLAN_CHANGED");
+    const auto device=QMediaDevices::defaultAudioOutput();
+    const auto encoding=expected.encoding==InterventionDeviceEncoding::ieee_f32?
+        DeviceSampleFormat::IEEE_F32:DeviceSampleFormat::PCM_S16;
+    const auto qtFormat=make_format(format,expected.native_rate_hz,
+        encoding==DeviceSampleFormat::IEEE_F32?QAudioFormat::Float:QAudioFormat::Int16);
+    if(device.isNull()||device.mode()!=QAudioDevice::Output||device.id().isEmpty()||
+       opaque_device_id(device.id())!=expected.opaque_endpoint_id||
+       device.preferredFormat().sampleRate()!=expected.preferred_rate_hz||
+       !device.isFormatSupported(qtFormat))
+        return failure<OutputCandidate>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_PLAN_CHANGED");
+    try{
+        return R::success(OutputCandidate{
+            std::make_unique<QtPlaybackOutput>(device,qtFormat,
+                MonitoringEndpointLock{device.id(),expected.preferred_rate_hz}),
+            encoding,std::nullopt,InterventionDeviceBinding{0,expected.opaque_endpoint_id,
+                expected.preferred_rate_hz,expected.native_rate_hz,expected.channels,
+                expected.encoding,expected.common_gain,false}});
+    }catch(const std::bad_alloc&){
+        return failure<OutputCandidate>(core::ErrorCode::IoFailure,"AH_STOPPED_OUTPUT_ALLOCATION_FAILED");
+    }
+}
+
 [[nodiscard]] core::Result<OutputCandidate> make_output_candidate(
     const audio::AudioFormat& sourceFormat,
-    core::FrameCount sourceFrameCount)
+    core::FrameCount sourceFrameCount,std::optional<double> finiteGain=std::nullopt,
+    bool exactNativeOnly=false)
 {
     const auto defaultOutput = QMediaDevices::defaultAudioOutput();
     if (defaultOutput.isNull() || defaultOutput.mode() != QAudioDevice::Output) {
@@ -547,6 +727,9 @@ struct OutputCandidate final {
             core::Error{selected.error()->code(),detail});
     }
     const int selectedHz=selected.value()->sampleRateHz;
+    if(exactNativeOnly&&(selectedHz!=sourceRate||selected.value()->srcApplied))
+        return failure<OutputCandidate>(core::ErrorCode::UnsupportedOperation,
+            "AH_PAIR_NATIVE_DEVICE_RATE_REQUIRED");
     const auto qtFormat=make_format(sourceFormat,selectedHz,
         selected.value()->sampleFormat==DeviceSampleFormat::IEEE_F32
             ?QAudioFormat::Float:QAudioFormat::Int16);
@@ -580,10 +763,22 @@ struct OutputCandidate final {
         return failure<OutputCandidate>(core::ErrorCode::InvalidState,
             "SOURCE_DEVICE_ENDPOINT_CHANGED_DURING_ADMISSION");
     try {
+        std::optional<MonitoringEndpointLock> lock;
+        std::optional<InterventionDeviceBinding> binding;
+        if(finiteGain){
+            const auto id=defaultOutput.id();
+            if(id.isEmpty()||preferred<=0)
+                return failure<OutputCandidate>(core::ErrorCode::InvalidState,"AH_PAIR_DEVICE_ID_UNAVAILABLE");
+            lock=MonitoringEndpointLock{id,preferred};
+            binding=InterventionDeviceBinding{0,std::string(opaque_device_id(id)),preferred,
+                selectedHz,qtFormat.channelCount(),
+                selected.value()->sampleFormat==DeviceSampleFormat::IEEE_F32?
+                    InterventionDeviceEncoding::ieee_f32:InterventionDeviceEncoding::pcm_s16,*finiteGain};
+        }
         return core::Result<OutputCandidate>::success(OutputCandidate{
-            std::make_unique<QtPlaybackOutput>(defaultOutput, qtFormat),
+            std::make_unique<QtPlaybackOutput>(defaultOutput, qtFormat,std::move(lock)),
             selected.value()->sampleFormat,
-            std::move(rateAdapter),
+            std::move(rateAdapter),std::move(binding)
         });
     } catch (const std::bad_alloc&) {
         return failure<OutputCandidate>(
@@ -689,6 +884,8 @@ struct OutputCandidate final {
 
 class PlaybackWorker final : public QObject {
 public:
+    explicit PlaybackWorker(std::shared_ptr<internal::StoppedPairQualification> qualification={})
+        :qualification_(std::move(qualification)){}
     [[nodiscard]] core::Status start()
     {
         if (timer_ != nullptr) {
@@ -704,8 +901,35 @@ public:
         timer_->setInterval(10);
         timer_->setTimerType(Qt::PreciseTimer);
         QObject::connect(timer_, &QTimer::timeout, this, [this] {
-            static_cast<void>(engine_.tick());
-            auto snap = engine_.snapshot();
+            // Laboratory transport has an explicit, deterministic clock.
+            if(activeQualificationOutput_){
+                // Watchdog only; no implicit consumption or pumping.
+                if(!activeQualificationRevoked_&&
+                   (!qualification_->command_authority.load(std::memory_order_acquire)||
+                    !check_intervention_device())){
+                    activeQualificationRevoked_=true;
+                    (void)engine_.stop();
+                }
+                return;
+            }
+            // Unlike the isolated laboratory clock, a native review uses
+            // the actual scheduler. Revocation is sticky and prevents any
+            // subsequent tick; failed STOP is retried until exact retirement.
+            if(nativeActivePermit_&&!native_active_current(nativeActivePermit_,interventionOwner_))
+                return;
+            refresh_retired_intervention_device();
+            if(!check_intervention_device())return;
+            engine_.tick();
+            auto snap=engine_.snapshot();
+            if(nativeActivePermit_){
+                if(!snap){
+                    (void)revoke_native_active_review(nativeActivePermit_,interventionOwner_);
+                    return;
+                }
+                // Detect expiry during the tick too. This is a software
+                // check, not an analog-output or zero-latency guarantee.
+                if(!native_active_current(nativeActivePermit_,interventionOwner_))return;
+            }
             const bool isPlaying = snap && (snap.value()->state == core::PlaybackState::PLAYING);
             if (wasPlaying_ && snap && snap.value()->state == core::PlaybackState::STOPPED) {
                 if (analyzer_ != nullptr) {
@@ -723,11 +947,21 @@ public:
         if (timer_ != nullptr) {
             timer_->stop();
         }
+        if(interventionOwner_){
+            if(nativeActivePermit_)nativeActivePermit_->revoke();
+            auto cleared=engine_.clear();
+            if(cleared){interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;
+                nativeActivePermit_.reset();
+                activeQualificationOutput_=nullptr;activeQualificationRevoked_=false;}
+            return cleared;
+        }
         return clear();
     }
 
     [[nodiscard]] core::Status prepare(const core::ResourceReference& source)
     {
+        if(qualification_||interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_ORDINARY_INSTALL_REFUSED");
         auto resource = WindowsResourceReader::open_read_only(source);
         if (!resource) {
             return core::Status::failure(*resource.error());
@@ -757,6 +991,7 @@ public:
             analyzer_->set_stream_generation(nextStreamGeneration_++);
             analyzer_->invalidate_and_clear();
         }
+        retiredInterventionDevice_.reset();
         preparedSource_ = source;
         preparedPcm_.reset();
         preparedPcmRealizationId_.reset();
@@ -767,9 +1002,390 @@ public:
         return core::Status::success();
     }
 
+    [[nodiscard]] core::Result<InterventionParkedReadback> preflight_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        const std::shared_ptr<const void>& withLifetime,const std::shared_ptr<const void>& withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,bool protectLoopDevice) const
+    {
+        const auto snap=engine_.snapshot();
+        if(interventionOwner_||!snap||snap.value()->state!=core::PlaybackState::NO_SOURCE||
+           !withLifetime||!withoutLifetime||
+           withIntervention.format()!=withoutIntervention.format()||
+           withIntervention.absolute_range()!=withoutIntervention.absolute_range()||
+           withIntervention.absolute_start_frame().value()!=0||
+           withIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+           withoutIntervention.timebase().frame_domain_id()!=audio::FrameDomainId::SOURCE_PROCESSING_RATE||
+           (!loop&&automatic)||(protectLoopDevice&&!loop)||
+           (loop&&(loop->begin().value()<0||loop->begin()>=loop->end()||
+           loop->end()>withIntervention.absolute_end_frame()))||
+           (initial!=core::AlternatingLoopClock::Arm::with_intervention&&
+            initial!=core::AlternatingLoopClock::Arm::without_intervention)||
+           interventionSerial_==std::numeric_limits<std::uint64_t>::max())
+            return failure<InterventionParkedReadback>(core::ErrorCode::InvalidState,
+                "AH_PAIR_INSTALL_REQUIRES_EMPTY_OWNER_AND_VALID_GEOMETRY");
+        if(!internal::intervention_common_gain_admitted(commonGain,loop.has_value(),protectLoopDevice))
+            return failure<InterventionParkedReadback>(core::ErrorCode::InvalidArgument,
+                "AH_PAIR_COMMON_GAIN_REFUSED");
+        return core::Result<InterventionParkedReadback>::success(
+            InterventionParkedReadback{*snap.value(),interventionSerial_});
+    }
+
+    [[nodiscard]] core::Result<InterventionStoppedEndpointPlan> probe_stopped_intervention_endpoint(
+        const InterventionParkedReadback& expected,const audio::AudioFormat& format,double gain)const
+    {
+        const auto snapshot=engine_.snapshot();
+        if(interventionOwner_||!snapshot||
+           InterventionParkedReadback{*snapshot.value(),interventionSerial_}!=expected)
+            return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::InvalidState,
+                "AH_PAIR_PARKED_READBACK_CHANGED");
+        if(qualification_){
+            if(!qualification_->endpoint_current.load(std::memory_order_acquire))
+                return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::InvalidState,
+                    "AH_QUALIFICATION_ENDPOINT_UNAVAILABLE");
+            const auto rate=static_cast<int>(format.sample_rate().value());
+            return internal::stopped_endpoint_plan(expected,"qualification-only/stopped",rate,rate,
+                static_cast<int>(format.channel_count()),
+                qualification_->encoding==InterventionDeviceEncoding::ieee_f32,
+                qualification_->encoding==InterventionDeviceEncoding::pcm_s16,gain,true);
+        }
+        return observe_stopped_endpoint(format,expected,gain);
+    }
+
+    [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,bool protectLoopDevice,
+        std::optional<InterventionParkedReadback> expectedStoppedOnly,
+        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint,
+        std::shared_ptr<internal::StoppedPairQualification> activePermit={},
+        std::shared_ptr<internal::NativePairAuthority> nativePermit={})
+    {
+        if(nativePermit&&(qualification_||activePermit||!expectedStoppedOnly||!expectedEndpoint||
+           expectedEndpoint->qualification_only||nativePermit->plan()!=*expectedEndpoint||!nativePermit->live()||
+           !nativePermit->geometry_matches(loop,initial,automatic,protectLoopDevice)))
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_INSTALL_REFUSED");
+        if(activePermit&&(!qualification_||activePermit!=qualification_||
+           !activePermit->active_capable||!activePermit->command_authority.load(std::memory_order_acquire)||
+           !expectedStoppedOnly||!expectedEndpoint||!expectedEndpoint->qualification_only))
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_INSTALL_REFUSED");
+        const auto gate=preflight_intervention_pair(withIntervention,withoutIntervention,
+            withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice);
+        if(!gate)return core::Result<std::uint64_t>::failure(*gate.error());
+        // Compare and install in one serialized worker operation. A prior
+        // dry receipt is observation, never sufficient installation authority.
+        if(expectedStoppedOnly&&*expectedStoppedOnly!=*gate.value())
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_PAIR_PARKED_READBACK_CHANGED");
+        if(expectedStoppedOnly&&loop&&!protectLoopDevice)
+            return failure<std::uint64_t>(core::ErrorCode::InvalidArgument,"AH_PAIR_STOPPED_ONLY_REQUIRES_PROTECTED_LOOP");
+        if(qualification_&&!expectedStoppedOnly)
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_QUALIFICATION_STOPPED_ONLY");
+        if(expectedEndpoint&&(!expectedStoppedOnly||expectedEndpoint->parked!=*gate.value()))
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_WITHOUT_EXACT_PARKED_OWNER");
+        std::optional<InterventionStoppedEndpointPlan> plan;
+        if(expectedStoppedOnly){
+            const auto fresh=probe_stopped_intervention_endpoint(*gate.value(),withIntervention.format(),commonGain);
+            if(!fresh)return core::Result<std::uint64_t>::failure(*fresh.error());
+            if(expectedEndpoint&&*fresh.value()!=*expectedEndpoint)
+                return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_PLAN_CHANGED");
+            plan=*fresh.value();
+        }
+        auto output=qualification_?
+            make_stopped_qualification_candidate(withIntervention.format(),commonGain,qualification_,bool(activePermit)):
+            plan?make_stopped_endpoint_candidate(withIntervention.format(),*plan):
+            make_output_candidate(withIntervention.format(),withIntervention.frame_count(),
+                loop&&!protectLoopDevice?std::nullopt:std::optional<double>{commonGain});
+        if(!output)return core::Result<std::uint64_t>::failure(*output.error());
+        if(plan){
+            if(!output.value()->finiteDevice||output.value()->rateAdapter)
+                return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_CANDIDATE_INVALID");
+            auto binding=*output.value()->finiteDevice;
+            binding.installation=interventionSerial_+1U;
+            if(!plan->matches(binding))
+                return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_CANDIDATE_CHANGED");
+            // Last read before engine mutation, also detects a change while
+            // allocating the candidate queue. The output is not started.
+            const auto last=probe_stopped_intervention_endpoint(*gate.value(),withIntervention.format(),commonGain);
+            if(!last||*last.value()!=*plan)
+                return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_STOPPED_ENDPOINT_PLAN_CHANGED");
+        }
+        if(nativePermit&&(!plan||*plan!=nativePermit->plan()||!nativePermit->live()))
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_INSTALL_REVOKED");
+        auto* activeOutput=activePermit?
+            dynamic_cast<ActiveQualificationOutput*>(output.value()->output.get()):nullptr;
+        if(activePermit&&!activeOutput)
+            return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_OUTPUT_REQUIRED");
+        const auto rate=output.value()->rateAdapter?output.value()->rateAdapter->output_rate():
+            withIntervention.format().sample_rate();
+        // Deliberately do not attach the canonical analyzer to a mixed-arm
+        // anonymous audition. Existing SOURCE/M17 measurements are retired.
+        const auto installed=engine_.install_intervention_pair(withIntervention,withoutIntervention,
+            std::move(withLifetime),std::move(withoutLifetime),std::move(output.value()->output),
+            output.value()->sampleFormat,rate,loop,initial,automatic,commonGain,protectLoopDevice);
+        if(!installed)return core::Result<std::uint64_t>::failure(*installed.error());
+        retiredInterventionDevice_.reset();
+        interventionOwner_=++interventionSerial_;
+        interventionDevice_=std::move(output.value()->finiteDevice);
+        interventionProtectedLoop_=protectLoopDevice;
+        interventionStoppedOnly_=expectedStoppedOnly.has_value();
+        activeQualificationOutput_=activeOutput;
+        nativeActivePermit_=std::move(nativePermit);
+        nativeStopConfirmed_=false;
+        activeQualificationRevoked_=false;
+        interventionDeviceRevoked_=false;
+        if(interventionDevice_)interventionDevice_->installation=interventionOwner_;
+        if(analyzer_){analyzer_->set_stream_generation(nextStreamGeneration_++);analyzer_->invalidate_and_clear();}
+        return core::Result<std::uint64_t>::success(interventionOwner_);
+    }
+
+    [[nodiscard]] core::Status control_intervention_if_owned(
+        std::uint64_t expected,InterventionTransportRequest request)
+    {
+        if(!expected||expected!=interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
+        // Stopped-only admission cannot be promoted by a raw token.
+        if(!internal::intervention_installation_command_allowed(interventionStoppedOnly_,request.action))
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_ONLY_NO_COMMAND_AUTHORITY");
+        // Even a faulted pair can be retired by its exact owner.
+        if(request.action==InterventionTransportAction::RETIRE){
+            if(nativeActivePermit_)nativeActivePermit_->revoke();
+            // Preserve only a healthy, actually compared finite binding.
+            // No PCM owner, queue, or permission to play survives clear.
+            retiredInterventionDevice_.reset();
+            const bool deviceCurrent=check_intervention_device();
+            const auto snap=engine_.snapshot();
+            const auto policy=engine_.intervention_policy_readback();
+            const bool compared=!interventionStoppedOnly_&&!interventionProtectedLoop_&&
+                deviceCurrent&&interventionDevice_&&!interventionDevice_->qualification_only&&snap&&
+                policy.withConsumed&&policy.withoutConsumed;
+            const auto cleared=engine_.clear();
+            if(cleared){
+                if(compared)retiredInterventionDevice_=std::move(interventionDevice_);
+                interventionOwner_=0;interventionDevice_.reset();interventionDeviceRevoked_=false;
+                activeQualificationOutput_=nullptr;activeQualificationRevoked_=false;
+                nativeActivePermit_.reset();
+                refresh_retired_intervention_device();
+            }else if(interventionDevice_){
+                // A failed retirement is not a healthy comparison. A
+                // later successful retry may release leases but cannot
+                // reconstruct the witness for this installation.
+                interventionDeviceRevoked_=true;
+            }
+            return cleared;
+        }
+        if(!check_intervention_device()){
+            if(request.action==InterventionTransportAction::STOP)return engine_.stop();
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_DEVICE_BINDING_REVOKED");
+        }
+        // Protected Dehum loop geometry is immutable for its device binding.
+        if(interventionProtectedLoop_&&request.action==InterventionTransportAction::SET_LOOP)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_PROTECTED_LOOP_IMMUTABLE");
+        switch(request.action){
+        case InterventionTransportAction::PLAY:return engine_.play();
+        case InterventionTransportAction::PAUSE:return engine_.pause();
+        case InterventionTransportAction::STOP:return engine_.stop();
+        case InterventionTransportAction::SEEK:return engine_.seek(request.frame);
+        case InterventionTransportAction::SET_LOOP:return engine_.set_loop(request.loop);
+        case InterventionTransportAction::SET_POLICY:
+            return engine_.set_intervention_policy(request.automatic,request.arm);
+        case InterventionTransportAction::SET_AUTOMATIC:
+            return engine_.set_intervention_automatic(request.automatic);
+        case InterventionTransportAction::TOGGLE_ARM:
+            return engine_.toggle_intervention_arm(request.arm);
+        case InterventionTransportAction::RETIRE:break;
+        }
+        return status_failure(core::ErrorCode::InvalidArgument,"AH_PAIR_UNKNOWN_COMMAND");
+    }
+
+    [[nodiscard]] core::Status revoke_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+    {
+        const auto exact=verify_active_qualification_owner(permit,token);
+        if(!exact)return exact;
+        activeQualificationRevoked_=true;
+        return engine_.stop();
+    }
+
+    // Upstream accepted-stage liveness, not endpoint/command authority.
+    // The exact laboratory owner may remain retained after revocation.
+    [[nodiscard]] core::Status verify_active_qualification_owner(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+    {
+        if(!permit||permit!=qualification_||!permit->active_capable||!token||
+           token!=interventionOwner_||!activeQualificationOutput_||!interventionStoppedOnly_||
+           !interventionDevice_||!interventionDevice_->qualification_only)
+            return status_failure(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_EXACT_OWNER_REQUIRED");
+        return core::Status::success();
+    }
+
+    [[nodiscard]] core::Status active_qualification_current(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+    {
+        if(!permit||permit!=qualification_||!permit->active_capable||!token||
+           token!=interventionOwner_||!activeQualificationOutput_||!interventionStoppedOnly_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_EXACT_OWNER_REQUIRED");
+        if(activeQualificationRevoked_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_REVOKED");
+        if(!permit->command_authority.load(std::memory_order_acquire)||!check_intervention_device()){
+            activeQualificationRevoked_=true;
+            (void)engine_.stop();
+            return status_failure(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_REVOKED");
+        }
+        return core::Status::success();
+    }
+
+    [[nodiscard]] core::Status control_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,InterventionTransportRequest request)
+    {
+        const auto gate=active_qualification_current(permit,token);
+        if(!gate)return gate;
+        // Never retire through this command port or alter the installed
+        // geometry. Raw worker token still admits RETIRE only.
+        switch(request.action){
+        case InterventionTransportAction::PLAY:return engine_.play();
+        case InterventionTransportAction::PAUSE:return engine_.pause();
+        case InterventionTransportAction::STOP:return engine_.stop();
+        case InterventionTransportAction::SEEK:return engine_.seek(request.frame);
+        case InterventionTransportAction::SET_POLICY:
+            return engine_.set_intervention_policy(request.automatic,request.arm);
+        case InterventionTransportAction::SET_AUTOMATIC:
+            return engine_.set_intervention_automatic(request.automatic);
+        case InterventionTransportAction::TOGGLE_ARM:
+            return engine_.toggle_intervention_arm(request.arm);
+        default:return status_failure(core::ErrorCode::InvalidArgument,"AH_ACTIVE_QUALIFICATION_COMMAND_REFUSED");
+        }
+    }
+
+    [[nodiscard]] core::Status advance_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,std::uint64_t frames)
+    {
+        const auto gate=active_qualification_current(permit,token);
+        if(!gate)return gate;
+        const auto before=engine_.snapshot();
+        if(!before||before.value()->state!=core::PlaybackState::PLAYING||
+           !activeQualificationOutput_->consume(frames))
+            return status_failure(core::ErrorCode::InvalidArgument,"AH_ACTIVE_QUALIFICATION_CLOCK_REFUSED");
+        engine_.tick();
+        const auto snap=engine_.snapshot();
+        if(!snap){activeQualificationRevoked_=true;return core::Status::failure(*snap.error());}
+        return core::Status::success();
+    }
+
+    // Exact ownership remains observable after revocation, independently
+    // of hardware health. This is upstream-stage liveness, never consent.
+    [[nodiscard]] core::Status verify_native_active_review_owner(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+    {
+        if(!permit||permit!=nativeActivePermit_||qualification_||activeQualificationOutput_||
+           !token||token!=interventionOwner_||!interventionStoppedOnly_||
+           !interventionDevice_||interventionDevice_->qualification_only||
+           !permit->plan().matches(*interventionDevice_))
+            return status_failure(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_EXACT_OWNER_REQUIRED");
+        return core::Status::success();
+    }
+    [[nodiscard]] core::Status revoke_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+    {
+        const auto exact=verify_native_active_review_owner(permit,token);
+        if(!exact)return exact;
+        permit->revoke();
+        if(nativeStopConfirmed_)return core::Status::success();
+        const auto stopped=engine_.stop();
+        nativeStopConfirmed_=bool(stopped);
+        return stopped;
+    }
+    [[nodiscard]] core::Status native_active_current(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+    {
+        const auto exact=verify_native_active_review_owner(permit,token);
+        if(!exact)return exact;
+        if(!permit->live()||!check_intervention_device()||!permit->live()){
+            (void)revoke_native_active_review(permit,token);
+            return status_failure(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_REVOKED");
+        }
+        return core::Status::success();
+    }
+    [[nodiscard]] core::Status control_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token,
+        InterventionTransportRequest request)
+    {
+        const auto gate=native_active_current(permit,token);
+        if(!gate)return gate;
+        // Exact fresh capability only. The raw token firewall and fixed
+        // geometry remain unchanged; no comparison/repair receipt issued.
+        switch(request.action){
+        case InterventionTransportAction::PLAY:return engine_.play();
+        case InterventionTransportAction::PAUSE:return engine_.pause();
+        case InterventionTransportAction::STOP:return engine_.stop();
+        case InterventionTransportAction::SEEK:return engine_.seek(request.frame);
+        case InterventionTransportAction::SET_POLICY:
+            return engine_.set_intervention_policy(request.automatic,request.arm);
+        case InterventionTransportAction::SET_AUTOMATIC:
+            return engine_.set_intervention_automatic(request.automatic);
+        case InterventionTransportAction::TOGGLE_ARM:return engine_.toggle_intervention_arm(request.arm);
+        default:return status_failure(core::ErrorCode::InvalidArgument,"AH_NATIVE_ACTIVE_COMMAND_REFUSED");
+        }
+    }
+
+    [[nodiscard]] core::Result<InterventionTransportSnapshot>
+    intervention_snapshot_if_owned(std::uint64_t expected)
+    {
+        if(!expected||expected!=interventionOwner_)
+            return failure<InterventionTransportSnapshot>(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
+        if(activeQualificationOutput_){
+            const auto gate=active_qualification_current(qualification_,expected);
+            if(!gate)return core::Result<InterventionTransportSnapshot>::failure(*gate.error());
+        }
+        if(nativeActivePermit_){
+            const auto gate=native_active_current(nativeActivePermit_,expected);
+            if(!gate)return core::Result<InterventionTransportSnapshot>::failure(*gate.error());
+        }
+        if(!check_intervention_device())return failure<InterventionTransportSnapshot>(
+            core::ErrorCode::InvalidState,"AH_PAIR_DEVICE_BINDING_REVOKED");
+        const auto snap=engine_.snapshot();
+        if(!snap)return core::Result<InterventionTransportSnapshot>::failure(*snap.error());
+        const auto policy=engine_.intervention_policy_readback();
+        return core::Result<InterventionTransportSnapshot>::success(
+            InterventionTransportSnapshot{*snap.value(),policy.consumedArm,policy.automatic,policy.pending,
+                policy.withConsumed,policy.withoutConsumed,policy.selectedFiniteArm,
+                interventionProtectedLoop_?std::nullopt:interventionDevice_,
+                interventionProtectedLoop_?interventionDevice_:std::nullopt});
+    }
+
+    [[nodiscard]] core::Status verify_stopped_intervention_owner(std::uint64_t expected){
+        // No endpoint query: a disconnected endpoint cannot invalidate
+        // the already accepted upstream PCM stage. Exact retirement is
+        // still required; no physical protection is asserted here.
+        if(!expected||expected!=interventionOwner_||!interventionStoppedOnly_||activeQualificationOutput_||nativeActivePermit_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_OWNER_REQUIRED");
+        const auto snap=engine_.snapshot();
+        const auto policy=engine_.intervention_policy_readback();
+        if(!snap||snap.value()->state!=core::PlaybackState::STOPPED||
+           snap.value()->position.value()!=0||!snap.value()->duration||
+           snap.value()->audibleRealization.phase!=core::AudibleHandoffPhase::UNAVAILABLE||
+           snap.value()->audibleRealization.realizationId||policy.consumedArm||
+           policy.withConsumed||policy.withoutConsumed||policy.pending)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_OWNER_READBACK_REFUSED");
+        return core::Status::success();
+    }
+
+    [[nodiscard]] core::Status revalidate_retired_intervention_device(
+        const InterventionDeviceBinding& expected){
+        refresh_retired_intervention_device();
+        if(!expected.well_formed()||!retiredInterventionDevice_||
+           *retiredInterventionDevice_!=expected)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_RETIRED_DEVICE_BINDING_UNAVAILABLE");
+        return core::Status::success();
+    }
+
     [[nodiscard]] core::Status preflight_source_pcm(
         audio::AudioBufferView source) const
     {
+        if(qualification_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_QUALIFICATION_STOPPED_ONLY");
         // A read-only candidate admission while the MASTER monitor owns
         // the actual device. No engine methods, SOURCE epoch or sink change.
         if(source.timebase().frame_domain_id()
@@ -788,6 +1404,8 @@ public:
         std::shared_ptr<const void> lifetime = nullptr,
         std::optional<core::RealizationId> realizationId = std::nullopt)
     {
+        if(qualification_||interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_ORDINARY_INSTALL_REFUSED");
         auto output = make_output_candidate(
             source.format(), source.frame_count());
         if (!output) {
@@ -811,6 +1429,7 @@ public:
             analyzer_->invalidate_and_clear();
         }
         preparedSource_.reset();
+        retiredInterventionDevice_.reset();
         preparedPcm_ = source;
         preparedPcmRealizationId_ = realizationId;
         terminalPcmPrepared_=false;
@@ -852,6 +1471,8 @@ public:
         std::shared_ptr<const void> lifetime,
         core::RealizationId identity)
     {
+        if(qualification_||interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_ORDINARY_INSTALL_REFUSED");
         if(!lifetime||identity.value==0
            ||pcm.timebase().frame_domain_id()!=audio::FrameDomainId::OUTPUT_RATE
            ||pcm.absolute_start_frame().value()!=0
@@ -874,6 +1495,7 @@ public:
             analyzer_->invalidate_and_clear();
         }
         preparedSource_.reset();
+        retiredInterventionDevice_.reset();
         preparedPcm_=pcm;
         preparedPcmRealizationId_=identity;
         terminalPcmPrepared_=true;
@@ -886,6 +1508,8 @@ public:
     [[nodiscard]] core::Status prepare_monitoring_output_pcm(
         std::shared_ptr<const audio::MonitoringPcmCandidate> candidate)
     {
+        if(qualification_||interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_ORDINARY_INSTALL_REFUSED");
         if(!candidate)
             return status_failure(core::ErrorCode::InvalidArgument,
                 "MONITOR_CANDIDATE_OWNER_MISSING");
@@ -903,6 +1527,7 @@ public:
             analyzer_->invalidate_and_clear();
         }
         preparedSource_.reset();
+        retiredInterventionDevice_.reset();
         preparedPcm_=pcm;
         preparedPcmRealizationId_.reset();
         terminalPcmPrepared_=false;
@@ -976,12 +1601,15 @@ public:
         std::shared_ptr<const void> lifetime = nullptr,
         std::optional<core::RealizationId> realizationId = std::nullopt)
     {
+        if(qualification_||interventionOwner_)
+            return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_ORDINARY_INSTALL_REFUSED");
         auto handedOff = engine_.handoff_pcm(
             source, lifetime, realizationId);
         if (!handedOff) {
             return handedOff;
         }
         preparedSource_.reset();
+        retiredInterventionDevice_.reset();
         preparedPcm_ = source;
         preparedPcmRealizationId_ = realizationId;
         terminalPcmPrepared_=false;
@@ -993,8 +1621,10 @@ public:
 
     [[nodiscard]] core::Status clear()
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         auto cleared = engine_.clear();
         if (cleared) {
+            retiredInterventionDevice_.reset();
             preparedSource_.reset();
             preparedPcm_.reset();
             preparedPcmRealizationId_.reset();
@@ -1008,6 +1638,7 @@ public:
 
     [[nodiscard]] core::Status play()
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         auto snapshot = engine_.snapshot();
         if (!snapshot) {
             return core::Status::failure(*snapshot.error());
@@ -1051,6 +1682,7 @@ public:
 
     [[nodiscard]] core::Status pause()
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         if (analyzer_ != nullptr) {
             analyzer_->invalidate_and_clear();
         }
@@ -1059,6 +1691,7 @@ public:
 
     [[nodiscard]] core::Status stop()
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         if (analyzer_ != nullptr) {
             analyzer_->invalidate_and_clear();
         }
@@ -1067,6 +1700,7 @@ public:
 
     [[nodiscard]] core::Status seek(core::FrameIndex position)
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         if(preparedMonitoring_)
             return status_failure(core::ErrorCode::InvalidState,
                 "MONITOR_SEEK_REQUIRES_MASTER_COORDINATES");
@@ -1079,6 +1713,7 @@ public:
     [[nodiscard]] core::Status set_loop(
         std::optional<core::FrameRange> loop)
     {
+        if(interventionOwner_)return status_failure(core::ErrorCode::InvalidState,"AH_PAIR_EXACT_OWNER_REQUIRED");
         if(preparedMonitoring_)
             return status_failure(core::ErrorCode::InvalidState,
                 "MONITOR_LOOP_REQUIRES_MASTER_COORDINATES");
@@ -1143,6 +1778,10 @@ public:
 
     [[nodiscard]] core::Result<core::PlaybackSnapshot> snapshot() const
     {
+        // No ordinary Product transport presentation for an unregistered
+        // stopped-only pair. Its exact owner reads the private snapshot.
+        if(interventionOwner_&&interventionStoppedOnly_)
+            return failure<core::PlaybackSnapshot>(core::ErrorCode::InvalidState,"AH_PAIR_STOPPED_ONLY_PRIVATE_READBACK");
         return engine_.snapshot();
     }
 
@@ -1173,7 +1812,54 @@ public:
     }
 
 private:
+    // The same exact software endpoint/format check is used while
+    // installed and after retirement. Neither observes analog DC.
+    [[nodiscard]] static bool intervention_endpoint_current(const InterventionDeviceBinding& binding){
+        if(binding.qualification_only)return false;
+        const auto device=QMediaDevices::defaultAudioOutput();
+        QAudioFormat format;
+        format.setSampleRate(binding.device_rate_hz);
+        format.setChannelConfig(binding.channels==1?QAudioFormat::ChannelConfigMono:QAudioFormat::ChannelConfigStereo);
+        format.setSampleFormat(binding.encoding==InterventionDeviceEncoding::ieee_f32?
+            QAudioFormat::Float:QAudioFormat::Int16);
+        const auto id=device.id();
+        return binding.well_formed()&&!device.isNull()&&device.mode()==QAudioDevice::Output&&
+           internal::monitoring_endpoint_is_current(binding.opaque_endpoint_id,binding.preferred_rate_hz,
+               opaque_device_id(id),device.preferredFormat().sampleRate(),device.isFormatSupported(format));
+    }
+    void refresh_retired_intervention_device(){
+        if(!retiredInterventionDevice_)return;
+        const auto snap=engine_.snapshot();
+        if(interventionOwner_||!snap||snap.value()->state!=core::PlaybackState::NO_SOURCE||
+           !intervention_endpoint_current(*retiredInterventionDevice_))
+            retiredInterventionDevice_.reset();
+    }
+    // Observed drift is sticky until exact retirement.
+    [[nodiscard]] bool check_intervention_device(){
+        if(!interventionDevice_)return true;
+        if(interventionDeviceRevoked_)return false;
+        const bool current=qualification_?
+            interventionDevice_->qualification_only&&
+                qualification_->endpoint_current.load(std::memory_order_acquire):
+            intervention_endpoint_current(*interventionDevice_);
+        if(current)return true;
+        interventionDeviceRevoked_=true;
+        (void)engine_.stop(); // exact ownership retained until RETIRE succeeds
+        return false;
+    }
+    const std::shared_ptr<internal::StoppedPairQualification> qualification_;
     internal::PlaybackEngine engine_;
+    std::optional<InterventionDeviceBinding> interventionDevice_;
+    std::optional<InterventionDeviceBinding> retiredInterventionDevice_;
+    bool interventionDeviceRevoked_{false};
+    bool interventionProtectedLoop_{false};
+    bool interventionStoppedOnly_{false};
+    std::shared_ptr<internal::NativePairAuthority> nativeActivePermit_;
+    bool nativeStopConfirmed_{false};
+    ActiveQualificationOutput* activeQualificationOutput_{nullptr}; // borrowed from engine, worker thread only
+    bool activeQualificationRevoked_{false};
+    std::uint64_t interventionSerial_{0};
+    std::uint64_t interventionOwner_{0};
     rgsml::analysis::LiveSpectrumAnalyzer* analyzer_{nullptr};
     std::uint64_t nextStreamGeneration_{2};
     bool wasPlaying_{false};
@@ -1191,9 +1877,9 @@ private:
 
 class WindowsAudioPlaybackService::Impl final {
 public:
-    Impl()
+    explicit Impl(std::shared_ptr<internal::StoppedPairQualification> qualification={})
     {
-        worker_ = new PlaybackWorker;
+        worker_ = new PlaybackWorker(std::move(qualification));
         worker_->moveToThread(&thread_);
         QObject::connect(
             &thread_, &QThread::finished, worker_, &QObject::deleteLater);
@@ -1241,6 +1927,157 @@ public:
             });
     }
 
+
+    [[nodiscard]] core::Result<InterventionStoppedEndpointPlan> probe_stopped_intervention_endpoint(
+        const InterventionParkedReadback& expected,const audio::AudioFormat& format,double gain)const
+    {
+        if(!ready_||!worker_)
+            return failure<InterventionStoppedEndpointPlan>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
+        if(QThread::currentThread()==worker_->thread())
+            return worker_->probe_stopped_intervention_endpoint(expected,format,gain);
+        std::optional<core::Result<InterventionStoppedEndpointPlan>> result;
+        const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
+            result.emplace(worker_->probe_stopped_intervention_endpoint(expected,format,gain));
+        },Qt::BlockingQueuedConnection);
+        if(!invoked||!result)return failure<InterventionStoppedEndpointPlan>(
+            core::ErrorCode::IoFailure,"AH_STOPPED_ENDPOINT_PROBE_INVOKE_FAILED");
+        return std::move(*result);
+    }
+
+    [[nodiscard]] core::Result<std::uint64_t> prepare_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,bool protectLoopDevice,
+        std::optional<InterventionParkedReadback> expectedStoppedOnly,
+        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint,
+        std::shared_ptr<internal::StoppedPairQualification> activePermit={},
+        std::shared_ptr<internal::NativePairAuthority> nativePermit={})
+    {
+        if(!ready_||!worker_)
+            return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
+        if(QThread::currentThread()==worker_->thread())
+            return worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint,activePermit,nativePermit);
+        std::optional<core::Result<std::uint64_t>> result;
+        const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
+            result.emplace(worker_->prepare_intervention_pair(withIntervention,withoutIntervention,
+                std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint,activePermit,nativePermit));
+        },Qt::BlockingQueuedConnection);
+        if(!invoked||!result)return failure<std::uint64_t>(core::ErrorCode::IoFailure,"AH_PAIR_INSTALL_INVOKE_FAILED");
+        return std::move(*result);
+    }
+
+    [[nodiscard]] core::Status verify_native_active_review_owner(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.verify_native_active_review_owner(permit,token);
+        });
+    }
+    [[nodiscard]] core::Status revoke_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.revoke_native_active_review(permit,token);
+        });
+    }
+    [[nodiscard]] core::Status control_native_active_review(
+        const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token,
+        InterventionTransportRequest request)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.control_native_active_review(permit,token,request);
+        });
+    }
+    [[nodiscard]] core::Status revoke_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.revoke_active_qualification(permit,token);
+        });
+    }
+    [[nodiscard]] core::Status verify_active_qualification_owner(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.verify_active_qualification_owner(permit,token);
+        });
+    }
+    [[nodiscard]] core::Status control_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,InterventionTransportRequest request)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.control_active_qualification(permit,token,request);
+        });
+    }
+    [[nodiscard]] core::Status advance_active_qualification(
+        const std::shared_ptr<internal::StoppedPairQualification>& permit,
+        std::uint64_t token,std::uint64_t frames)
+    {
+        return invoke_status([&](PlaybackWorker& worker){
+            return worker.advance_active_qualification(permit,token,frames);
+        });
+    }
+
+    [[nodiscard]] core::Status control_intervention_if_owned(
+        std::uint64_t expected,InterventionTransportRequest request)
+    {
+        return invoke_status([expected,request](PlaybackWorker& worker){
+            return worker.control_intervention_if_owned(expected,request);
+        });
+    }
+
+    [[nodiscard]] core::Result<InterventionParkedReadback> preflight_intervention_pair(
+        audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+        const std::shared_ptr<const void>& withLifetime,const std::shared_ptr<const void>& withoutLifetime,
+        std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,bool protectLoopDevice)const
+    {
+        if(!ready_||!worker_)
+            return failure<InterventionParkedReadback>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
+        if(QThread::currentThread()==worker_->thread())
+            return worker_->preflight_intervention_pair(withIntervention,withoutIntervention,
+                withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice);
+        std::optional<core::Result<InterventionParkedReadback>> result;
+        const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
+            result.emplace(worker_->preflight_intervention_pair(withIntervention,withoutIntervention,
+                withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice));
+        },Qt::BlockingQueuedConnection);
+        if(!invoked||!result)return failure<InterventionParkedReadback>(
+            core::ErrorCode::IoFailure,"AH_PAIR_PREFLIGHT_INVOKE_FAILED");
+        return std::move(*result);
+    }
+
+    [[nodiscard]] core::Result<InterventionTransportSnapshot>
+    intervention_snapshot_if_owned(std::uint64_t expected)const
+    {
+        if(!ready_||!worker_)
+            return failure<InterventionTransportSnapshot>(core::ErrorCode::IoFailure,"AH_PAIR_WORKER_UNAVAILABLE");
+        if(QThread::currentThread()==worker_->thread())
+            return worker_->intervention_snapshot_if_owned(expected);
+        std::optional<core::Result<InterventionTransportSnapshot>> result;
+        const bool invoked=QMetaObject::invokeMethod(worker_,[&]{
+            result.emplace(worker_->intervention_snapshot_if_owned(expected));
+        },Qt::BlockingQueuedConnection);
+        if(!invoked||!result)return failure<InterventionTransportSnapshot>(core::ErrorCode::IoFailure,
+            "AH_PAIR_SNAPSHOT_INVOKE_FAILED");
+        return std::move(*result);
+    }
+
+    [[nodiscard]] core::Status verify_stopped_intervention_owner(std::uint64_t expected){
+        return invoke_status([expected](PlaybackWorker& worker){
+            return worker.verify_stopped_intervention_owner(expected);
+        });
+    }
+
+    [[nodiscard]] core::Status revalidate_retired_intervention_device(
+        const InterventionDeviceBinding& expected){
+        return invoke_status([&expected](PlaybackWorker& worker){
+            return worker.revalidate_retired_intervention_device(expected);
+        });
+    }
 
     [[nodiscard]] core::Status preflight_source_pcm(
         audio::AudioBufferView source) const
@@ -1558,6 +2395,10 @@ WindowsAudioPlaybackService::WindowsAudioPlaybackService()
 {
 }
 
+WindowsAudioPlaybackService::WindowsAudioPlaybackService(
+    std::shared_ptr<internal::StoppedPairQualification> qualification)
+    :impl_(std::make_unique<Impl>(std::move(qualification))){}
+
 WindowsAudioPlaybackService::~WindowsAudioPlaybackService() noexcept = default;
 
 core::Status WindowsAudioPlaybackService::prepare(
@@ -1874,6 +2715,128 @@ core::Status WindowsAudioPlaybackService::set_research_p2_src_handoff_recovery(
     bool enabled)
 {
     return impl_->set_research_p2_src_handoff_recovery(enabled);
+}
+
+core::Result<InterventionStoppedEndpointPlan>
+WindowsAudioPlaybackService::probe_stopped_intervention_endpoint(
+    const InterventionParkedReadback& expected,const audio::AudioFormat& format,double gain)const
+{
+    return impl_->probe_stopped_intervention_endpoint(expected,format,gain);
+}
+
+core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_intervention_pair(
+    audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+    std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+    std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+        bool automatic,double commonGain,bool protectLoopDevice,
+        std::optional<InterventionParkedReadback> expectedStoppedOnly,
+        std::optional<InterventionStoppedEndpointPlan> expectedEndpoint)
+{
+    return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
+        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,protectLoopDevice,expectedStoppedOnly,expectedEndpoint);
+}
+
+core::Result<InterventionParkedReadback>
+WindowsAudioPlaybackService::preflight_intervention_pair(
+    audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+    std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+    std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+    bool automatic,double commonGain,bool protectLoopDevice) const
+{
+    return impl_->preflight_intervention_pair(withIntervention,withoutIntervention,
+        withLifetime,withoutLifetime,loop,initial,automatic,commonGain,protectLoopDevice);
+}
+
+core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_active_qualification(
+    const std::shared_ptr<internal::StoppedPairQualification>& permit,
+    audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+    std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+    std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+    bool automatic,double commonGain,const InterventionStoppedEndpointPlan& expected)
+{
+    if(!permit)return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_ACTIVE_QUALIFICATION_INSTALL_REFUSED");
+    return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
+        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,
+        loop.has_value(),expected.parked,expected,permit);
+}
+
+core::Result<std::uint64_t> WindowsAudioPlaybackService::prepare_native_active_review(
+    const std::shared_ptr<internal::NativePairAuthority>& permit,
+    audio::AudioBufferView withIntervention,audio::AudioBufferView withoutIntervention,
+    std::shared_ptr<const void> withLifetime,std::shared_ptr<const void> withoutLifetime,
+    std::optional<core::FrameRange> loop,core::AlternatingLoopClock::Arm initial,
+    bool automatic,double commonGain,const InterventionStoppedEndpointPlan& expected)
+{
+    if(!permit||!permit->live()||expected.qualification_only||permit->plan()!=expected)
+        return failure<std::uint64_t>(core::ErrorCode::InvalidState,"AH_NATIVE_ACTIVE_INSTALL_REFUSED");
+    return impl_->prepare_intervention_pair(withIntervention,withoutIntervention,
+        std::move(withLifetime),std::move(withoutLifetime),loop,initial,automatic,commonGain,
+        loop.has_value(),expected.parked,expected,{},permit);
+}
+core::Status WindowsAudioPlaybackService::verify_native_active_review_owner(
+    const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+{
+    return impl_->verify_native_active_review_owner(permit,token);
+}
+core::Status WindowsAudioPlaybackService::revoke_native_active_review(
+    const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token)
+{
+    return impl_->revoke_native_active_review(permit,token);
+}
+core::Status WindowsAudioPlaybackService::control_native_active_review(
+    const std::shared_ptr<internal::NativePairAuthority>& permit,std::uint64_t token,
+    InterventionTransportRequest request)
+{
+    return impl_->control_native_active_review(permit,token,request);
+}
+
+core::Status WindowsAudioPlaybackService::revoke_active_qualification(
+    const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+{
+    return impl_->revoke_active_qualification(permit,token);
+}
+
+core::Status WindowsAudioPlaybackService::verify_active_qualification_owner(
+    const std::shared_ptr<internal::StoppedPairQualification>& permit,std::uint64_t token)
+{
+    return impl_->verify_active_qualification_owner(permit,token);
+}
+
+core::Status WindowsAudioPlaybackService::control_active_qualification(
+    const std::shared_ptr<internal::StoppedPairQualification>& permit,
+    std::uint64_t token,InterventionTransportRequest request)
+{
+    return impl_->control_active_qualification(permit,token,request);
+}
+
+core::Status WindowsAudioPlaybackService::advance_active_qualification(
+    const std::shared_ptr<internal::StoppedPairQualification>& permit,
+    std::uint64_t token,std::uint64_t frames)
+{
+    return impl_->advance_active_qualification(permit,token,frames);
+}
+
+core::Status WindowsAudioPlaybackService::control_intervention_if_owned(
+    std::uint64_t expected,InterventionTransportRequest request)
+{
+    return impl_->control_intervention_if_owned(expected,request);
+}
+
+core::Result<InterventionTransportSnapshot>
+WindowsAudioPlaybackService::intervention_snapshot_if_owned(std::uint64_t expected)const
+{
+    return impl_->intervention_snapshot_if_owned(expected);
+}
+
+core::Status WindowsAudioPlaybackService::verify_stopped_intervention_owner(std::uint64_t expected)
+{
+    return impl_->verify_stopped_intervention_owner(expected);
+}
+
+core::Status WindowsAudioPlaybackService::revalidate_retired_intervention_device(
+    const InterventionDeviceBinding& expected)
+{
+    return impl_->revalidate_retired_intervention_device(expected);
 }
 
 core::Status WindowsAudioPlaybackService::handoff_pcm(

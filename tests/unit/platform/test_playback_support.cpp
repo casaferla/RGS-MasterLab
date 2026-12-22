@@ -307,8 +307,20 @@ private slots:
     void monitoringDeviceRateSwitchIsIsolatedAndFailsClosed();
     void preferredTerminalRateIsExplicitAndFailClosed();
     void floatAndPcm16GoldenConversion();
+    void deviceEncodingAllSixRatesMonoStereoAndFormats();
     void conversionFailuresAndChunkInvariance();
     void stateMachineAndBoundedPump();
+    void interventionPairAlternatesActualQueuedBytes();
+    void interventionPolicyPreservesQueuedBytesAndAudibleArm();
+    void interventionSemanticPolicyWaitsForConsumedBoundary();
+    void interventionRetirementFailureKeepsBothOwnersAndExclusion();
+    void interventionPairSrcMatchesIndependentArmPlayback();
+    void interventionLoopEditPreservesQueuedAudio();
+    void interventionProtectedLoopProjection();
+    void interventionProtectedLoopGainRefusal();
+    void interventionProtectedLoopSrcMatchesScaledOracle();
+    void interventionFiniteFullTapCommonGainAndEof();
+    void interventionFiniteSwitchAndMonitorRefusal();
     void playbackRestartFailureNeverReportsPhantomPlaying();
     void partialDeviceStartFailureNeverLeavesAudioActive();
     void stopRefusalNeverPublishesAudiblePlaybackState();
@@ -359,6 +371,822 @@ private slots:
     void c2D19ArmedLoopSeekBeforeInsideAfterRetainsConsumedProof();
 };
 
+
+void PlaybackSupportTest::interventionProtectedLoopProjection()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    const auto crop=*core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{6}).value();
+    for(const int rate:{44100,48000,88200,96000,176400,192000}){
+        for(const auto layout:{audio::ChannelLayout::MONO_C,audio::ChannelLayout::STEREO_LR}){
+            const auto channels=layout==audio::ChannelLayout::MONO_C?1U:2U;
+            auto with=std::make_shared<audio::AudioBuffer>(make_buffer(rate,layout,12));
+            auto without=std::make_shared<audio::AudioBuffer>(make_buffer(rate,layout,12));
+            for(std::size_t channel=0;channel<channels;++channel){
+                for(std::size_t i=0;i<12;++i){
+                    const double value=4.0*static_cast<double>(100+40*channel+i)/32768.0;
+                    (*with->mutable_view().channel(channel).value())[i]=value;
+                    (*without->mutable_view().channel(channel).value())[i]=-value;
+                }
+            }
+            for(const auto encoding:{DeviceSampleFormat::PCM_S16,DeviceSampleFormat::IEEE_F32}){
+                const auto sampleBytes=encoding==DeviceSampleFormat::PCM_S16?2U:4U;
+                const auto frameBytes=sampleBytes*channels;
+                for(const double gain:{0.5,0.25}){
+                    for(const std::size_t fragment:{1U,3U,64U}){
+                        PlaybackEngine engine;
+                        auto output=std::make_unique<FakeOutput>(24U*frameBytes,frameBytes,fragment);
+                        auto* sink=output.get();
+                        QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+                            std::move(output),encoding,with->view().format().sample_rate(),crop,
+                            Arm::with_intervention,true,gain,true));
+                        QCOMPARE(sink->startCalls,0U);
+                        QVERIFY(!engine.intervention_consumed_arm());
+                        QVERIFY(engine.play());
+                        const auto starts=sink->startCalls,stops=sink->stopCalls;
+                        for(int i=0;i<500&&sink->history().size()<24U*frameBytes;++i)engine.tick();
+                        QCOMPARE(sink->history().size(),std::size_t{24}*frameBytes);
+                        for(std::size_t frame=0;frame<24;++frame){
+                            for(std::size_t channel=0;channel<channels;++channel){
+                                const int sign=(frame/4)%2==0?1:-1;
+                                const int code=sign*static_cast<int>(4*gain*static_cast<double>(102+40*channel+frame%4));
+                                const auto offset=frame*frameBytes+channel*sampleBytes;
+                                if(encoding==DeviceSampleFormat::PCM_S16){
+                                    QCOMPARE(static_cast<int>(read_i16(sink->history(),offset)),code);
+                                }else{
+                                    const auto bits=static_cast<std::uint32_t>(read_u16(sink->history(),offset))|
+                                        (static_cast<std::uint32_t>(read_u16(sink->history(),offset+2U))<<16U);
+                                    QCOMPARE(std::bit_cast<float>(bits),static_cast<float>(code)/32768.0F);
+                                }
+                            }
+                        }
+                        QCOMPARE(sink->startCalls,starts);
+                        QCOMPARE(sink->stopCalls,stops);
+                        sink->set_processed_frames(4);
+                        QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+                        sink->set_processed_frames(5);
+                        QVERIFY(engine.intervention_consumed_arm()==Arm::without_intervention);
+                        const auto queued=sink->queue(),accepted=sink->history();
+                        QVERIFY(engine.set_intervention_automatic(false));
+                        QVERIFY(sink->queue()==queued&&sink->history()==accepted);
+                        QVERIFY(engine.snapshot());
+                        QVERIFY(!engine.snapshot().value()->audibleRealization.realizationId);
+                        QVERIFY(!engine.c2_consumed_prefix().certifiedForLiveTruePeak);
+                        QVERIFY(engine.stop());
+                        QVERIFY(engine.clear());
+                        for(std::size_t channel=0;channel<channels;++channel){
+                            for(std::size_t i=0;i<12;++i){
+                                const double value=4.0*static_cast<double>(100+40*channel+i)/32768.0;
+                                QCOMPARE((*with->view().channel(channel).value())[i],value);
+                                QCOMPARE((*without->view().channel(channel).value())[i],-value);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+void PlaybackSupportTest::interventionProtectedLoopGainRefusal()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    using platform::windows::internal::intervention_common_gain_admitted;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,2048));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,2048));
+    const auto crop=*core::FrameRange::create(core::FrameIndex{0},core::FrameIndex{1024}).value();
+    const auto other=*core::FrameRange::create(core::FrameIndex{1},core::FrameIndex{1024}).value();
+    for(const double invalid:{0.0,-0.5,1.01,std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::quiet_NaN()}){
+        QVERIFY(!intervention_common_gain_admitted(invalid,false,false));
+        QVERIFY(!intervention_common_gain_admitted(invalid,true,true));
+    }
+    QVERIFY(!intervention_common_gain_admitted(0.5,true,false));
+    QVERIFY(!intervention_common_gain_admitted(0.5,false,true));
+    QVERIFY(intervention_common_gain_admitted(1.0,true,false));
+    QVERIFY(intervention_common_gain_admitted(0.5,true,true));
+    PlaybackEngine engine;
+    auto install=[&](std::unique_ptr<FakeOutput> sink,Arm arm,bool protectedLoop){
+        return engine.install_intervention_pair(with->view(),without->view(),with,without,
+            std::move(sink),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+            crop,arm,true,0.5,protectedLoop);
+    };
+    QVERIFY(!install(std::make_unique<FakeOutput>(512,2),Arm::with_intervention,false));
+    QVERIFY(engine.snapshot().value()->state==core::PlaybackState::NO_SOURCE);
+    for(std::size_t i=0;i<2048;++i){
+        (*with->mutable_view().channel(0).value())[i]=0.25;
+        (*without->mutable_view().channel(0).value())[i]=-0.25;
+    }
+    (*with->mutable_view().channel(0).value())[0]=1.25;
+    auto early=std::make_unique<FakeOutput>(512,2);
+    auto* earlySink=early.get();
+    QVERIFY(install(std::move(early),Arm::with_intervention,true));
+    QVERIFY(!engine.set_loop(other));
+    QVERIFY(!engine.set_loop(std::nullopt));
+    QVERIFY(!engine.play());
+    QCOMPARE(earlySink->startCalls,0U);
+    QVERIFY(earlySink->history().empty());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(!engine.seek(core::FrameIndex{1}));
+    QVERIFY(!engine.play());
+    QVERIFY(engine.clear());
+    // Later arm fails after one valid traversal; no offending block may
+    // enter the queue, and the same installation cannot recover by seek.
+    (*with->mutable_view().channel(0).value())[0]=0.25;
+    (*without->mutable_view().channel(0).value())[0]=1.25;
+    auto late=std::make_unique<FakeOutput>(512,2);
+    auto* lateSink=late.get();
+    QVERIFY(install(std::move(late),Arm::with_intervention,true));
+    QVERIFY(engine.play());
+    for(int i=0;i<30&&engine.snapshot();++i){lateSink->consume_all();engine.tick();}
+    QVERIFY(!engine.snapshot());
+    QCOMPARE(lateSink->history().size(),std::size_t{2048});
+    QVERIFY(lateSink->queue().empty());
+    for(std::size_t i=0;i<1024;++i)
+        QCOMPARE(static_cast<int>(read_i16(lateSink->history(),2U*i)),4096);
+    QVERIFY(!engine.intervention_consumed_arm());
+    QVERIFY(!engine.toggle_intervention_arm(Arm::without_intervention));
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(!engine.seek(core::FrameIndex{1}));
+    QVERIFY(!engine.play());
+    QCOMPARE(lateSink->startCalls,1U);
+    QVERIFY(engine.clear());
+    // New exact pair, and only that pair, recovers.
+    (*without->mutable_view().channel(0).value())[0]=-0.25;
+    auto recovered=std::make_unique<FakeOutput>(512,2);
+    auto* recoveredSink=recovered.get();
+    QVERIFY(install(std::move(recovered),Arm::with_intervention,true));
+    QVERIFY(engine.play());
+    QCOMPARE(recoveredSink->startCalls,1U);
+    QVERIFY(engine.clear());
+}
+
+void PlaybackSupportTest::interventionProtectedLoopSrcMatchesScaledOracle()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    // Every native source rate, plus reverse historic direction. The
+    // oracle uses ordinary independent playback of each entire arm.
+    const std::array<std::pair<int,int>,7> rates{{
+        {44100,48000},{48000,44100},{88200,48000},{96000,48000},
+        {176400,48000},{192000,48000},{48000,48000}}};
+    for(const auto& [inputHz,outputHz]:rates){
+        auto with=std::make_shared<audio::AudioBuffer>(make_buffer(inputHz,audio::ChannelLayout::STEREO_LR,512));
+        auto without=std::make_shared<audio::AudioBuffer>(make_buffer(inputHz,audio::ChannelLayout::STEREO_LR,512));
+        for(std::size_t channel=0;channel<2;++channel){
+            auto a=with->mutable_view().channel(channel);
+            auto b=without->mutable_view().channel(channel);
+            QVERIFY(a&&b);
+            for(std::size_t i=0;i<512;++i){
+                (*a.value())[i]=static_cast<double>(static_cast<int>((i*13+channel*31)%257)-128)/512.0;
+                (*b.value())[i]=static_cast<double>(static_cast<int>((i*7+channel*17)%193)-96)/384.0;
+            }
+        }
+        const auto outputRate=*core::SampleRate::create(outputHz).value();
+        const auto loop=*core::FrameRange::create(core::FrameIndex{97},core::FrameIndex{173}).value();
+        std::optional<audio::PlaybackSampleRateAdapter> adapter;
+        auto length=loop.end().value()-loop.begin().value();
+        if(inputHz!=outputHz){
+            const auto created=audio::PlaybackSampleRateAdapter::create(audio::PlaybackRateSpec{
+                with->view().format().sample_rate(),outputRate,audio::ChannelLayout::STEREO_LR,
+                with->view().frame_count()});
+            QVERIFY2(created,created ? "" : qPrintable(
+                QStringLiteral("SRC %1 -> %2: %3").arg(inputHz).arg(outputHz)
+                    .arg(QString::fromStdString(created.error()->message()))));
+            adapter=*created.value();
+            const auto mapped=adapter->map_input_range_to_output(loop);
+            QVERIFY(mapped);
+            length=mapped.value()->end().value()-mapped.value()->begin().value();
+        }
+        QVERIFY(length>1);
+        std::array<std::vector<std::byte>,2> expected;
+        for(std::size_t arm=0;arm<2;++arm){
+            PlaybackEngine independent;
+            const auto native=arm==0?with:without;
+            // Independent, test-only oracle: scale the full native arm by
+            // the binary-exact factor before its ordinary SRC playback.
+            auto source=std::make_shared<audio::AudioBuffer>(make_buffer(inputHz,audio::ChannelLayout::STEREO_LR,512));
+            for(std::size_t channel=0;channel<2;++channel){
+                const auto src=native->view().channel(channel);
+                auto dst=source->mutable_view().channel(channel);
+                QVERIFY(src&&dst);
+                for(std::size_t i=0;i<512;++i)(*dst.value())[i]=(*src.value())[i]*0.5;
+            }
+            auto output=std::make_unique<FakeOutput>(16384,4);
+            auto* sink=output.get();
+            QVERIFY(independent.install_pcm_candidate(source->view(),std::move(output),
+                DeviceSampleFormat::PCM_S16,adapter,source));
+            QVERIFY(independent.seek(loop.begin()));
+            QVERIFY(independent.play());
+            const auto bytes=static_cast<std::size_t>(length*4);
+            QVERIFY(sink->history().size()>=bytes);
+            expected[arm].assign(sink->history().begin(),sink->history().begin()+bytes);
+            QVERIFY(independent.clear());
+        }
+        QVERIFY(expected[0]!=expected[1]);
+        PlaybackEngine paired;
+        auto output=std::make_unique<FakeOutput>(static_cast<std::size_t>(length*4*4),4,37);
+        auto* sink=output.get();
+        QVERIFY(paired.install_intervention_pair(with->view(),without->view(),with,without,
+            std::move(output),DeviceSampleFormat::PCM_S16,outputRate,loop,Arm::with_intervention,true,0.5,true));
+        QVERIFY(paired.play());
+        const auto required=static_cast<std::size_t>(length*4*4);
+        for(int i=0;i<500&&sink->history().size()<required;++i)paired.tick();
+        QCOMPARE(sink->history().size(),required);
+        for(std::size_t traversal=0;traversal<4;++traversal){
+            const auto& arm=expected[traversal%2];
+            QVERIFY(std::equal(arm.begin(),arm.end(),sink->history().begin()+traversal*arm.size()));
+        }
+        sink->set_processed_frames(length);
+        QVERIFY(paired.intervention_consumed_arm()==Arm::with_intervention);
+        sink->set_processed_frames(length+1);
+        QVERIFY(paired.intervention_consumed_arm()==Arm::without_intervention);
+        const auto snap=paired.snapshot();
+        QVERIFY(snap);
+        QVERIFY(!snap.value()->audibleRealization.realizationId);
+        QVERIFY(!paired.c2_consumed_prefix().certifiedForLiveTruePeak);
+        QVERIFY(paired.set_intervention_policy(false,Arm::without_intervention));
+        QVERIFY(paired.stop());
+        QVERIFY(!paired.intervention_consumed_arm());
+        QVERIFY(paired.clear());
+    }
+    // Downsampling can collapse a legal SOURCE interval onto zero device
+    // frames. Reject before installing any owner; no empty infinite loop.
+    auto hi=std::make_shared<audio::AudioBuffer>(make_buffer(192000,audio::ChannelLayout::MONO_C,16));
+    const auto collapsed=*core::FrameRange::create(core::FrameIndex{1},core::FrameIndex{2}).value();
+    PlaybackEngine empty;
+    QVERIFY(!empty.install_intervention_pair(hi->view(),hi->view(),hi,hi,
+        std::make_unique<FakeOutput>(64,2),DeviceSampleFormat::PCM_S16,
+        *core::SampleRate::create(48000).value(),collapsed,Arm::with_intervention,true,0.5,true));
+    QVERIFY(empty.snapshot().value()->state==core::PlaybackState::NO_SOURCE);
+}
+
+void PlaybackSupportTest::interventionFiniteFullTapCommonGainAndEof()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    for(std::size_t i=0;i<12;++i){
+        (*with->mutable_view().channel(0).value())[i]=double(200+2*i)/32768.0;
+        (*without->mutable_view().channel(0).value())[i]=-double(200+2*i)/32768.0;
+    }
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(64,2);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+        std::nullopt,Arm::without_intervention,false,0.5));
+    const auto stopped=engine.snapshot();
+    QVERIFY(stopped&&stopped.value()->state==core::PlaybackState::STOPPED&&!stopped.value()->loop);
+    QCOMPARE(sink->startCalls,0U);
+    QVERIFY(!engine.intervention_policy_readback().consumedArm);
+    QVERIFY(engine.intervention_policy_readback().selectedFiniteArm==Arm::without_intervention);
+    QVERIFY(!engine.set_intervention_automatic(true));
+    QVERIFY(engine.play());
+    QCOMPARE(sink->history().size(),std::size_t{24});
+    for(std::size_t i=0;i<12;++i)
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),2*i)),-static_cast<int>(100+i));
+    // There is no ungenerated suffix in this short finite tap. A click
+    // while the first arm is audible must not rewrite its generated bytes.
+    sink->set_processed_frames(1);
+    const auto queued=sink->queue(),accepted=sink->history();
+    QVERIFY(!engine.toggle_intervention_arm(Arm::with_intervention));
+    QVERIFY(sink->queue()==queued&&sink->history()==accepted);
+    QVERIFY(engine.intervention_policy_readback().consumedArm==Arm::without_intervention);
+    sink->set_processed_frames(0);
+    sink->consume_all();engine.tick();
+    const auto eof=engine.snapshot();
+    QVERIFY(eof&&eof.value()->state==core::PlaybackState::STOPPED&&!eof.value()->loop);
+    QCOMPARE(eof.value()->position.value(),std::int64_t{12});
+    auto evidence=engine.intervention_policy_readback();
+    QVERIFY(evidence.withoutConsumed&&!evidence.withConsumed&&!evidence.consumedArm);
+    const auto starts=sink->startCalls;
+    QVERIFY(engine.toggle_intervention_arm(Arm::with_intervention));
+    QCOMPARE(sink->startCalls,starts);
+    QVERIFY(!engine.intervention_policy_readback().consumedArm);
+    QVERIFY(engine.intervention_policy_readback().selectedFiniteArm==Arm::with_intervention);
+    QVERIFY(engine.play());
+    QCOMPARE(sink->history().size(),std::size_t{48});
+    for(std::size_t i=0;i<12;++i)
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),24+2*i)),static_cast<int>(100+i));
+    sink->consume_all();engine.tick();
+    evidence=engine.intervention_policy_readback();
+    QVERIFY(evidence.withoutConsumed&&evidence.withConsumed&&!evidence.consumedArm);
+    // A real backend fault must invalidate even an already completed
+    // comparison on this exact installation, not merely the current arm.
+    QVERIFY(engine.play());
+    sink->inject_error(core::Error{core::ErrorCode::IoFailure,"Qualification device lost"});
+    engine.tick();
+    QVERIFY(!engine.snapshot());
+    evidence=engine.intervention_policy_readback();
+    QVERIFY(!evidence.withoutConsumed&&!evidence.withConsumed&&!evidence.consumedArm);
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(!engine.play());
+    QCOMPARE((*with->view().channel(0).value())[0],200.0/32768.0);
+    QCOMPARE((*without->view().channel(0).value())[0],-200.0/32768.0);
+    QVERIFY(engine.clear());
+    evidence=engine.intervention_policy_readback();
+    QVERIFY(!evidence.withoutConsumed&&!evidence.withConsumed);
+}
+
+void PlaybackSupportTest::interventionFiniteSwitchAndMonitorRefusal()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    // Longer than one native decode block: keep a genuinely ungenerated suffix.
+    constexpr std::int64_t frames=2048;
+    constexpr std::size_t queueBytes=512;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,frames));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,frames));
+    for(std::size_t i=0;i<static_cast<std::size_t>(frames);++i){
+        (*with->mutable_view().channel(0).value())[i]=double(200+2*i)/32768.0;
+        (*without->mutable_view().channel(0).value())[i]=-double(200+2*i)/32768.0;
+    }
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(queueBytes,2);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+        std::nullopt,Arm::without_intervention,false,0.5));
+    QVERIFY(engine.play());
+    sink->set_processed_frames(1);
+    const auto oldQueue=sink->queue(),oldHistory=sink->history();
+    const auto boundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    QCOMPARE(oldQueue.size(),queueBytes);
+    QCOMPARE(oldHistory.size(),queueBytes);
+    // The generation boundary must include pending bytes, not just accepted bytes.
+    QVERIFY(boundary>static_cast<std::int64_t>(queueBytes/2)&&boundary<frames);
+    QVERIFY(engine.toggle_intervention_arm(Arm::with_intervention));
+    QVERIFY(sink->queue()==oldQueue&&sink->history()==oldHistory);
+    QVERIFY(engine.intervention_policy_readback().consumedArm==Arm::without_intervention);
+    sink->set_processed_frames(0);
+    const auto expectedBytes=static_cast<std::size_t>(frames)*2U;
+    for(int i=0;i<30&&sink->history().size()<expectedBytes;++i){sink->consume_all();engine.tick();}
+    QCOMPARE(sink->history().size(),expectedBytes);
+    for(std::int64_t i=0;i<frames;++i)
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),static_cast<std::size_t>(2*i))),
+            i<boundary?-static_cast<int>(100+i):static_cast<int>(100+i));
+    sink->consume_all();engine.tick();
+    const auto evidence=engine.intervention_policy_readback();
+    QVERIFY(evidence.withConsumed&&evidence.withoutConsumed);
+    QVERIFY(engine.clear());
+
+    // Actual DEVICE block cap: refuse, never clip or silently attenuate.
+    (*with->mutable_view().channel(0).value())[0]=1.25;
+    auto refusing=std::make_unique<FakeOutput>(64,2);
+    auto* refusedSink=refusing.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(refusing),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+        std::nullopt,Arm::with_intervention,false,0.5));
+    QVERIFY(!engine.play());
+    QCOMPARE(refusedSink->startCalls,0U);
+    QVERIFY(refusedSink->history().empty());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(!engine.seek(core::FrameIndex{1}));
+    QVERIFY(!engine.play());
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.snapshot());
+    QCOMPARE(refusedSink->startCalls,0U);
+    QVERIFY(engine.clear());
+
+    // A later DEVICE block may violate the cap after valid playback
+    // already started. Do not enqueue ANY byte of that block.
+    (*with->mutable_view().channel(0).value())[0]=200.0/32768.0;
+    constexpr std::size_t firstBlock=1024;
+    (*with->mutable_view().channel(0).value())[firstBlock]=1.25;
+    auto late=std::make_unique<FakeOutput>(queueBytes,2);
+    auto* lateSink=late.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(late),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+        std::nullopt,Arm::with_intervention,false,0.5));
+    QVERIFY(engine.play());
+    for(int i=0;i<30&&engine.snapshot();++i){lateSink->consume_all();engine.tick();}
+    const auto failed=engine.snapshot();
+    QVERIFY(!failed);
+    QCOMPARE(failed.error()->code(),core::ErrorCode::InvalidArgument);
+    QCOMPARE(lateSink->history().size(),firstBlock*2U);
+    QVERIFY(lateSink->queue().empty());
+    QCOMPARE(lateSink->startCalls,1U);
+    for(std::size_t i=0;i<firstBlock;++i)
+        QCOMPARE(static_cast<int>(read_i16(lateSink->history(),2*i)),static_cast<int>(100+i));
+    const auto revoked=engine.intervention_policy_readback();
+    QVERIFY(!revoked.withConsumed&&!revoked.withoutConsumed&&!revoked.consumedArm);
+    // Seeking around a rejected block or stopping must not recover this
+    // installation or preserve previous comparative evidence.
+    QVERIFY(!engine.seek(core::FrameIndex{1025}));
+    QVERIFY(!engine.toggle_intervention_arm(Arm::without_intervention));
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.snapshot());
+    QVERIFY(!engine.seek(core::FrameIndex{0}));
+    QVERIFY(!engine.play());
+    QCOMPARE(lateSink->startCalls,1U);
+    QCOMPARE(lateSink->history().size(),firstBlock*2U);
+    QVERIFY(engine.clear());
+    // Only a newly installed exact pair can recover the transport.
+    (*with->mutable_view().channel(0).value())[firstBlock]=double(200+2*firstBlock)/32768.0;
+    auto recovered=std::make_unique<FakeOutput>(queueBytes,2);
+    auto* recoveredSink=recovered.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(recovered),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+        std::nullopt,Arm::without_intervention,false,0.5));
+    const auto fresh=engine.intervention_policy_readback();
+    QVERIFY(!fresh.withConsumed&&!fresh.withoutConsumed&&!fresh.consumedArm);
+    QCOMPARE(recoveredSink->startCalls,0U);
+    QVERIFY(engine.play());
+    QCOMPARE(recoveredSink->startCalls,1U);
+    QVERIFY(engine.clear());
+}
+
+void PlaybackSupportTest::interventionPairAlternatesActualQueuedBytes()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    for(std::size_t i=0;i<12;++i){
+        (*with->mutable_view().channel(0).value())[i]=static_cast<double>(100+i)/32768.0;
+        (*without->mutable_view().channel(0).value())[i]=-static_cast<double>(100+i)/32768.0;
+    }
+    const auto loop=*core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{6}).value();
+    for(const std::size_t fragment:{1U,3U,64U}){
+        PlaybackEngine engine;
+        auto output=std::make_unique<FakeOutput>(64,2,fragment);
+        auto* sink=output.get();
+        QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+            std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),loop,
+            Arm::with_intervention));
+        QVERIFY(!engine.intervention_consumed_arm());
+        QVERIFY(engine.play());
+        const auto startCalls=sink->startCalls;
+        const auto stopCalls=sink->stopCalls;
+        for(int i=0;i<300&&sink->history().size()<48;++i)engine.tick();
+        QVERIFY(sink->history().size()>=48);
+        for(std::size_t frame=0;frame<24;++frame){
+            const auto code=static_cast<int>(102+frame%4);
+            QCOMPARE(static_cast<int>(read_i16(sink->history(),frame*2)),
+                (frame/4)%2==0?code:-code);
+        }
+        QCOMPARE(sink->startCalls,startCalls);
+        QCOMPARE(sink->stopCalls,stopCalls);
+        sink->set_processed_frames(0);
+        QVERIFY(!engine.intervention_consumed_arm());
+        sink->set_processed_frames(4);
+        QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+        sink->set_processed_frames(5);
+        QVERIFY(engine.intervention_consumed_arm()==Arm::without_intervention);
+        sink->set_processed_frames(9);
+        QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+        sink->set_processed_frames(100000);
+        QVERIFY(!engine.intervention_consumed_arm());
+        sink->set_processed_frames(9);
+        QVERIFY(!engine.set_loop(std::nullopt));
+        QVERIFY(!engine.seek(core::FrameIndex{7}));
+        QVERIFY(!engine.handoff_pcm(with->view(),with));
+        QVERIFY(engine.stop());
+        QVERIFY(!engine.intervention_consumed_arm());
+        QCOMPARE(engine.snapshot().value()->position.value(),std::int64_t(2));
+        QVERIFY(engine.clear());
+        QVERIFY(!engine.intervention_consumed_arm());
+    }
+}
+
+void PlaybackSupportTest::interventionPolicyPreservesQueuedBytesAndAudibleArm()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    for(std::size_t i=0;i<12;++i){
+        (*with->mutable_view().channel(0).value())[i]=static_cast<double>(100+i)/32768.0;
+        (*without->mutable_view().channel(0).value())[i]=-static_cast<double>(100+i)/32768.0;
+    }
+    const auto loop=*core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{6}).value();
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(16,2,3);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),loop,
+        Arm::with_intervention));
+    QVERIFY(!engine.set_intervention_policy(false,Arm::without_intervention));
+    QVERIFY(engine.play());
+    for(int i=0;i<50&&sink->queue().size()<16;++i)engine.tick();
+    QCOMPARE(sink->queue().size(),std::size_t(16));
+    sink->set_processed_frames(1);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+    const auto starts=sink->startCalls;
+    const auto stops=sink->stopCalls;
+    const auto boundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    QVERIFY(boundary>=8);
+    const auto oldQueue=sink->queue();
+    const auto oldHistory=sink->history();
+    QVERIFY(engine.set_intervention_policy(false,Arm::with_intervention));
+    // Replace ungenerated policy, not the queued PCM or audible arm.
+    QVERIFY(engine.set_intervention_policy(false,Arm::without_intervention));
+    QVERIFY(sink->queue()==oldQueue);
+    QVERIFY(sink->history()==oldHistory);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+    sink->set_processed_frames(0);
+    const auto fillThrough=[&](std::int64_t frame){
+        for(int i=0;i<100&&static_cast<std::int64_t>(sink->history().size()/2)<frame;++i){
+            if(sink->queue().size()==16)sink->consume_all();
+            engine.tick();
+        }
+        return static_cast<std::int64_t>(sink->history().size()/2)>=frame;
+    };
+    QVERIFY(fillThrough(boundary+8));
+    for(std::int64_t i=0;i<boundary+8;++i){
+        const auto code=static_cast<int>(102+i%4);
+        const auto expected=i<boundary&&((i/4)%2==0)?code:-code;
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),static_cast<std::size_t>(i*2))),expected);
+    }
+    sink->set_processed_frames(boundary+1);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::without_intervention);
+    const auto autoBoundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    QVERIFY(engine.set_intervention_policy(true,Arm::without_intervention));
+    const auto initialRemaining=4-autoBoundary%4;
+    QVERIFY(fillThrough(autoBoundary+initialRemaining+8));
+    for(std::int64_t i=autoBoundary;i<autoBoundary+initialRemaining+8;++i){
+        const auto code=static_cast<int>(102+i%4);
+        const auto relative=i-autoBoundary;
+        const auto traversal=relative<initialRemaining?0:1+(relative-initialRemaining)/4;
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),static_cast<std::size_t>(i*2))),
+            traversal%2==0?-code:code);
+    }
+    sink->set_processed_frames(autoBoundary+initialRemaining);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::without_intervention);
+    sink->set_processed_frames(autoBoundary+initialRemaining+1);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+    QCOMPARE(sink->startCalls,starts);
+    QCOMPARE(sink->stopCalls,stops);
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.intervention_consumed_arm());
+    QVERIFY(engine.clear());
+}
+
+void PlaybackSupportTest::interventionSemanticPolicyWaitsForConsumedBoundary()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    for(std::size_t i=0;i<12;++i){
+        (*with->mutable_view().channel(0).value())[i]=static_cast<double>(100+i)/32768.0;
+        (*without->mutable_view().channel(0).value())[i]=-static_cast<double>(100+i)/32768.0;
+    }
+    const auto loop=*core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{6}).value();
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(16,2,3);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),loop,
+        Arm::with_intervention));
+    QVERIFY(engine.intervention_policy_readback().automatic);
+    QVERIFY(!engine.intervention_policy_readback().consumedArm);
+    QVERIFY(!engine.set_intervention_automatic(false));
+    QVERIFY(engine.play());
+    for(int i=0;i<50&&sink->queue().size()<16;++i)engine.tick();
+    QCOMPARE(sink->queue().size(),std::size_t(16));
+    sink->set_processed_frames(1);
+    auto readback=engine.intervention_policy_readback();
+    QVERIFY(readback.automatic&&!readback.pending&&readback.consumedArm==Arm::with_intervention);
+    QVERIFY(!engine.toggle_intervention_arm(Arm::without_intervention));
+    const auto starts=sink->startCalls;
+    const auto stops=sink->stopCalls;
+    const auto boundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    const auto queue=sink->queue();
+    QVERIFY(engine.set_intervention_automatic(false));
+    readback=engine.intervention_policy_readback();
+    QVERIFY(!readback.automatic&&readback.pending&&readback.consumedArm==Arm::with_intervention);
+    QVERIFY(!engine.set_intervention_automatic(true));
+    QVERIFY(!engine.toggle_intervention_arm(Arm::without_intervention));
+    QVERIFY(sink->queue()==queue);
+    const auto fillThrough=[&](std::int64_t frame){
+        for(int i=0;i<100&&static_cast<std::int64_t>(sink->history().size()/2)<frame;++i){
+            if(sink->queue().size()==16)sink->consume_all();
+            engine.tick();
+        }
+        return static_cast<std::int64_t>(sink->history().size()/2)>=frame;
+    };
+    QVERIFY(fillThrough(boundary+8));
+    sink->set_processed_frames(boundary);
+    QVERIFY(engine.intervention_policy_readback().pending);
+    sink->set_processed_frames(boundary+1);
+    readback=engine.intervention_policy_readback();
+    QVERIFY(!readback.automatic&&!readback.pending&&readback.consumedArm==Arm::with_intervention);
+    QVERIFY(!engine.toggle_intervention_arm(Arm::with_intervention));
+    const auto manualBoundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    QVERIFY(engine.toggle_intervention_arm(Arm::without_intervention));
+    QVERIFY(!engine.toggle_intervention_arm(Arm::without_intervention));
+    QVERIFY(engine.intervention_policy_readback().pending);
+    QVERIFY(fillThrough(manualBoundary+4));
+    sink->set_processed_frames(manualBoundary);
+    QVERIFY(engine.intervention_policy_readback().pending);
+    sink->set_processed_frames(manualBoundary+1);
+    readback=engine.intervention_policy_readback();
+    QVERIFY(!readback.automatic&&!readback.pending&&readback.consumedArm==Arm::without_intervention);
+    QCOMPARE(static_cast<int>(read_i16(sink->history(),static_cast<std::size_t>(manualBoundary*2))),
+        -static_cast<int>(102+manualBoundary%4));
+    QVERIFY(engine.set_intervention_automatic(true));
+    QVERIFY(engine.intervention_policy_readback().automatic&&engine.intervention_policy_readback().pending);
+    QCOMPARE(sink->startCalls,starts);
+    QCOMPARE(sink->stopCalls,stops);
+    QVERIFY(engine.stop());
+    QVERIFY(!engine.intervention_policy_readback().consumedArm);
+    QVERIFY(!engine.intervention_policy_readback().pending);
+    QVERIFY(engine.clear());
+}
+
+void PlaybackSupportTest::interventionRetirementFailureKeepsBothOwnersAndExclusion()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    struct Held final {
+        std::shared_ptr<audio::AudioBuffer> pcm;
+        std::shared_ptr<const int> exclusion;
+    };
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,12));
+    auto exclusion=std::make_shared<const int>(1);
+    std::weak_ptr<audio::AudioBuffer> withWeak=with,withoutWeak=without;
+    std::weak_ptr<const int> exclusionWeak=exclusion;
+    auto first=std::make_shared<const Held>(Held{with,exclusion});
+    auto second=std::make_shared<const Held>(Held{without,exclusion});
+    const auto loop=*core::FrameRange::create(core::FrameIndex{2},core::FrameIndex{6}).value();
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(16,2);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),first,second,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),loop,
+        Arm::with_intervention));
+    with.reset();without.reset();exclusion.reset();first.reset();second.reset();
+    QVERIFY(engine.play());
+    QVERIFY(!withWeak.expired()&&!withoutWeak.expired()&&!exclusionWeak.expired());
+    sink->refusedStopCalls=1;
+    const auto queue=sink->queue();
+    QVERIFY(!engine.clear());
+    QVERIFY(sink->state()==OutputState::ACTIVE);
+    QVERIFY(sink->queue()==queue);
+    QVERIFY(!withWeak.expired()&&!withoutWeak.expired()&&!exclusionWeak.expired());
+    // Exact retry can retire; release only after successful device stop.
+    QVERIFY(engine.clear());
+    QVERIFY(withWeak.expired()&&withoutWeak.expired()&&exclusionWeak.expired());
+    const auto empty=engine.snapshot();
+    QVERIFY(empty&&empty.value()->state==core::PlaybackState::NO_SOURCE);
+    QVERIFY(!engine.intervention_policy_readback().consumedArm);
+}
+
+void PlaybackSupportTest::interventionPairSrcMatchesIndependentArmPlayback()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    // Every native source rate, plus reverse historic direction. The
+    // oracle uses ordinary independent playback of each entire arm.
+    const std::array<std::pair<int,int>,7> rates{{
+        {44100,48000},{48000,44100},{88200,48000},{96000,48000},
+        {176400,48000},{192000,48000},{48000,48000}}};
+    for(const auto& [inputHz,outputHz]:rates){
+        auto with=std::make_shared<audio::AudioBuffer>(make_buffer(inputHz,audio::ChannelLayout::STEREO_LR,512));
+        auto without=std::make_shared<audio::AudioBuffer>(make_buffer(inputHz,audio::ChannelLayout::STEREO_LR,512));
+        for(std::size_t channel=0;channel<2;++channel){
+            auto a=with->mutable_view().channel(channel);
+            auto b=without->mutable_view().channel(channel);
+            QVERIFY(a&&b);
+            for(std::size_t i=0;i<512;++i){
+                (*a.value())[i]=static_cast<double>(static_cast<int>((i*13+channel*31)%257)-128)/512.0;
+                (*b.value())[i]=static_cast<double>(static_cast<int>((i*7+channel*17)%193)-96)/384.0;
+            }
+        }
+        const auto outputRate=*core::SampleRate::create(outputHz).value();
+        const auto loop=*core::FrameRange::create(core::FrameIndex{97},core::FrameIndex{173}).value();
+        std::optional<audio::PlaybackSampleRateAdapter> adapter;
+        auto length=loop.end().value()-loop.begin().value();
+        if(inputHz!=outputHz){
+            const auto created=audio::PlaybackSampleRateAdapter::create(audio::PlaybackRateSpec{
+                with->view().format().sample_rate(),outputRate,audio::ChannelLayout::STEREO_LR,
+                with->view().frame_count()});
+            QVERIFY2(created,created ? "" : qPrintable(
+                QStringLiteral("SRC %1 -> %2: %3").arg(inputHz).arg(outputHz)
+                    .arg(QString::fromStdString(created.error()->message()))));
+            adapter=*created.value();
+            const auto mapped=adapter->map_input_range_to_output(loop);
+            QVERIFY(mapped);
+            length=mapped.value()->end().value()-mapped.value()->begin().value();
+        }
+        QVERIFY(length>1);
+        std::array<std::vector<std::byte>,2> expected;
+        for(std::size_t arm=0;arm<2;++arm){
+            PlaybackEngine independent;
+            const auto source=arm==0?with:without;
+            auto output=std::make_unique<FakeOutput>(16384,4);
+            auto* sink=output.get();
+            QVERIFY(independent.install_pcm_candidate(source->view(),std::move(output),
+                DeviceSampleFormat::PCM_S16,adapter,source));
+            QVERIFY(independent.seek(loop.begin()));
+            QVERIFY(independent.play());
+            const auto bytes=static_cast<std::size_t>(length*4);
+            QVERIFY(sink->history().size()>=bytes);
+            expected[arm].assign(sink->history().begin(),sink->history().begin()+bytes);
+            QVERIFY(independent.clear());
+        }
+        QVERIFY(expected[0]!=expected[1]);
+        PlaybackEngine paired;
+        auto output=std::make_unique<FakeOutput>(static_cast<std::size_t>(length*4*4),4,37);
+        auto* sink=output.get();
+        QVERIFY(paired.install_intervention_pair(with->view(),without->view(),with,without,
+            std::move(output),DeviceSampleFormat::PCM_S16,outputRate,loop,Arm::with_intervention));
+        QVERIFY(paired.play());
+        const auto required=static_cast<std::size_t>(length*4*4);
+        for(int i=0;i<500&&sink->history().size()<required;++i)paired.tick();
+        QCOMPARE(sink->history().size(),required);
+        for(std::size_t traversal=0;traversal<4;++traversal){
+            const auto& arm=expected[traversal%2];
+            QVERIFY(std::equal(arm.begin(),arm.end(),sink->history().begin()+traversal*arm.size()));
+        }
+        sink->set_processed_frames(length);
+        QVERIFY(paired.intervention_consumed_arm()==Arm::with_intervention);
+        sink->set_processed_frames(length+1);
+        QVERIFY(paired.intervention_consumed_arm()==Arm::without_intervention);
+        const auto snap=paired.snapshot();
+        QVERIFY(snap);
+        QVERIFY(!snap.value()->audibleRealization.realizationId);
+        QVERIFY(!paired.c2_consumed_prefix().certifiedForLiveTruePeak);
+        QVERIFY(paired.set_intervention_policy(false,Arm::without_intervention));
+        QVERIFY(paired.stop());
+        QVERIFY(!paired.intervention_consumed_arm());
+        QVERIFY(paired.clear());
+    }
+    // Downsampling can collapse a legal SOURCE interval onto zero device
+    // frames. Reject before installing any owner; no empty infinite loop.
+    auto hi=std::make_shared<audio::AudioBuffer>(make_buffer(192000,audio::ChannelLayout::MONO_C,16));
+    const auto collapsed=*core::FrameRange::create(core::FrameIndex{1},core::FrameIndex{2}).value();
+    PlaybackEngine empty;
+    QVERIFY(!empty.install_intervention_pair(hi->view(),hi->view(),hi,hi,
+        std::make_unique<FakeOutput>(64,2),DeviceSampleFormat::PCM_S16,
+        *core::SampleRate::create(48000).value(),collapsed,Arm::with_intervention));
+    QVERIFY(empty.snapshot().value()->state==core::PlaybackState::NO_SOURCE);
+}
+
+void PlaybackSupportTest::interventionLoopEditPreservesQueuedAudio()
+{
+    using Arm=core::AlternatingLoopClock::Arm;
+    auto with=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,16));
+    auto without=std::make_shared<audio::AudioBuffer>(make_buffer(48000,audio::ChannelLayout::MONO_C,16));
+    for(std::size_t i=0;i<16;++i){
+        (*with->mutable_view().channel(0).value())[i]=static_cast<double>(100+i)/32768.0;
+        (*without->mutable_view().channel(0).value())[i]=-static_cast<double>(100+i)/32768.0;
+    }
+    const auto range=[](std::int64_t a,std::int64_t b){
+        return *core::FrameRange::create(core::FrameIndex{a},core::FrameIndex{b}).value();
+    };
+    PlaybackEngine engine;
+    auto output=std::make_unique<FakeOutput>(16,2,3);
+    auto* sink=output.get();
+    QVERIFY(engine.install_intervention_pair(with->view(),without->view(),with,without,
+        std::move(output),DeviceSampleFormat::PCM_S16,with->view().format().sample_rate(),
+        range(2,6),Arm::with_intervention));
+    QVERIFY(engine.play());
+    for(int i=0;i<50&&sink->queue().size()<16;++i)engine.tick();
+    QCOMPARE(sink->queue().size(),std::size_t(16));
+    const auto boundary=engine.c2_processed_coverage_probe().generatedOutputFrames;
+    QVERIFY(boundary>=8);
+    const auto starts=sink->startCalls;
+    const auto stops=sink->stopCalls;
+    const auto queue=sink->queue();
+    const auto history=sink->history();
+    sink->set_processed_frames(1);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+    // New region disjoint from the previous future cursor. Two edits
+    // before generation collapse into the latest future region.
+    QVERIFY(engine.set_loop(range(7,11)));
+    QVERIFY(engine.set_loop(range(9,12)));
+    QVERIFY(!engine.set_loop(std::nullopt));
+    QVERIFY(sink->queue()==queue);
+    QVERIFY(sink->history()==history);
+    QVERIFY(engine.intervention_consumed_arm()==Arm::with_intervention);
+    QVERIFY(engine.snapshot().value()->loop==range(9,12));
+    sink->set_processed_frames(0);
+    for(int i=0;i<200&&static_cast<std::int64_t>(sink->history().size()/2)<boundary+12;++i){
+        if(sink->queue().size()==16)sink->consume_all();
+        engine.tick();
+    }
+    QVERIFY(static_cast<std::int64_t>(sink->history().size()/2)>=boundary+12);
+    for(std::int64_t i=0;i<boundary+12;++i){
+        const auto relative=i-boundary;
+        const auto code=static_cast<int>(i<boundary?102+i%4:109+relative%3);
+        const bool positive=i<boundary?(i/4)%2==0:
+            ((boundary/4)+(relative/3))%2==0;
+        QCOMPARE(static_cast<int>(read_i16(sink->history(),static_cast<std::size_t>(i*2))),
+            positive?code:-code);
+    }
+    sink->set_processed_frames(boundary+1);
+    QVERIFY(engine.intervention_consumed_arm()==((boundary/4)%2==0?Arm::with_intervention:Arm::without_intervention));
+    sink->set_processed_frames(boundary+4);
+    QVERIFY(engine.intervention_consumed_arm()==((boundary/4)%2==0?Arm::without_intervention:Arm::with_intervention));
+    QCOMPARE(sink->startCalls,starts);
+    QCOMPARE(sink->stopCalls,stops);
+    QVERIFY(engine.stop());
+    QVERIFY(engine.set_loop(range(4,8)));
+    QCOMPARE(engine.snapshot().value()->position.value(),std::int64_t(4));
+    QVERIFY(engine.play());
+    QVERIFY(engine.stop());
+    QVERIFY(engine.clear());
+}
 
 void PlaybackSupportTest::terminalFormatRejectsDeviceRateFallback()
 {
@@ -1917,6 +2745,47 @@ void PlaybackSupportTest::floatAndPcm16GoldenConversion()
             std::bit_cast<std::int16_t>(read_u16(*pcmBytes.value(), index * 2U)),
             expectedPcm[index]);
     }
+}
+
+// Selective recovery of the device SRC budget branch: exact encoding
+// witness only, no unqualified host throughput threshold or physical claim.
+void PlaybackSupportTest::deviceEncodingAllSixRatesMonoStereoAndFormats()
+{
+    constexpr std::array<int,6> rates{44100,48000,88200,96000,176400,192000};
+    constexpr std::array<std::array<double,4>,2> samples{{
+        {{-1.0,-0.5,0.5,1.0}},{{1.0,0.5,-0.5,-1.0}}}};
+    constexpr std::array<std::array<std::int16_t,4>,2> signed16{{
+        {{-32768,-16384,16384,32767}},{{32767,16384,-16384,-32768}}}};
+    std::size_t verified=0;
+    for(const auto layout:{audio::ChannelLayout::MONO_C,audio::ChannelLayout::STEREO_LR}){
+        const std::size_t channels=layout==audio::ChannelLayout::MONO_C?1U:2U;
+        for(const int rate:rates){
+            auto owner=make_buffer(rate,layout,4);
+            for(std::size_t ch=0;ch<channels;++ch){
+                auto lane=owner.mutable_view().channel(ch);QVERIFY(lane);
+                for(std::size_t frame=0;frame<4U;++frame)(*lane.value())[frame]=samples[ch][frame];
+            }
+            const auto floating=platform::windows::internal::encode_device_block(owner.view(),DeviceSampleFormat::IEEE_F32);
+            const auto pcm=platform::windows::internal::encode_device_block(owner.view(),DeviceSampleFormat::PCM_S16);
+            QVERIFY(floating&&pcm);
+            QCOMPARE(floating.value()->size(),4U*channels*sizeof(float));
+            QCOMPARE(pcm.value()->size(),4U*channels*sizeof(std::int16_t));
+            for(std::size_t frame=0;frame<4U;++frame)
+                for(std::size_t ch=0;ch<channels;++ch){
+                    const auto pos=frame*channels+ch,offset=pos*sizeof(float);
+                    const auto bits=static_cast<std::uint32_t>(read_u16(*floating.value(),offset))|
+                        (static_cast<std::uint32_t>(read_u16(*floating.value(),offset+2U))<<16U);
+                    QCOMPARE(bits,std::bit_cast<std::uint32_t>(static_cast<float>(samples[ch][frame])));
+                    QCOMPARE(read_i16(*pcm.value(),pos*sizeof(std::int16_t)),signed16[ch][frame]);
+                    const auto lane=owner.view().channel(ch);QVERIFY(lane);
+                    QCOMPARE(std::bit_cast<std::uint64_t>((*lane.value())[frame]),
+                        std::bit_cast<std::uint64_t>(samples[ch][frame]));
+                }
+            verified+=2U;
+        }
+    }
+    QCOMPARE(verified,std::size_t{24});
+    qInfo("M17_DEVICE_ENCODING=24_SIX_RATE_MONO_STEREO_F32_PCM16");
 }
 
 void PlaybackSupportTest::conversionFailuresAndChunkInvariance()

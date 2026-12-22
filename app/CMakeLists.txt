@@ -9,12 +9,23 @@ configure_file(
 qt_add_executable(rgsml_app
     src/audition_source_selector.cpp
     src/audition_source_selector.hpp
+    src/rp_dc_analysis_view_model.hpp
+    src/rp_dehum_h1_readout_view_model.hpp
+    src/rp_offline_scan_view_model.hpp
+    src/overtone_diagnostic_view_model.hpp
+    src/internal/rp_private_review_product_port.hpp
+    src/internal/rp_private_review_gui_binding.hpp
+    src/internal/rp_private_review_gui_binding.cpp
+    src/internal/rp_private_offline_gui_binding.hpp
+    src/internal/rp_private_offline_gui_binding.cpp
     src/compressor_view_model.cpp
     src/compressor_view_model.hpp
     src/dsp_module_adapter.cpp
     src/dsp_module_adapter.hpp
     src/dsp_chain_adapter_model.cpp
     src/dsp_chain_adapter_model.hpp
+    src/dsp_preset_controller.cpp
+    src/dsp_preset_controller.hpp
     src/eq_view_model.cpp
     src/eq_view_model.hpp
     src/gain_view_model.cpp
@@ -37,6 +48,8 @@ qt_add_executable(rgsml_app
     src/m18_private_export_authority.cpp
     src/m18_product_export_view_model.cpp
     src/m18_product_export_view_model.hpp
+    src/automatch_view_model.cpp
+    src/automatch_view_model.hpp
     src/m21_product_status_view_model.cpp
     src/m21_product_status_view_model.hpp
     src/terminal_private_product_session.hpp
@@ -89,6 +102,15 @@ qt_add_executable(rgsml_app
     src/windows_window_chrome_helper.hpp
 )
 
+# Developer-only engine choice. No setting, hot swap or project migration.
+set(RGSML_PRODUCT_AUTOMATCH_ENGINE "V2" CACHE STRING "AutoMatch Product engine: V1 or V2")
+set_property(CACHE RGSML_PRODUCT_AUTOMATCH_ENGINE PROPERTY STRINGS V1 V2)
+if(RGSML_PRODUCT_AUTOMATCH_ENGINE STREQUAL "V2")
+    target_compile_definitions(rgsml_app PRIVATE RGSML_PRODUCT_AUTOMATCH_V2=1)
+elseif(NOT RGSML_PRODUCT_AUTOMATCH_ENGINE STREQUAL "V1")
+    message(FATAL_ERROR "Unsupported RGSML_PRODUCT_AUTOMATCH_ENGINE")
+endif()
+
 set_target_properties(rgsml_app PROPERTIES
     OUTPUT_NAME RGSMasterLab
     WIN32_EXECUTABLE TRUE
@@ -106,6 +128,12 @@ qt_add_resources(rgsml_app "rgsml_window_icon" PREFIX "/rgsml"
 )
 
 target_include_directories(rgsml_app PRIVATE
+    # Private Qt review TU lives under src/internal; its existing M18
+    # headers use app-root quoted includes, like the ProjectSession target.
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    # M12's post-publication audit uses the ONE canonical Project writer.
+    # No duplicate JSON serializer or second reference-match carrier.
+    ${CMAKE_SOURCE_DIR}/project/src/internal
     ${CMAKE_SOURCE_DIR}/audio/src
     # M18 Product's private worker bridge consumes the same Windows
     # internal epoch ticket header as its already qualified QtTest target.
@@ -131,6 +159,12 @@ target_link_libraries(rgsml_app
         Qt6::Quick
 )
 
+# CI339: the template-heavy AutoMatch TU exceeds ordinary COFF section
+# limits under Ninja/MSVC. Use the same extended object format as the
+# existing native integration targets. No floating-point or DSP changes.
+if(MSVC)
+    target_compile_options(rgsml_app PRIVATE /bigobj)
+endif()
 rgsml_apply_project_warnings(rgsml_app)
 
 # Developer-run and FQ binaries must receive the same verified external

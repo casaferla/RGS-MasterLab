@@ -66,6 +66,22 @@ using M20State=TonalStereoMetricState;
     out.retained_block_union.reserve(s.retained_block_union.size());
     for(const auto& part:s.retained_block_union)
         out.retained_block_union.push_back({part.begin,part.end});
+    // Preserve the same existing M19 short-term observation on the bounded
+    // reference path. This adds no FFT, PCM pass or loudness algorithm.
+    out.short_term_3s_observation_complete=s.short_term_3s_observation_complete;
+    out.short_term_3s_complete_windows=s.short_term_3s_complete_windows;
+    out.short_term_3s_grid100.reserve(s.short_term_3s_grid100.size());
+    for(const auto& reading:s.short_term_3s_grid100)
+        out.short_term_3s_grid100.push_back({
+            static_cast<std::int64_t>(reading.absolute_start_frame),reading.lufs});
+    out.short_term_3s_p50_lufs={
+        s.short_term_3s_type7_p50_lufs,
+        s.short_term_3s_type7_p50_lufs?BasicLevelValueState::AVAILABLE:
+            !s.short_term_3s_observation_complete?BasicLevelValueState::NUMERIC_UNDEFINED:
+            s.short_term_3s_complete_windows==0U?BasicLevelValueState::INSUFFICIENT_DURATION:
+                BasicLevelValueState::SILENCE};
+    out.complete_loudness_block_count=s.complete_loudness_block_count;
+    out.final_loudness_block_starts=s.final_loudness_block_starts;
     out.integrated_lufs={s.integrated_lufs,loudness_state(s.loudness_state)};
     out.full_scope_rms_dbfs=available_or_silent(s.full_scope_rms_dbfs);
     out.sample_peak_dbfs=available_or_silent(s.sample_peak_dbfs);

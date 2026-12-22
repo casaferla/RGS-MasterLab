@@ -1,0 +1,7 @@
+# AutoHeal shared Main review host — CI598 candidate
+2026-12-16 · Single-Writer chat 158 · production HOLD · O2-P1 frozen.
+Baseline CI597 run 49771384919, exact HEAD 8e1654cbecc5b856425955546b43a9592ba4acb2, SUCCESS, 3 successful jobs, 5 skipped, all four artifacts present. Actual Product log confirms five Main PASS witnesses.
+
+- Shared QML presentation host used by real Main and actual native worker witness. Main exposes a read-only projection; same default-null and RP/paired/monitor exclusions. Typed C++ handoff accepts an explicitly presented, already admitted and available binding on its owner thread, never creates a grant or installs/starts audio. Release requires exact detached owner; unavailable retained owner cannot be cleared.
+- Actual controlled native worker/QML lifecycle now passes through the same shared host and C++ handoff in both modes. Verify blocked admission, exact release, retained recovery, external retirement and independent native mutation exclusion. All prior gates retained; additional representative 24 host lifecycle, 24 recovery and 12 external retirement rows, plus actual Main refusal of an unadmitted native binding.
+- Actual Product Main still uses a presentation-only positive fixture; positive native owner in the full Main window, including Dock/Undock, remains a separate next integration step. No physical listening, native permission issuer, productive registration, repair acceptance, new detector, O2-P1, FQ or main merge. No local Windows compilation or execution claimed. CI required.

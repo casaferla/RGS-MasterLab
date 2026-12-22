@@ -62,23 +62,42 @@ void LiveSpectrumAnalyzer::push_audio_bytes(
 
 void LiveSpectrumAnalyzer::invalidate_and_clear()
 {
-    current_epoch_.fetch_add(1, std::memory_order_release);
-
     std::lock_guard<std::mutex> lock(snapshot_mutex_);
+    current_epoch_.fetch_add(1, std::memory_order_release);
     latest_snapshot_.valid = false;
     latest_snapshot_.dbfs_powers.clear();
 }
 
 void LiveSpectrumAnalyzer::set_stream_generation(std::uint64_t generation)
 {
+    // Serialize the compound generation transition with worker publication/readback.
+    // Audio ingress never takes this mutex; frames tagged with the old epoch are rejected.
+    std::lock_guard<std::mutex> lock(snapshot_mutex_);
     current_generation_.store(generation, std::memory_order_release);
     current_epoch_.fetch_add(1, std::memory_order_release);
+    latest_snapshot_.valid = false;
+    latest_snapshot_.dbfs_powers.clear();
+}
+
+bool LiveSpectrumAnalyzer::identity_matches(std::uint64_t generation, std::uint64_t epoch) const noexcept
+{
+    // Generation transitions are serialized by the caller's snapshot lock.
+    // Overflow can advance the epoch concurrently on the lock-free audio producer.
+    const auto before = current_epoch_.load(std::memory_order_acquire);
+    const auto observedGeneration = current_generation_.load(std::memory_order_acquire);
+    const auto after = current_epoch_.load(std::memory_order_acquire);
+    return before == epoch && after == epoch && observedGeneration == generation;
 }
 
 SpectrumSnapshot LiveSpectrumAnalyzer::latest_snapshot() const
 {
     std::lock_guard<std::mutex> lock(snapshot_mutex_);
-    return latest_snapshot_;
+    auto snapshot = latest_snapshot_;
+    if (snapshot.valid && !identity_matches(snapshot.stream_generation, snapshot.analysis_epoch)) {
+        snapshot.valid = false;
+        snapshot.dbfs_powers.clear();
+    }
+    return snapshot;
 }
 
 void LiveSpectrumAnalyzer::reconfigure_if_needed(std::uint32_t sampleRateHz, std::size_t channelCount)
@@ -228,13 +247,15 @@ void LiveSpectrumAnalyzer::process_window()
     const std::uint64_t analyzedGen = active_window_generation_;
     const std::uint64_t analyzedEpoch = active_window_epoch_;
 
-    if (analyzedGen != current_generation_.load(std::memory_order_relaxed)
-        || analyzedEpoch != current_epoch_.load(std::memory_order_relaxed)) {
-        return;
+    if (before_publish_for_test_) {
+        before_publish_for_test_(before_publish_context_);
     }
 
     {
         std::lock_guard<std::mutex> lock(snapshot_mutex_);
+        if (!identity_matches(analyzedGen, analyzedEpoch)) {
+            return;
+        }
         latest_snapshot_.valid = true;
         latest_snapshot_.stream_generation = analyzedGen;
         latest_snapshot_.analysis_epoch = analyzedEpoch;

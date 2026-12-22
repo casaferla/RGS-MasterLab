@@ -6,8 +6,22 @@ qt_add_qml_module(rgsml_ui
     QML_FILES
         qml/AnalysisStatusEditor.qml
         qml/AuditionSourceSelector.qml
+        qml/AutoHealEditor.qml
+        qml/MathInsightTape.qml
+        qml/AutoHealEventRibbon.qml
+        qml/AutoHealReviewTrash.qml
+        qml/AutoHealBulkReviewConfirmation.qml
+        qml/AutoHealAuditionSelector.qml
+        qml/AutoHealPrivateReview.qml
+        qml/AutoHealPrivateOfflineRoster.qml
+        qml/AutoHealPrivateReviewHost.qml
+        qml/AutoHealOverviewHighlight.qml
+        qml/AutoHealDiagram.qml
+        qml/AutoHealDc02Scene.qml
+        qml/AutoHealIndicator.qml
         qml/CompressorEditor.qml
         qml/DspChainSelector.qml
+        qml/DspPresetHeaderActions.qml
         qml/DspEditorHost.qml
         qml/DspFloatingModuleWindow.qml
         qml/DspWorkspace.qml
@@ -16,15 +30,30 @@ qt_add_qml_module(rgsml_ui
         qml/MasterMonitorPopup.qml
         qml/MonitorEditor.qml
         qml/ParametricEqEditor.qml
+        qml/DynamicEqEditor.qml
+        qml/DynamicEqActivityCompanion.qml
+        qml/DynamicEqActivityHistoryGraph.qml
+        qml/TransientActivityScope.qml
+        qml/DynamicEqGraph.qml
+        qml/DynamicEqDynamicsCompanion.qml
+        qml/DynamicEqDynamicsStrip.qml
+        qml/LinkedDynamicEqViewModel.qml
+        qml/TransientShaperEditor.qml
         qml/ParametricEqEditorWindow.qml
         qml/ParametricEqGraph.qml
         qml/SegmentedTimeEditor.qml
         qml/StereoMsEditor.qml
         qml/StreamingTruePeakLimiterEditor.qml
         qml/StereoMsResponseGraph.qml
+        qml/SignalPalette.qml
         qml/StudioButton.qml
+        qml/StudioEditorPopup.qml
+        qml/StudioProductDialog.qml
+        qml/StudioEditorPopupClose.qml
         qml/StudioIcon.qml
         qml/StudioIconButton.qml
+        qml/StudioRemoveButton.qml
+        qml/StudioMatchKnob.qml
         qml/StudioNumericField.qml
         qml/StudioReadOnlyMeasurement.qml
         qml/AnalysisApprovedContent.qml
@@ -33,6 +62,8 @@ qt_add_qml_module(rgsml_ui
         qml/StudioParameterSlider.qml
         qml/StudioTooltipDwell.qml
         qml/StudioSegmentButton.qml
+        qml/StudioWorkspaceButton.qml
+        qml/StudioBrandLockup.qml
         qml/StudioToggle.qml
         qml/TruePeakMeterEditor.qml
         qml/TruePeakLimiterEditor.qml
@@ -43,11 +74,16 @@ qt_add_qml_module(rgsml_ui
         qml/TruePeakStatusCard.qml
         qml/TransportButton.qml
     RESOURCES
+        resources/autoheal/v1.5/DC-01.svg
+        resources/autoheal/v1.5/DC-03.svg
+        resources/autoheal/v1.5/DC-03-compact.svg
+        resources/autoheal/v1.5/DH-01.svg
         resources/app_icon_canonical.jpg
         resources/RGS_ML_C_header_64.png
         resources/RGS_MasterLab_40x40.png
         resources/RGS_MasterLab_64x64.png
         resources/RGS_MasterLab_96x96.png
+        resources/RGS_MasterLab_Wordmark_3x.png
     SOURCES
         src/internal/waveform_geometry.cpp
         src/internal/waveform_geometry.hpp
@@ -57,6 +93,14 @@ qt_add_qml_module(rgsml_ui
         src/waveform_item.hpp
         src/waveform_presentation.cpp
         src/waveform_presentation.hpp
+)
+
+# Register only the immutable, native-mapped DC-02 static body references.
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/RgsmlAhDc02Assets.cmake")
+rgsml_prepare_ah_dc02_assets(ah_dc02_body_files)
+qt_add_resources(rgsml_ui "rgsml_ah_dc02"
+    PREFIX "/rgsml/autoheal/v2"
+    FILES ${ah_dc02_body_files}
 )
 
 target_include_directories(rgsml_ui

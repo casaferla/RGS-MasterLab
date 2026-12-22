@@ -1,8 +1,15 @@
 #include "mastering_preview_controller.hpp"
+// M12 worker only needs the native linked replay ticket. Product-wide
+// M21 owner admission remains compile-checked at the actual app boundary
+// and by its dedicated isolated dual-platform tests.
+#include "internal/l3_m12_product_preview_worker_ticket.hpp"
+#include "internal/offline_pcm_digest_qt.hpp"
+#include "internal/l3_manual_match_transfer_project.hpp"
 
 #include <rgsml/audio/audio_buffer_view.hpp>
 #include <rgsml/core/error.hpp>
 #include <rgsml/render/render_preview.hpp>
+#include <rgsml/render/linked_activity_render_capture.hpp>
 #include <QThread>
 #include <rgsml/render/render_request.hpp>
 
@@ -16,7 +23,9 @@
 #include <cstdint>
 #include <limits>
 #include <list>
+#include <span>
 #include <utility>
+#include <vector>
 
 namespace rgsml::app {
 namespace {
@@ -154,8 +163,33 @@ render_with_bounded_p2_prefix(
         view,view.absolute_range(),job.chain,job.bindings,block);
     if(!request)return core::Result<render::RenderResult>::failure(
         *request.error());
-    const auto fresh=[&]() {
-        return render::render_preview(*request.value(),registry);
+    const auto fresh=[&]() -> core::Result<render::RenderResult> {
+        const auto nodes=job.chain.instances();
+        const bool captureActivity=std::any_of(nodes.begin(),nodes.end(),[](const auto& n){
+            return n.active()&&(n.module_type_id()=="rgsml.dsp.dynamic-eq"||
+                n.module_type_id()=="rgsml.dsp.transient-shaper");
+        });
+        if(!captureActivity)return render::render_preview(*request.value(),registry);
+        using namespace render::linked_activity;
+        std::unique_ptr<LinkedActivityRenderCapture> capture;
+        try {
+            capture=std::make_unique<LinkedActivityRenderCapture>(job.chain,
+                static_cast<std::uint32_t>(view.format().sample_rate().value()),
+                static_cast<std::uint64_t>(view.frame_count().value()),
+                128U*1024U*1024U,true);
+        } catch(...) {
+            return render::render_preview(*request.value(),registry);
+        }
+        const auto observed=render::RenderRequest::create(view,view.absolute_range(),
+            job.chain,job.bindings,block,std::nullopt,std::nullopt,capture.get());
+        if(!observed)return core::Result<render::RenderResult>::failure(*observed.error());
+        auto result=render::render_preview(*observed.value(),registry);
+        if(result) {
+            capture->seal_after_success();
+            static_cast<void>(result.value()->adopt_linked_activity(std::move(capture),
+                kManualPreviewActivityIdentity));
+        }
+        return result;
     };
     const auto items=job.chain.instances();
     if(items.size()!=5U || job.bindings.size()!=5U
@@ -257,8 +291,13 @@ MasteringPreviewController::~MasteringPreviewController()
     {
         const std::lock_guard<std::mutex> lock(workerMutex_);
         workerStopping_ = true;
+        if(latestCancellation_)latestCancellation_->store(true,std::memory_order_release);
+        pendingJob_.reset();
     }
     workerCond_.notify_all();
+    // Join while every member (including research log configuration) and
+    // the QObject receiving queued results is still alive.
+    if(workerThread_.joinable())workerThread_.join();
 }
 
 void MasteringPreviewController::set_chain_state(MasteringChainState* chainState) noexcept
@@ -269,6 +308,7 @@ void MasteringPreviewController::set_chain_state(MasteringChainState* chainState
 void MasteringPreviewController::set_snapshot_provider(PreparedSnapshotProvider snapshotProvider)
 {
     snapshotProvider_ = std::move(snapshotProvider);
+    if(rpSnapshotProviderRevision_!=(std::numeric_limits<std::uint64_t>::max)())++rpSnapshotProviderRevision_;
 }
 
 void MasteringPreviewController::set_publisher(ProcessedRealizationPublisher publisher)
@@ -286,7 +326,191 @@ void MasteringPreviewController::set_accepted_processed_provider(
 
 void MasteringPreviewController::set_preview_executor(PreviewExecutor executor)
 {
+    const std::lock_guard<std::mutex> lock(workerMutex_);
     previewExecutor_ = std::move(executor);
+}
+
+bool MasteringPreviewController::private_m12_linked_editor_owner_matches(
+    const MasteringChainState& candidate) const noexcept
+{
+    return QThread::currentThread()==thread()&&m12ReplayTicket_&&
+        chainState_==&candidate&&m12ManualChainOwner_==&candidate&&
+        m12ManualRegistryOwner_&&
+        candidate.registry_snapshot()==m12ManualRegistryOwner_;
+}
+
+void MasteringPreviewController::invalidate_preview_for_ticket_change()
+{
+    // A formerly accepted MANUAL-only PCM is not evidence for the
+    // newly selected REF_LINKED realization. Fence older queued jobs.
+    ++previewGeneration_;
+    acceptedPreviewGeneration_=0;
+    acceptedPreviewOwner_.reset();
+    acceptedPreviewBindings_.clear();
+    pendingPreviewBindings_.clear();
+    // A queued job belongs to the PREVIOUS immutable ticket. Drop it
+    // before it needlessly consumes a full-song DSP pass. A job already
+    // executing remains fenced by generation, owner and binding checks
+    // on its eventual Qt publication callback.
+    {
+        const std::lock_guard<std::mutex> lock(workerMutex_);
+        if(latestCancellation_)latestCancellation_->store(true,std::memory_order_release);
+        latestCancellation_.reset();
+        pendingJob_.reset();
+    }
+    previewStatus_=QStringLiteral("IDLE");
+    previewError_.clear();
+}
+
+bool MasteringPreviewController::private_rp_serial_owner_state(
+    const std::shared_ptr<const render::RenderResult>& predecessor) const
+{
+    if(QThread::currentThread()!=thread()||!predecessor||!snapshotProvider_||
+       m12ReplayTicket_||transferTicket_||native_work_outstanding()||
+       previewGeneration_==(std::numeric_limits<std::uint64_t>::max)()||
+       rpSnapshotProviderRevision_==(std::numeric_limits<std::uint64_t>::max)())return false;
+    const auto pending=pendingPreviewPreparedOwner_.lock();
+    const auto accepted=acceptedPreviewPreparedOwner_.lock();
+    return (!pending||pending==predecessor)&&(!accepted||accepted==predecessor);
+}
+
+bool MasteringPreviewController::private_rp_serial_can_replace_prepared(
+    const std::shared_ptr<const render::RenderResult>& predecessor) const
+{
+    if(!private_rp_serial_owner_state(predecessor))return false;
+    const auto generation=previewGeneration_;
+    const auto revision=rpSnapshotProviderRevision_;
+    try{
+        // Copy before invocation: a callback can replace the provider.
+        const auto provider=snapshotProvider_;
+        return provider&&provider()==predecessor&&
+            generation==previewGeneration_&&revision==rpSnapshotProviderRevision_&&
+            private_rp_serial_owner_state(predecessor);
+    }catch(...){return false;}
+}
+
+bool MasteringPreviewController::private_rp_can_replace_prepared(
+    const std::shared_ptr<const render::RenderResult>& predecessor) const
+{
+    if(QThread::currentThread()!=thread()||!predecessor||!snapshotProvider_||
+       m12ReplayTicket_||transferTicket_||snapshotProvider_()!=predecessor||
+       previewGeneration_==(std::numeric_limits<std::uint64_t>::max)())return false;
+    const auto pending=pendingPreviewPreparedOwner_.lock();
+    const auto accepted=acceptedPreviewPreparedOwner_.lock();
+    return (!pending||pending==predecessor)&&(!accepted||accepted==predecessor);
+}
+
+bool MasteringPreviewController::private_rp_retire_previous_prepared_preview(
+    const std::shared_ptr<const render::RenderResult>& predecessor,
+    const std::shared_ptr<const render::RenderResult>& replacement)
+{
+    if(QThread::currentThread()!=thread()||!predecessor||!replacement||
+       predecessor==replacement||!snapshotProvider_||m12ReplayTicket_||transferTicket_||
+       snapshotProvider_()!=replacement||
+       previewGeneration_==(std::numeric_limits<std::uint64_t>::max)())
+        return false;
+    // Do not cancel a successor generation or unrelated owner. Empty
+    // weak owners are legal when no preview has yet been requested.
+    const auto pending=pendingPreviewPreparedOwner_.lock();
+    const auto accepted=acceptedPreviewPreparedOwner_.lock();
+    if((pending&&pending!=predecessor)||(accepted&&accepted!=predecessor))
+        return false;
+    invalidate_preview_for_ticket_change();
+    pendingPreviewPreparedOwner_.reset();
+    acceptedPreviewPreparedOwner_.reset();
+    acceptedLinkedPcmDigest_.clear();
+    emit changed();
+    return true;
+}
+
+void MasteringPreviewController::set_private_m12_product_preview_ticket(
+    std::shared_ptr<const l3_automatch::m12_frozen::
+        M12ImmutableProductPreviewTicket> ticket)
+{
+    if(QThread::currentThread()!=thread())return;
+    invalidate_preview_for_ticket_change();
+    transferTicket_.reset();
+    if(chainState_)chainState_->set_private_transfer_mutation_frozen(false);
+    m12ReplayTicket_=std::move(ticket);
+    m12ManualChainOwner_=m12ReplayTicket_?chainState_:nullptr;
+    // Capture the actual Product MANUAL registry at the same Qt-owner
+    // transition that installs the REF ticket. It remains independent of
+    // the extended factory registry required to execute calculated DSPs.
+    m12ManualRegistryOwner_=m12ReplayTicket_&&chainState_
+        ?chainState_->registry_snapshot()
+        :std::shared_ptr<const dsp::ModuleRegistry>{};
+    emit changed();
+}
+
+bool MasteringPreviewController::set_private_manual_transfer_preview_ticket(
+    std::shared_ptr<const l3_automatch::ManualMatchTransferPreviewTicket> ticket)
+{
+    if(QThread::currentThread()!=thread()||!ticket||!chainState_||
+       !snapshotProvider_||!ticket->matches_prepared(snapshotProvider_())||
+       !ticket->matches_manual(chainState_->chain(),chainState_->execution_bindings())||
+       !chainState_->registry_snapshot())return false;
+    invalidate_preview_for_ticket_change();
+    m12ReplayTicket_.reset();
+    transferTicket_=std::move(ticket);
+    chainState_->set_private_transfer_mutation_frozen(true);
+    m12ManualChainOwner_=chainState_;
+    m12ManualRegistryOwner_=chainState_->registry_snapshot();
+    emit changed();
+    return true;
+}
+
+bool MasteringPreviewController::private_manual_transfer_owner_matches(
+    const MasteringChainState& candidate) const
+{
+    return QThread::currentThread()==thread()&&transferTicket_&&!m12ReplayTicket_&&
+        chainState_==&candidate&&m12ManualChainOwner_==&candidate&&
+        m12ManualRegistryOwner_&&candidate.registry_snapshot()==m12ManualRegistryOwner_&&
+        snapshotProvider_&&transferTicket_->matches_prepared(snapshotProvider_())&&
+        transferTicket_->matches_manual(candidate.chain(),candidate.execution_bindings());
+}
+
+void MasteringPreviewController::set_private_transferred_parameter_editor(TransferredParameterEditor editor)
+{
+    if(QThread::currentThread()==thread())transferredParameterEditor_=std::move(editor);
+}
+bool MasteringPreviewController::can_edit_private_transferred_parameter(
+    const dsp::ModuleInstanceId& id) const noexcept
+{
+    return QThread::currentThread()==thread()&&transferTicket_&&transferredParameterEditor_&&
+        transferTicket_->capture().native.manual_instance==id;
+}
+core::Status MasteringPreviewController::edit_private_transferred_parameter(
+    const dsp::ModuleInstanceId& id,const dsp::ModuleParameterPayload& payload,
+    std::optional<bool> userBypass)
+{
+    if(!can_edit_private_transferred_parameter(id))
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+            "MANUAL_FINE_TUNE_EDITOR_NOT_AVAILABLE"});
+    return transferredParameterEditor_(id,payload,userBypass);
+}
+
+void MasteringPreviewController::set_private_transferred_edit_history(
+    TransferredEditHistoryQuery query,TransferredEditHistoryAction action)
+{
+    if(QThread::currentThread()!=thread())return;
+    transferredEditHistoryQuery_=std::move(query);
+    transferredEditHistoryAction_=std::move(action);
+}
+bool MasteringPreviewController::can_change_private_transferred_edit_history(
+    const dsp::ModuleInstanceId& id,bool redo) const noexcept
+{
+    if(!can_edit_private_transferred_parameter(id)||!transferredEditHistoryQuery_||
+       !transferredEditHistoryAction_)return false;
+    try {return transferredEditHistoryQuery_(redo);}
+    catch(...){return false;}
+}
+core::Status MasteringPreviewController::change_private_transferred_edit_history(
+    const dsp::ModuleInstanceId& id,bool redo)
+{
+    if(!can_change_private_transferred_edit_history(id,redo))
+        return core::Status::failure(core::Error{core::ErrorCode::InvalidState,
+            "MANUAL_FINE_TUNE_HISTORY_NOT_AVAILABLE"});
+    return transferredEditHistoryAction_(redo);
 }
 
 void MasteringPreviewController::set_research_p2_timing_log_path(QString path)
@@ -316,13 +540,44 @@ std::uint64_t MasteringPreviewController::stale_results_discarded() const noexce
     return staleResultsDiscarded_;
 }
 
+bool MasteringPreviewController::published_preview_is_exact_owner(
+    const std::shared_ptr<const render::RenderResult>& owner) const
+{
+    return owner&&published_preview_matches_current_bindings()&&acceptedPreviewOwner_.lock()==owner;
+}
+
+QString MasteringPreviewController::published_linked_pcm_sha256(
+    const std::shared_ptr<const render::RenderResult>& owner) const
+{
+    if(QThread::currentThread()!=thread())return {};
+    return m12ReplayTicket_&&published_preview_is_exact_owner(owner)?
+        acceptedLinkedPcmDigest_:QString{};
+}
+
 bool MasteringPreviewController::published_preview_matches_current_bindings() const
 {
     // Only the Qt owner may inspect accepted preview and mutable chain
     // identities. A background DSP worker cannot call this accessor.
     if(QThread::currentThread()!=thread())return false;
     const auto published=acceptedPreviewOwner_.lock();
-    return chainState_ &&acceptedProcessedProvider_&&published
+    const auto prepared=acceptedPreviewPreparedOwner_.lock();
+    const auto currentNodes=chainState_
+        ?chainState_->chain().instances()
+        :std::span<const dsp::ModuleInstance>{};
+    return chainState_ &&acceptedProcessedProvider_&&published&&
+        prepared&&snapshotProvider_&&snapshotProvider_()==prepared &&
+        chainState_==acceptedPreviewChainOwner_ &&
+        chainState_->chain().revision()==acceptedPreviewChainRevision_ &&
+        currentNodes.size()==acceptedPreviewNodes_.size() &&
+        std::equal(currentNodes.begin(),currentNodes.end(),
+                   acceptedPreviewNodes_.begin()) &&
+        ((!m12ReplayTicket_&&!transferTicket_) ||
+            (chainState_==m12ManualChainOwner_ &&
+             m12ManualRegistryOwner_ &&
+             chainState_->registry_snapshot()==m12ManualRegistryOwner_))
+        && (!transferTicket_||
+            (transferTicket_->matches_prepared(prepared)&&
+             transferTicket_->matches_manual(chainState_->chain(),chainState_->execution_bindings())))
         && acceptedPreviewGeneration_!=0
         && acceptedPreviewGeneration_==previewGeneration_
         && previewStatus_==QStringLiteral("READY")
@@ -330,13 +585,31 @@ bool MasteringPreviewController::published_preview_matches_current_bindings() co
         && acceptedProcessedProvider_()==published;
 }
 
+void MasteringPreviewController::bind_rp_intervention_activity(std::shared_ptr<const std::atomic<bool>> activity)
+{
+    if(QThread::currentThread()==thread())rpInterventionActivity_=std::move(activity);
+}
+bool MasteringPreviewController::native_work_outstanding() const
+{
+    if(QThread::currentThread()!=thread())return true;
+    const std::lock_guard<std::mutex> lock(workerMutex_);
+    return workerActive_||pendingJob_.has_value()||previewStatus_==QStringLiteral("RENDERING");
+}
 void MasteringPreviewController::request_preview()
 {
+    if(QThread::currentThread()!=thread()||
+       (rpInterventionActivity_&&rpInterventionActivity_->load(std::memory_order_acquire)))return;
     if (!chainState_) {
         return;
     }
 
     ++previewGeneration_;
+    {
+        const std::lock_guard<std::mutex> lock(workerMutex_);
+        if(latestCancellation_)latestCancellation_->store(true,std::memory_order_release);
+        latestCancellation_.reset();
+        pendingJob_.reset();
+    }
 
     std::shared_ptr<const render::RenderResult> preparedSnapshot;
     if (snapshotProvider_) {
@@ -350,6 +623,59 @@ void MasteringPreviewController::request_preview()
         return;
     }
 
+    // A provisional transfer is not an accepted M12 replay. It must
+    // nevertheless fence every render by the same immutable owners.
+    if(transferTicket_&&
+       (!transferTicket_->matches_prepared(preparedSnapshot)||
+        !transferTicket_->matches_manual(chainState_->chain(),chainState_->execution_bindings())||
+        chainState_!=m12ManualChainOwner_||
+        chainState_->registry_snapshot()!=m12ManualRegistryOwner_)) {
+        acceptedPreviewGeneration_=0;
+        acceptedPreviewOwner_.reset();
+        acceptedPreviewBindings_.clear();
+        pendingPreviewBindings_.clear();
+        previewStatus_=QStringLiteral("ERROR");
+        previewError_=QStringLiteral("MANUAL_MATCH_TRANSFER_PREVIEW_STALE");
+        emit changed();
+        return;
+    }
+
+    // A genuine M12 ticket captures the immutable MANUAL input graph
+    // AND the exact PREPARED PCM owner. A parameter-only edit does not
+    // necessarily change ProcessingChain::revision(). Reject it here on
+    // the Qt owner, BEFORE launching any full native REF/P2 render.
+    // Keep the linked ticket so SaveAs cannot silently persist MANUAL
+    // while an un-reconciled calculated master is still associated
+    // with this session. Explicit owner revocation remains separate.
+    if(m12ReplayTicket_ &&
+       !m12ReplayTicket_->exact_manual_bindings.empty()) {
+        const auto nodes=chainState_->chain().instances();
+        const auto& ticket=*m12ReplayTicket_;
+        const bool exact=preparedSnapshot==ticket.exact_prepared_owner &&
+            m12ManualRegistryOwner_ &&
+            chainState_==m12ManualChainOwner_ &&
+            chainState_->registry_snapshot()==m12ManualRegistryOwner_ &&
+            chainState_->chain().context()==dsp::ProcessingChainContext{
+                dsp::ProcessingStage::MASTER,dsp::ChainSegment::MANUAL} &&
+            chainState_->chain().revision()==
+                ticket.exact_manual_chain_revision &&
+            nodes.size()==ticket.exact_manual_nodes.size() &&
+            std::equal(nodes.begin(),nodes.end(),
+                       ticket.exact_manual_nodes.begin()) &&
+            chainState_->execution_bindings()==ticket.exact_manual_bindings;
+        if(!exact) {
+            acceptedPreviewGeneration_=0;
+            acceptedPreviewOwner_.reset();
+            acceptedPreviewBindings_.clear();
+            pendingPreviewBindings_.clear();
+            previewStatus_=QStringLiteral("ERROR");
+            previewError_=QStringLiteral(
+                "L3_M12_LINKED_PREVIEW_MANUAL_OR_PREPARED_CHANGED");
+            emit changed();
+            return;
+        }
+    }
+
     previewStatus_ = QStringLiteral("RENDERING");
     previewError_.clear();
 
@@ -358,15 +684,24 @@ void MasteringPreviewController::request_preview()
         std::move(preparedSnapshot),
         chainState_->chain(),
         chainState_->execution_bindings(),
-        chainState_->registry_snapshot()
+        (m12ReplayTicket_&&m12ReplayTicket_->replay
+            ?m12ReplayTicket_->replay->registry_owner
+            :chainState_->registry_snapshot()),
+        m12ReplayTicket_,transferTicket_,std::make_shared<std::atomic<bool>>(false)
     };
 
     // The pending snapshot is the exact DSP input of the accepted
     // preview request; unlike structural chain revision, it detects
     // parameter-only edits even while a prior PROCESSED owner survives.
     pendingPreviewBindings_=job.bindings;
+    pendingPreviewPreparedOwner_=job.preparedSnapshot;
+    pendingPreviewNodes_.assign(
+        job.chain.instances().begin(),job.chain.instances().end());
+    pendingPreviewChainRevision_=job.chain.revision();
+    pendingPreviewChainOwner_=chainState_;
     {
         const std::lock_guard<std::mutex> lock(workerMutex_);
+        latestCancellation_=job.cancellation;
         pendingJob_ = std::move(job);
     }
     workerCond_.notify_all();
@@ -378,7 +713,14 @@ void MasteringPreviewController::worker_loop()
     // No lock or cache operations on the callback / GUI thread.
     BoundedP2PrefixLru p2Cache;
     while (true) {
+        // Construct before all job-local owners, so it retires after them.
+        struct WorkScope final {
+            std::mutex& mutex;bool& active;bool armed{false};
+            ~WorkScope(){if(armed){const std::lock_guard<std::mutex> lock(mutex);active=false;}}
+        } work{workerMutex_,workerActive_};
         std::optional<PreviewJob> jobOpt;
+        PreviewExecutor executor;
+        QString researchLogPath;
         {
             std::unique_lock<std::mutex> lock(workerMutex_);
             workerCond_.wait(lock, [this] {
@@ -389,8 +731,12 @@ void MasteringPreviewController::worker_loop()
                 return;
             }
 
+            workerActive_=true;
+            work.armed=true;
             jobOpt = std::move(pendingJob_);
             pendingJob_.reset();
+            executor=previewExecutor_;
+            researchLogPath=researchP2TimingLogPath_;
         }
 
         PreviewJob job = std::move(*jobOpt);
@@ -399,9 +745,30 @@ void MasteringPreviewController::worker_loop()
         core::Result<render::RenderResult> renderResult = core::Result<render::RenderResult>::failure(
             core::Error{core::ErrorCode::InvalidState, "No renderer."});
 
+        // Linked/transfer jobs do not use the ordinary P2 prefix cache.
+        // Retire that cache on owner transitions even if the next job is
+        // executed by a different native renderer.
+        if(job.transferTicket||job.m12ReplayTicket)p2Cache.clear();
+        else p2Cache.invalidate_other_owner(job.preparedSnapshot,job.registry);
         bool cacheHit=false;
-        if (previewExecutor_) {
-            renderResult = previewExecutor_(job);
+        if(job.transferTicket) {
+            const auto& ticket=*job.transferTicket;
+            if(!job.m12ReplayTicket&&ticket.matches_prepared(job.preparedSnapshot)&&
+               ticket.matches_manual(job.chain,job.bindings))
+                renderResult=ticket.render(*core::FrameCount::create(4096).value(),job.cancellation.get());
+            else
+                renderResult=core::Result<render::RenderResult>::failure(core::Error{
+                    core::ErrorCode::InvalidState,"MANUAL_MATCH_TRANSFER_WORKER_OWNER_STALE"});
+        } else if (job.m12ReplayTicket) {
+            // Never permit an optional custom PreviewExecutor to bypass
+            // immutable linked ownership checks. This uses the ordinary
+            // native renderer, with real REF before optional terminal P2.
+            renderResult=l3_automatch::m12_frozen::
+                render_m12_exact_product_preview_job(
+                    *job.m12ReplayTicket,job,
+                    *core::FrameCount::create(4096).value());
+        } else if (executor) {
+            renderResult = executor(job);
         } else {
             // Immutable registry corresponding to the exact accepted
             // five-DSP snapshot: no fallback to an unrelated P2 factory.
@@ -410,12 +777,17 @@ void MasteringPreviewController::worker_loop()
                 job,jobRegistry,p2Cache,cacheHit);
         }
 
+        {
+            const std::lock_guard<std::mutex> lock(workerMutex_);
+            if(workerStopping_)return;
+        }
+
         const auto renderMs = std::chrono::duration_cast<
             std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - perfStart).count();
         // Research only; no log I/O on GUI thread, DSP process, or WASAPI
         // callback. Record wall time even for errors/cancelled generations.
-        if (!researchP2TimingLogPath_.isEmpty()) {
+        if (!researchLogPath.isEmpty()) {
             const auto view = job.preparedSnapshot->view();
             unsigned activeCount = 0;
             bool p2Active = false;
@@ -428,7 +800,7 @@ void MasteringPreviewController::worker_loop()
                     p2Active = node.active();
                 }
             }
-            QFile log{researchP2TimingLogPath_};
+            QFile log{researchLogPath};
             if (log.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
                 const auto row = QStringLiteral(
                     "generation=%1\tframes=%2\trate_hz=%3\tdsp_active=%4\tp2_present=%5\tp2_active=%6\trender_ms=%7\tresult=%8\tcache_hit=%9\tcache_entries=%10\tcache_pcm_bytes=%11\tcache_evictions=%12\n")
@@ -447,20 +819,115 @@ void MasteringPreviewController::worker_loop()
                 log.write(row.toUtf8());
             }
         }
+        // Hash the immutable linked render on the existing worker. The
+        // real Product publisher moves this exact PCM into the selector.
+        // Diagnostic failure must not change numerical acceptance.
+        QString nativeDigest;
+        if(job.m12ReplayTicket&&renderResult) {
+            try {nativeDigest=internal::native_pcm_sha256(renderResult.value()->view());}
+            catch(...) {}
+        }
         auto outcome = std::make_shared<core::Result<render::RenderResult>>(std::move(renderResult));
         const auto gen = job.generation;
         const auto preparedForJob = job.preparedSnapshot;
+        // Only the opt-in REF worker needs this extra owner-thread
+        // post-render guard: the queued job may finish AFTER a parameter
+        // edit that did not itself request a new preview generation.
+        const auto linkedTicket = job.m12ReplayTicket;
+        const auto transferTicket = job.transferTicket;
+        const auto jobRegistry = job.registry;
+        const auto jobRevision = job.chain.revision();
+        const auto jobContext = job.chain.context();
+        const std::vector<dsp::ModuleInstance> jobNodes{
+            job.chain.instances().begin(),job.chain.instances().end()};
+        const auto jobBindings = job.bindings;
 
         QMetaObject::invokeMethod(
             this,
-            [this, gen, outcome, preparedForJob] {
+            [this, gen, outcome, preparedForJob,
+             linkedTicket, transferTicket, jobRegistry, jobRevision, jobContext,
+             jobNodes, jobBindings, nativeDigest] {
                 // A source switch may not trigger a new DSP preview; check
                 // the ORIGINAL prepared owner before publishing stale audio.
                 if (!snapshotProvider_ || snapshotProvider_() != preparedForJob) {
                     ++staleResultsDiscarded_;
+                    if(gen==previewGeneration_) {
+                        previewStatus_=QStringLiteral("IDLE");
+                        previewError_=QStringLiteral("PREVIEW_PREPARED_OWNER_CHANGED");
+                        emit changed();
+                    }
                     return;
                 }
-                publish_preview_result(gen, outcome);
+                if(!linkedTicket&&!transferTicket&&gen==previewGeneration_) {
+                    const auto* state=chainState_;
+                    const auto nodes=state?state->chain().instances():
+                        std::span<const dsp::ModuleInstance>{};
+                    const bool exact=state&&state==pendingPreviewChainOwner_&&
+                        !m12ReplayTicket_&&!transferTicket_&&
+                        state->registry_snapshot()==jobRegistry&&
+                        state->chain().revision()==jobRevision&&
+                        state->chain().context()==jobContext&&
+                        nodes.size()==jobNodes.size()&&
+                        std::equal(nodes.begin(),nodes.end(),jobNodes.begin())&&
+                        state->execution_bindings()==jobBindings;
+                    if(!exact) {
+                        ++staleResultsDiscarded_;
+                        previewStatus_=QStringLiteral("IDLE");
+                        previewError_=QStringLiteral("PREVIEW_MANUAL_OWNER_CHANGED");
+                        emit changed();
+                        return;
+                    }
+                }
+                if(transferTicket) {
+                    const auto* state=chainState_;
+                    if(!state||transferTicket_!=transferTicket||m12ReplayTicket_||
+                       state!=m12ManualChainOwner_||
+                       state->registry_snapshot()!=m12ManualRegistryOwner_||
+                       jobRegistry!=m12ManualRegistryOwner_||
+                       !transferTicket->matches_prepared(preparedForJob)||
+                       !transferTicket->matches_manual(state->chain(),state->execution_bindings())) {
+                        ++staleResultsDiscarded_;
+                        if(gen==previewGeneration_) {
+                            previewStatus_=QStringLiteral("IDLE");
+                            previewError_=QStringLiteral("MANUAL_MATCH_TRANSFER_PREVIEW_STALE");
+                            emit changed();
+                        }
+                        return;
+                    }
+                }
+                if(linkedTicket) {
+                    const auto* state=chainState_;
+                    const auto nodes=state
+                        ?state->chain().instances()
+                        :std::span<const dsp::ModuleInstance>{};
+                    const bool exact=state &&
+                        m12ReplayTicket_==linkedTicket &&
+                        m12ManualRegistryOwner_ &&
+                        state==m12ManualChainOwner_ &&
+                        state->registry_snapshot()==m12ManualRegistryOwner_ &&
+                        (linkedTicket->replay
+                            ?jobRegistry==linkedTicket->replay->registry_owner
+                            :jobRegistry==m12ManualRegistryOwner_) &&
+                        state->chain().revision()==jobRevision &&
+                        state->chain().context()==jobContext &&
+                        nodes.size()==jobNodes.size() &&
+                        std::equal(nodes.begin(),nodes.end(),jobNodes.begin()) &&
+                        state->execution_bindings()==jobBindings;
+                    if(!exact) {
+                        ++staleResultsDiscarded_;
+                        // Never publish a now-stale full REF master.
+                        // The next Product-owned render must begin with a
+                        // newly attested immutable ticket and PCM owner.
+                        if(gen==previewGeneration_) {
+                            previewStatus_=QStringLiteral("IDLE");
+                            previewError_=QStringLiteral(
+                                "L3_M12_LINKED_PREVIEW_OWNER_CHANGED");
+                            emit changed();
+                        }
+                        return;
+                    }
+                }
+                publish_preview_result(gen, outcome,nativeDigest);
             },
             Qt::QueuedConnection);
     }
@@ -468,7 +935,7 @@ void MasteringPreviewController::worker_loop()
 
 void MasteringPreviewController::publish_preview_result(
     std::uint64_t generation,
-    std::shared_ptr<core::Result<render::RenderResult>> outcome)
+    std::shared_ptr<core::Result<render::RenderResult>> outcome,QString nativeDigest)
 {
     if (generation != previewGeneration_) {
         ++staleResultsDiscarded_;
@@ -506,7 +973,12 @@ void MasteringPreviewController::publish_preview_result(
         ?acceptedProcessedProvider_()
         :std::shared_ptr<const render::RenderResult>{};
     acceptedPreviewBindings_=pendingPreviewBindings_;
+    acceptedPreviewPreparedOwner_=pendingPreviewPreparedOwner_;
+    acceptedPreviewNodes_=pendingPreviewNodes_;
+    acceptedPreviewChainRevision_=pendingPreviewChainRevision_;
+    acceptedPreviewChainOwner_=pendingPreviewChainOwner_;
     acceptedPreviewGeneration_=generation;
+    acceptedLinkedPcmDigest_=std::move(nativeDigest);
     previewStatus_ = QStringLiteral("READY");
     previewError_.clear();
     emit changed();
