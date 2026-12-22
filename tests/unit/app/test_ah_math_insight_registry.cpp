@@ -58,8 +58,8 @@ void inventory_and_classification() {
         check(find_schema(entry.id) == &entry, "find_schema exact");
     }
     check_eq(ids.size(), std::size_t{80}, "80 unique ids");
-    check_eq(count_class(SchemaClassification::verified), std::size_t{3}, "verified count");
-    check_eq(count_class(SchemaClassification::implementable), std::size_t{62}, "implementable count");
+    check_eq(count_class(SchemaClassification::verified), std::size_t{5}, "verified count");
+    check_eq(count_class(SchemaClassification::implementable), std::size_t{60}, "implementable count");
     check_eq(count_class(SchemaClassification::blocked), std::size_t{4}, "blocked count");
     check_eq(count_class(SchemaClassification::not_applicable), std::size_t{11}, "n/a count");
     check(find_schema("DC-01") && find_schema("DC-01")->classification == SchemaClassification::verified,
@@ -68,12 +68,17 @@ void inventory_and_classification() {
         "DC-02 verified");
     check(find_schema("DH-01") && find_schema("DH-01")->classification == SchemaClassification::verified,
         "DH-01 verified");
+    check(find_schema("CL-01") && find_schema("CL-01")->classification == SchemaClassification::verified,
+        "CL-01 runtime observation verified");
+    check(find_schema("IM-01") && find_schema("IM-01")->classification == SchemaClassification::verified,
+        "IM-01 runtime observation verified");
     check(find_schema("DC-03") && find_schema("DC-03")->classification == SchemaClassification::not_applicable,
         "DC-03 contextual n/a");
     check(find_schema("CL-08") && find_schema("CL-08")->classification == SchemaClassification::blocked,
         "CL-08 blocked");
     check(find_schema("DOES-NOT-EXIST") == nullptr, "unknown schema refused");
-    check(verified_binding("DC-01") && verified_binding("DC-02") && verified_binding("DH-01"),
+    check(verified_binding("DC-01") && verified_binding("DC-02") && verified_binding("DH-01") &&
+        verified_binding("CL-01") && verified_binding("IM-01"),
         "only verified bindings");
     check(verified_binding("DC-03") == nullptr && verified_binding("CL-08") == nullptr,
         "non-verified binding absent");
@@ -250,6 +255,107 @@ void dc02_applied_association() {
         "DC-02 receipt not observation");
 }
 
+void shape_observation_associations() {
+    const RunKey owner{15, 4};
+    ShapePlateauObservationInput plateau;
+    plateau.owner = owner; plateau.instance = 7; plateau.revision = 3;
+    plateau.channel_count = 2; plateau.channel = 0;
+    plateau.first = 40; plateau.end = 43; plateau.plateau_value_fs = 0.125;
+    const auto p = make_declip_plateau_observation(plateau);
+    check(p.has_value(), "CL-01 plateau observation valid");
+    check(p && p->state == InsightState::observation_ready && !p->repair_applied,
+        "CL-01 observation only without repair");
+    check(p && p->mapping == Mapping{"CL-01", ""}, "CL-01 exact mapping");
+    check(p && p->parameters.size() == 2 &&
+        p->parameters[0].name == "plateau_value" &&
+        p->parameters[0].channel == "L" &&
+        p->parameters[0].value == 0.125 &&
+        p->parameters[0].unit == ParameterUnit::normalized_fs &&
+        p->parameters[1].name == "plateau_frames" &&
+        p->parameters[1].value == 3.0 &&
+        p->parameters[1].unit == ParameterUnit::frames,
+        "CL-01 actual plateau value/frames/unit/channel");
+    check(p && p->interval && p->interval->first == 40 &&
+        p->interval->end == 43 && p->interval->channel_mask == 1,
+        "CL-01 half-open plateau interval/channel mask");
+    check(p && validate_snapshot(*p).empty(), "CL-01 validates");
+    auto bad = plateau; bad.plateau_value_fs = 0.0;
+    check(!make_declip_plateau_observation(bad).has_value(), "CL-01 zero run excluded");
+    bad = plateau; bad.end = bad.first + 1;
+    check(!make_declip_plateau_observation(bad).has_value(), "CL-01 one-sample run excluded");
+    bad = plateau; bad.plateau_value_fs = std::numeric_limits<double>::quiet_NaN();
+    check(!make_declip_plateau_observation(bad).has_value(), "CL-01 NaN refused");
+    bad = plateau; bad.channel = 2;
+    check(!make_declip_plateau_observation(bad).has_value(), "CL-01 channel out of range refused");
+    bad = plateau; bad.end = bad.first;
+    check(!make_declip_plateau_observation(bad).has_value(), "CL-01 empty interval refused");
+    bad = plateau; bad.channel_count = 0;
+    check(!make_declip_plateau_observation(bad).has_value(), "CL-01 zero channel count refused");
+    auto stale = plateau; stale.stale = true;
+    const auto staleSnapshot = make_declip_plateau_observation(stale);
+    check(staleSnapshot.has_value() && !is_live(*staleSnapshot), "CL-01 stale not live");
+    auto forged = *p;
+    forged.repair_applied = true;
+    check(validate_snapshot(forged) == "repair_state_mismatch",
+        "CL-01 forged repair refused");
+    forged = *p; forged.parameters.pop_back();
+    check(validate_snapshot(forged) == "missing_parameters",
+        "CL-01 missing frames parameter refused");
+    forged = *p; forged.parameters[0].unit = ParameterUnit::hertz;
+    check(validate_snapshot(forged) == "parameter_unit_mismatch",
+        "CL-01 wrong unit refused");
+    forged = *p; forged.parameters[0].channel = "R";
+    check(validate_snapshot(forged) == "channel_mask_mismatch",
+        "CL-01 channel/mask mismatch refused");
+
+    ShapeCurvatureObservationInput curvature;
+    curvature.owner = owner; curvature.instance = 8; curvature.revision = 4;
+    curvature.channel_count = 1; curvature.channel = 0;
+    curvature.frame = 2; curvature.curvature_peak = 4.0;
+    const auto c = make_impulse_curvature_observation(curvature);
+    check(c.has_value(), "IM-01 curvature observation valid");
+    check(c && c->state == InsightState::observation_ready && !c->repair_applied,
+        "IM-01 observation only without repair");
+    check(c && c->mapping == Mapping{"IM-01", ""}, "IM-01 exact mapping");
+    check(c && c->parameters.size() == 1 &&
+        c->parameters[0].name == "curvature_peak" &&
+        c->parameters[0].channel == "C" &&
+        c->parameters[0].value == 4.0 &&
+        c->parameters[0].unit == ParameterUnit::dimensionless,
+        "IM-01 actual curvature value/unit/channel");
+    check(c && c->interval && c->interval->first == 2 &&
+        c->interval->end == 3 && c->interval->channel_mask == 1,
+        "IM-01 native frame interval/channel mask");
+    check(c && validate_snapshot(*c).empty(), "IM-01 validates");
+    auto badCurvature = curvature; badCurvature.curvature_peak = 0.0;
+    check(!make_impulse_curvature_observation(badCurvature).has_value(),
+        "IM-01 zero curvature refused");
+    badCurvature = curvature; badCurvature.curvature_peak = 4.0001;
+    check(!make_impulse_curvature_observation(badCurvature).has_value(),
+        "IM-01 out-of-range curvature refused");
+    badCurvature = curvature;
+    badCurvature.curvature_peak = std::numeric_limits<double>::infinity();
+    check(!make_impulse_curvature_observation(badCurvature).has_value(),
+        "IM-01 infinite curvature refused");
+    badCurvature = curvature; badCurvature.channel = 1;
+    check(!make_impulse_curvature_observation(badCurvature).has_value(),
+        "IM-01 channel out of range refused");
+    badCurvature = curvature; badCurvature.frame = (std::numeric_limits<Id>::max)();
+    check(!make_impulse_curvature_observation(badCurvature).has_value(),
+        "IM-01 frame overflow refused");
+    auto staleCurvatureInput = curvature; staleCurvatureInput.stale = true;
+    const auto staleCurvature = make_impulse_curvature_observation(staleCurvatureInput);
+    check(staleCurvature.has_value() && !is_live(*staleCurvature), "IM-01 stale not live");
+    auto forgedCurvature = *c;
+    forgedCurvature.parameters[0].unit = ParameterUnit::normalized_fs;
+    check(validate_snapshot(forgedCurvature) == "parameter_unit_mismatch",
+        "IM-01 wrong unit refused");
+    forgedCurvature = *c; forgedCurvature.state = InsightState::applied;
+    forgedCurvature.repair_applied = true;
+    check(validate_snapshot(forgedCurvature) == "applied_requires_committed_receipt",
+        "IM-01 cannot become applied");
+}
+
 void blocked_mappings_rejected() {
     for (const char* id : {"DC-10", "DC-11", "CL-08", "CL-16", "DC-03", "CA-01"}) {
         InsightSnapshot s;
@@ -335,6 +441,26 @@ void stage_mapping_and_selection() {
     check(second.select(*dcSnapshot), "selection after stale revoke");
     second.revoke({21, 4});
     check(!second.current(current) && second.revoked(), "owner revoke exact");
+    // Reset/re-select clears revocation; foreign/out-of-order updates cannot
+    // revoke or overwrite the retained snapshot.
+    second.clear();
+    check(second.revoked() && !second.current(current), "clear revokes current");
+    check(second.select(*dcSnapshot), "new request after reset accepted");
+    check(second.current(current) && !second.revoked(), "new request current");
+    auto newerDc = *dcSnapshot; newerDc.revision = 9; newerDc.parameters[0].value = 0.75;
+    check(second.update(newerDc), "newer revision accepted");
+    auto olderStale = *dcSnapshot; olderStale.revision = 2; olderStale.stale = true;
+    check(!second.update(olderStale), "older stale revision refused");
+    check(second.current(current) && current && current->revision == 9 &&
+        current->parameters[0].value == 0.75, "older stale cannot revoke newer");
+    auto foreign = newerDc; foreign.owner = {99, 1}; foreign.revision = 20;
+    check(!second.update(foreign), "foreign owner update refused");
+    check(second.current(current) && current && current->owner == RunKey{21, 4},
+        "foreign update preserved current");
+    auto equalDifferent = newerDc; equalDifferent.parameters[0].value = 0.25;
+    check(!second.update(equalDifferent), "same revision changed content refused");
+    check(second.current(current) && current->parameters[0].value == 0.75,
+        "same revision conflict preserved current");
     // Wrong mappings/nonfinite are never selectable.
     auto forged = *dcSnapshot; forged.mapping = {"DC-02", "stored-dc"};
     check(!selection.select(forged), "unverified mapping not selectable");
@@ -360,6 +486,19 @@ void summary_has_no_fake_data() {
     const auto appliedSummary = summarize_snapshot(*appliedSnapshot);
     check(appliedSummary.repair_claimed && appliedSummary.headline == "Applied intervention",
         "applied summary exact");
+    check(appliedSummary.diagram_asset == "DC-02" &&
+        appliedSummary.parameters_text.find("stored_offset") != std::string::npos &&
+        appliedSummary.parameters_text.find("DC-01") == std::string::npos,
+        "DC-02 summary preserves identity/parameters and never substitutes DC-01");
+    const auto observationSummary = summarize_snapshot(*pendingSnapshot);
+    check(!observationSummary.repair_claimed &&
+        observationSummary.parameters_text == "No measured value",
+        "observation/pending summary never claims repair or values");
+    auto staleDc = *pendingSnapshot; staleDc.stale = true;
+    const auto staleSummary = summarize_snapshot(staleDc);
+    check(staleSummary.stale && !staleSummary.diagram_available &&
+        staleSummary.parameters_text == "No longer current",
+        "stale summary withheld");
     applied.actual_committed_receipt = false;
     check(!make_dc_applied(applied).has_value(), "summary cannot fabricate applied");
 }
@@ -402,6 +541,7 @@ int main() {
     dc01_observation_association();
     dh01_observation_association();
     dc02_applied_association();
+    shape_observation_associations();
     blocked_mappings_rejected();
     stage_mapping_and_selection();
     projection_review_distinction();
@@ -410,7 +550,7 @@ int main() {
         std::fprintf(stderr, "AH02_MATH_INSIGHT_TESTS=FAIL checks=%d\n", checks);
         return EXIT_FAILURE;
     }
-    std::printf("AH02_MATH_INSIGHT_TESTS=PASS checks=%d schemas=80 verified=3 implementable=62 blocked=4 not_applicable=11\n",
+    std::printf("AH02_MATH_INSIGHT_TESTS=PASS checks=%d schemas=80 verified=5 implementable=60 blocked=4 not_applicable=11\n",
         checks);
     return EXIT_SUCCESS;
 }

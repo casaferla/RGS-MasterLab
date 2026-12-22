@@ -25,6 +25,9 @@ namespace rgsml::app::ah_insight {
         QString::number(static_cast<qulonglong>(snapshot.revision)));
     map.insert(QStringLiteral("state"), QString::fromLatin1(insight_state_name(snapshot.state)));
     map.insert(QStringLiteral("repairApplied"), snapshot.repair_applied);
+    map.insert(QStringLiteral("committedRepair"),
+        snapshot.state == InsightState::applied && snapshot.repair_applied);
+    map.insert(QStringLiteral("observationOnly"), snapshot.state != InsightState::applied);
     map.insert(QStringLiteral("stale"), snapshot.stale);
     map.insert(QStringLiteral("sourceSymbol"), QString::fromStdString(snapshot.source_symbol));
     map.insert(QStringLiteral("status"), QString::fromStdString(snapshot.status));

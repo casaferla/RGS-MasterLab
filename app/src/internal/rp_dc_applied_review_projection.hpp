@@ -1,5 +1,6 @@
 #pragma once
 #include "rp_ordinary_project_commit.hpp"
+#include "ah_math_insight_qml.hpp"
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -27,6 +28,9 @@ struct RpDcAppliedReviewProjection final {
     ah_insight::Projection projection;
     std::array<double,2> storedOffsetFs{};
     std::size_t channelCount{};
+    ah_insight::Id sourceFirst{};
+    ah_insight::Id sourceEnd{};
+    ah_insight::Id channelMask{};
 
     [[nodiscard]] static std::optional<RpDcAppliedReviewProjection> capture(
         const Receipt& receipt,const ProjectSessionViewModel& project,
@@ -67,7 +71,7 @@ struct RpDcAppliedReviewProjection final {
         return RpDcAppliedReviewProjection{run,instance,
             range==extent?ah_insight::AuditionScope::whole_source:ah_insight::AuditionScope::local,
             static_cast<ah_insight::Id>(extent.end().value()),std::move(projection),
-            offsets,channels};
+            offsets,channels,region.first,region.end,region.channel_mask};
     }
     [[nodiscard]] QString owner_key()const {
         return QString::number(static_cast<qulonglong>(run.generation))+QStringLiteral(":")+
@@ -84,50 +88,71 @@ struct RpDcAppliedReviewProjection final {
     [[nodiscard]] std::optional<ah_insight::AuditionPlan> plan(ah_insight::Id before,ah_insight::Id after)const{
         return ah_insight::plan_audition(projection,run,instance,scope,sourceFrames,before,after);
     }
+    // Structured read-only DC-02 snapshot from the already authenticated
+    // committed receipt values. It is never derived from an O1 observation.
+    [[nodiscard]] std::optional<ah_insight::InsightSnapshot> insight_snapshot()const{
+        const auto entry=projection.review_entry(run,instance);
+        if(!entry||entry->event.stage!=ah_insight::Stage::intervention_applied||
+           entry->event.mapping!=stored_dc_mapping()||
+           (entry->event.region&&
+               (entry->event.region->first!=sourceFirst||
+                entry->event.region->end!=sourceEnd||
+                entry->event.region->channel_mask!=channelMask)))return {};
+        ah_insight::DcAppliedInput input;
+        input.owner=run;
+        input.instance=instance;
+        const auto revision=projection.revision(run);
+        if(!revision)return {};
+        input.revision=*revision;
+        input.channel_count=channelCount;
+        for(std::size_t channel=0;channel<channelCount&&channel<storedOffsetFs.size();++channel){
+            input.stored_offset_fs[channel]=storedOffsetFs[channel];
+            input.changed_samples[channel]=storedOffsetFs[channel]!=0.0;
+        }
+        input.first=sourceFirst;
+        input.end=sourceEnd;
+        input.actual_committed_receipt=true;
+        return ah_insight::make_dc_applied(input);
+    }
     [[nodiscard]] QVariantMap snapshot(bool allowAudition)const{
         const auto entry=projection.review_entry(run,instance);
         if(!entry||entry->event.stage!=ah_insight::Stage::intervention_applied||
            entry->event.mapping!=stored_dc_mapping())return {};
+        const auto insight=insight_snapshot();
+        if(!insight)return {};
         const auto highlight=ah_insight::overview_highlight(projection,run,instance,scope,sourceFrames);
         if(!highlight)return {};
-        QVariantList parameters;
-        for(std::size_t channel=0;channel<channelCount&&channel<storedOffsetFs.size();++channel){
-            if(storedOffsetFs[channel]==0.0||!std::isfinite(storedOffsetFs[channel]))continue;
-            QVariantMap row;
-            row.insert(QStringLiteral("name"),QStringLiteral("stored_offset"));
-            row.insert(QStringLiteral("channel"),channelCount==1?QStringLiteral("C"):
-                channel==0?QStringLiteral("L"):QStringLiteral("R"));
-            row.insert(QStringLiteral("value"),storedOffsetFs[channel]);
-            row.insert(QStringLiteral("unit"),QStringLiteral("FS"));
-            row.insert(QStringLiteral("finite"),true);
-            parameters.push_back(row);
-        }
-        return {
-            {QStringLiteral("ownerKey"),owner_key()},
-            {QStringLiteral("revisionKey"),revision_key()},
-            {QStringLiteral("instanceKey"),instance_key()},
-            {QStringLiteral("diagramId"),QString::fromStdString(entry->event.mapping.diagram)},
-            {QStringLiteral("interventionCode"),QString::fromStdString(entry->event.mapping.intervention)},
-            {QStringLiteral("visualKey"),visual_key()},
-            {QStringLiteral("displayCode"),display_code()},
-            {QStringLiteral("title"),QStringLiteral("Constant subtraction")},
-            {QStringLiteral("stage"),QStringLiteral("applied")},
-            {QStringLiteral("state"),QStringLiteral("applied")},
-            {QStringLiteral("repairApplied"),true},
-            {QStringLiteral("sourceSymbol"),
-                QStringLiteral("RpDcAppliedReviewProjection / AppliedDcReceipt")},
-            {QStringLiteral("parameters"),parameters},
-            {QStringLiteral("first"),highlight->first},{QStringLiteral("end"),highlight->end},
-            {QStringLiteral("sourceFirst"),
-                static_cast<qulonglong>(entry->event.region?entry->event.region->first:0)},
-            {QStringLiteral("sourceEnd"),
-                static_cast<qulonglong>(entry->event.region?entry->event.region->end:0)},
-            {QStringLiteral("channelMask"),
-                static_cast<qulonglong>(entry->event.region?entry->event.region->channel_mask:0)},
-            {QStringLiteral("owner"),owner_key()},{QStringLiteral("instanceId"),instance_key()},
-            {QStringLiteral("scope"),scope==ah_insight::AuditionScope::local?QStringLiteral("local"):QStringLiteral("whole")},
-            {QStringLiteral("canAudition"),allowAudition&&scope==ah_insight::AuditionScope::local}
-        };
+        auto result=ah_insight::insight_snapshot_to_qml(*insight);
+        // Preserve every existing presentation key while keeping DC-02
+        // schema/asset identity (never substituting DC-01) and actual
+        // committed stored offsets only.
+        result.insert(QStringLiteral("ownerKey"),owner_key());
+        result.insert(QStringLiteral("owner"),owner_key());
+        result.insert(QStringLiteral("revisionKey"),revision_key());
+        result.insert(QStringLiteral("instanceKey"),instance_key());
+        result.insert(QStringLiteral("instanceId"),instance_key());
+        result.insert(QStringLiteral("diagramId"),QString::fromStdString(entry->event.mapping.diagram));
+        result.insert(QStringLiteral("interventionCode"),QString::fromStdString(entry->event.mapping.intervention));
+        result.insert(QStringLiteral("visualKey"),visual_key());
+        result.insert(QStringLiteral("displayCode"),display_code());
+        result.insert(QStringLiteral("title"),QStringLiteral("Constant subtraction"));
+        result.insert(QStringLiteral("stage"),QStringLiteral("applied"));
+        result.insert(QStringLiteral("state"),QStringLiteral("applied"));
+        result.insert(QStringLiteral("repairApplied"),true);
+        result.insert(QStringLiteral("committedRepair"),true);
+        result.insert(QStringLiteral("observationOnly"),false);
+        result.insert(QStringLiteral("sourceSymbol"),
+            QStringLiteral("RpDcAppliedReviewProjection / AppliedDcReceipt"));
+        result.insert(QStringLiteral("first"),highlight->first);
+        result.insert(QStringLiteral("end"),highlight->end);
+        result.insert(QStringLiteral("sourceFirst"),static_cast<qulonglong>(sourceFirst));
+        result.insert(QStringLiteral("sourceEnd"),static_cast<qulonglong>(sourceEnd));
+        result.insert(QStringLiteral("channelMask"),static_cast<qulonglong>(channelMask));
+        result.insert(QStringLiteral("scope"),scope==ah_insight::AuditionScope::local?
+            QStringLiteral("local"):QStringLiteral("whole"));
+        result.insert(QStringLiteral("canAudition"),
+            allowAudition&&scope==ah_insight::AuditionScope::local);
+        return result;
     }
 };
 

@@ -2,6 +2,7 @@
 #include "internal/rp_dehum_h1_projection.hpp"
 #include "internal/ah_math_insight_qml.hpp"
 #include <QObject>
+#include <QThread>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -117,8 +118,9 @@ public:
     }
     void refresh(){
         if(QThread::currentThread()!=thread())return;
-        const auto status=status_text(),measurement=measurement_text(),
-            snapshot=insight_snapshot();
+        const auto status=status_text();
+        const auto measurement=measurement_text();
+        const auto snapshot=insight_snapshot();
         const auto insight=insight_state();
         if(status==lastStatus_&&measurement==lastMeasurement_&&insight==lastInsight_&&
            snapshot==lastSnapshot_)return;

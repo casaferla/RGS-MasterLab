@@ -16,6 +16,7 @@
 #include <QStringList>
 #include <QTest>
 #include <QUrl>
+#include <QVariantList>
 #include <QVariantMap>
 
 class NumericFocusTest final : public QObject {
@@ -40,6 +41,7 @@ private slots:
     void autoHealReviewTrashKeepsAuthoritativeSelection();
     void autoHealInsightTapeRetainsPreviousDiagram();
     void autoHealInsightTapeNativeProjectionLayout();
+    void autoHealMathInsightIdentityStaleAndDc02();
     void autoHealOverviewHighlightExtendedSpanAvoidsDimming();
     void autoHealEventRibbonConfirmedRemoval();
     void autoHealDiagramResponsiveReviewBoundary();
@@ -1832,7 +1834,14 @@ Window {
     QVERIFY(viewport&&action);
     QTRY_COMPARE(viewport->height(),194.0);
     QVERIFY(!action->isVisible());
+    QVariantList storedOffsets;
+    storedOffsets.push_back(QVariantMap{
+        {QStringLiteral("name"),QStringLiteral("stored_offset")},
+        {QStringLiteral("channel"),QStringLiteral("L")},
+        {QStringLiteral("value"),0.25},{QStringLiteral("unit"),QStringLiteral("FS")},
+        {QStringLiteral("finite"),true}});
     QVariantMap snapshot{
+        {QStringLiteral("schemaId"),QStringLiteral("DC-02")},
         {QStringLiteral("ownerKey"),QStringLiteral("9007199254740997:101")},
         {QStringLiteral("revisionKey"),QStringLiteral("2")},
         {QStringLiteral("instanceKey"),QStringLiteral("9007199254740993")},
@@ -1841,6 +1850,10 @@ Window {
         {QStringLiteral("displayCode"),QStringLiteral("DSP")},
         {QStringLiteral("visualKey"),QStringLiteral("dc-stored-offset-v2")},
         {QStringLiteral("stage"),QStringLiteral("applied")},
+        {QStringLiteral("state"),QStringLiteral("applied")},
+        {QStringLiteral("repairApplied"),true},
+        {QStringLiteral("stale"),false},
+        {QStringLiteral("parameters"),storedOffsets},
         {QStringLiteral("title"),QStringLiteral("Constant subtraction")},
         {QStringLiteral("canAudition"),true},
         {QStringLiteral("busy"),false},{QStringLiteral("canCancel"),false}};
@@ -1962,23 +1975,32 @@ Window {
     width: 413; height: 194; visible: false
     property var projection: null
     property bool contextAvailable: false
+    property string primaryKey: "DC-01"
+    property string expectedOwnerKey: ""
+    property string expectedRevisionKey: ""
     MathInsightTape {
         id: tape
         objectName: "nativeProjectionTape"
         anchors.fill: parent
-        primaryKey: "DC-01"
+        primaryKey: fixture.primaryKey
         contextAvailable: fixture.contextAvailable
         projection: fixture.projection
+        expectedOwnerKey: fixture.expectedOwnerKey
+        expectedRevisionKey: fixture.expectedRevisionKey
     }
     function setPending() {
+        fixture.primaryKey = "DC-01"
         fixture.projection = ({schemaId:"DC-01", state:"observation_pending",
             diagramId:"DC-01", interventionCode:"", repairApplied:false, stale:false,
+            ownerKey:"7:3", instanceKey:"4", revisionKey:"2", diagramAsset:"DC-01",
             parameters:[], status:"DC observation pending"})
         return true
     }
     function setReady() {
+        fixture.primaryKey = "DC-01"
         fixture.projection = ({schemaId:"DC-01", state:"observation_ready",
             diagramId:"DC-01", interventionCode:"", repairApplied:false, stale:false,
+            ownerKey:"7:3", instanceKey:"4", revisionKey:"3", diagramAsset:"DC-01",
             parameters:[
                 {name:"dc_mean", channel:"L", value:0.125, unit:"FS", finite:true},
                 {name:"dc_mean", channel:"R", value:-0.5, unit:"FS", finite:true}],
@@ -1987,8 +2009,10 @@ Window {
         return true
     }
     function setDhReady() {
+        fixture.primaryKey = "DH-01"
         fixture.projection = ({schemaId:"DH-01", state:"observation_ready",
             diagramId:"DH-01", interventionCode:"", repairApplied:false, stale:false,
+            ownerKey:"7:3", instanceKey:"5", revisionKey:"1", diagramAsset:"DH-01",
             parameters:[
                 {name:"requested_hz", channel:"C", value:50, unit:"Hz", finite:true},
                 {name:"measured_bin_hz", channel:"C", value:50, unit:"Hz", finite:true},
@@ -1998,15 +2022,20 @@ Window {
         return true
     }
     function setInvalid() {
+        fixture.primaryKey = "DC-01"
         fixture.projection = ({schemaId:"DC-01", state:"observation_ready",
             diagramId:"DC-01", interventionCode:"", repairApplied:false, stale:false,
+            ownerKey:"7:3", instanceKey:"4", revisionKey:"4", diagramAsset:"DC-01",
             parameters:[{name:"dc_mean", channel:"L", value:"not-a-number", unit:"FS", finite:true}],
+            interval:{first:100,end:200,channelMask:1},
             status:"invalid fixture"})
         return true
     }
     function setPendingFakeValue() {
+        fixture.primaryKey = "DC-01"
         fixture.projection = ({schemaId:"DC-01", state:"observation_pending",
             diagramId:"DC-01", interventionCode:"", repairApplied:false, stale:false,
+            ownerKey:"7:3", instanceKey:"4", revisionKey:"5", diagramAsset:"DC-01",
             parameters:[{name:"dc_mean", channel:"L", value:0.0, unit:"FS", finite:true}],
             status:"pending with fabricated value"})
         return true
@@ -2089,6 +2118,196 @@ Window {
         || parameters->property("text").toString()==QStringLiteral("Invalid native parameter"));
     window->resize(413,194);
     QTRY_VERIFY(verify());
+    window->close();
+}
+
+void NumericFocusTest::autoHealMathInsightIdentityStaleAndDc02()
+{
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: fixture
+    width: 420; height: 210; visible: false
+    property string primaryKey: "DC-01"
+    property string expectedOwnerKey: ""
+    property string expectedRevisionKey: ""
+    property var projection: null
+    property bool nativeRequired: true
+    MathInsightTape {
+        id: tape
+        objectName: "identityTape"
+        anchors.fill: parent
+        primaryKey: fixture.primaryKey
+        projection: fixture.projection
+        nativeRequired: fixture.nativeRequired
+        expectedOwnerKey: fixture.expectedOwnerKey
+        expectedRevisionKey: fixture.expectedRevisionKey
+    }
+    function dcReady(revision, value, owner) {
+        fixture.primaryKey = "DC-01"
+        fixture.projection = ({schemaId:"DC-01", state:"observation_ready",
+            diagramId:"DC-01", interventionCode:"", repairApplied:false, stale:false,
+            ownerKey: owner || "7:3", instanceKey:"4", revisionKey: revision,
+            diagramAsset:"DC-01",
+            parameters:[{name:"dc_mean", channel:"L", value:value, unit:"FS", finite:true}],
+            interval:{first:100,end:200,channelMask:1}})
+        return true
+    }
+    function newRequestA() { return dcReady(2, 0.125, "") }
+    function newRequestB() { return dcReady(6, 0.75, "") }
+    function staleReady() {
+        fixture.projection = ({schemaId:"DC-02", state:"applied",
+            diagramId:"DC-02", interventionCode:"stored-dc", repairApplied:true,
+            committedRepair:true, observationOnly:false, stale:true,
+            ownerKey:"7:3", instanceKey:"8", revisionKey:"2", diagramAsset:"DC-02",
+            parameters:[
+                {name:"stored_offset", channel:"L", value:0.25, unit:"FS", finite:true},
+                {name:"stored_offset", channel:"R", value:-0.125, unit:"FS", finite:true}],
+            interval:{first:2,end:8,channelMask:3}})
+        return true
+    }
+    function revokedNull() { fixture.projection = null; return true }
+    function dhReady() {
+        fixture.primaryKey = "DH-01"
+        fixture.projection = ({schemaId:"DH-01", state:"observation_ready",
+            diagramId:"DH-01", interventionCode:"", repairApplied:false, stale:false,
+            ownerKey:"7:3", instanceKey:"5", revisionKey:"1", diagramAsset:"DH-01",
+            parameters:[
+                {name:"requested_hz", channel:"C", value:50, unit:"Hz", finite:true},
+                {name:"measured_bin_hz", channel:"C", value:50, unit:"Hz", finite:true},
+                {name:"one_sided_psd", channel:"C", value:0.25, unit:"FS^2/Hz", finite:true}],
+            interval:{first:4096,end:5120,channelMask:1}})
+        return true
+    }
+    function clPlateau() {
+        fixture.primaryKey = "CL-01"
+        fixture.projection = ({schemaId:"CL-01", state:"observation_ready",
+            diagramId:"CL-01", interventionCode:"", repairApplied:false, stale:false,
+            ownerKey:"7:3", instanceKey:"6", revisionKey:"2", diagramAsset:"CL-01",
+            parameters:[
+                {name:"plateau_value", channel:"L", value:0.125, unit:"FS", finite:true},
+                {name:"plateau_frames", channel:"L", value:3, unit:"frames", finite:true}],
+            interval:{first:40,end:43,channelMask:1}})
+        return true
+    }
+    function imCurvature() {
+        fixture.primaryKey = "IM-01"
+        fixture.projection = ({schemaId:"IM-01", state:"observation_ready",
+            diagramId:"IM-01", interventionCode:"", repairApplied:false, stale:false,
+            ownerKey:"7:3", instanceKey:"7", revisionKey:"2", diagramAsset:"IM-01",
+            parameters:[{name:"curvature_peak", channel:"C", value:4, unit:"1", finite:true}],
+            interval:{first:2,end:3,channelMask:1}})
+        return true
+    }
+    function dcApplied() {
+        fixture.primaryKey = "DC-02"
+        fixture.projection = ({schemaId:"DC-02", state:"applied",
+            diagramId:"DC-02", interventionCode:"stored-dc", repairApplied:true,
+            committedRepair:true, observationOnly:false, stale:false,
+            ownerKey:"7:3", instanceKey:"8", revisionKey:"2", diagramAsset:"DC-02",
+            parameters:[
+                {name:"stored_offset", channel:"L", value:0.25, unit:"FS", finite:true},
+                {name:"stored_offset", channel:"R", value:-0.125, unit:"FS", finite:true}],
+            interval:{first:2,end:8,channelMask:3}})
+        return true
+    }
+    function dcReviewState() {
+        fixture.primaryKey = "DC-02"
+        fixture.projection = ({schemaId:"DC-02", state:"review_vetoed",
+            diagramId:"DC-02", interventionCode:"stored-dc", repairApplied:false,
+            stale:false, ownerKey:"7:3", instanceKey:"8", revisionKey:"3",
+            diagramAsset:"DC-02",
+            parameters:[{name:"stored_offset", channel:"L", value:0.25, unit:"FS", finite:true}],
+            interval:{first:2,end:8,channelMask:1}})
+        return true
+    }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/autoheal-insight-identity.qml")});
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* tape=window->findChild<QQuickItem*>(QStringLiteral("identityTape"));
+    auto* primary=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
+    auto* badge=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightStateBadge"));
+    auto* parameters=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightParameters"));
+    auto* unavailable=window->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightUnavailable"));
+    QVERIFY(tape&&primary&&badge&&parameters&&unavailable);
+    const auto call=[&](const char* name) {
+        QVariant result;
+        return QMetaObject::invokeMethod(window,name,Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    const auto verify=[&] {
+        QVariant result;
+        return QMetaObject::invokeMethod(tape,"verifyLayout",Q_RETURN_ARG(QVariant,result))&&result.toBool();
+    };
+    window->show();
+    // Native-required mode with no projection must never show a legacy diagram.
+    QTRY_VERIFY(!primary->isVisible()&&unavailable->isVisible());
+    QVERIFY(unavailable->property("text").toString().contains(QStringLiteral("no current")));
+    QVERIFY(verify());
+    QVERIFY(call("newRequestA"));
+    QTRY_VERIFY(primary->isVisible()
+        &&primary->property("source").toUrl().fileName()==QStringLiteral("DC-01.svg"));
+    QTRY_VERIFY(parameters->property("text").toString().contains(QStringLiteral("L dc_mean=0.125 FS")));
+    QVERIFY(verify());
+    // Selection/schema change clears old parameters and uses the new asset.
+    QVERIFY(call("dhReady"));
+    QTRY_VERIFY(primary->property("source").toUrl().fileName()==QStringLiteral("DH-01.svg"));
+    QTRY_VERIFY(parameters->property("text").toString().contains(QStringLiteral("one_sided_psd=0.25 FS^2/Hz")));
+    QVERIFY(!parameters->property("text").toString().contains(QStringLiteral("dc_mean")));
+    QVERIFY(verify());
+    // New preserved runtime shape mappings use existing archive assets.
+    QVERIFY(call("clPlateau"));
+    QTRY_VERIFY(primary->property("source").toUrl().fileName()==QStringLiteral("CL-01_413x168.svg"));
+    QTRY_VERIFY(parameters->property("text").toString().contains(QStringLiteral("plateau_frames=3 frames")));
+    QVERIFY(!badge->property("text").toString().contains(QStringLiteral("APPLIED")));
+    QVERIFY(verify());
+    QVERIFY(call("imCurvature"));
+    QTRY_VERIFY(primary->property("source").toUrl().fileName()==QStringLiteral("IM-01_413x168.svg"));
+    QTRY_VERIFY(parameters->property("text").toString().contains(QStringLiteral("curvature_peak=4 1")));
+    QVERIFY(verify());
+    // Applied DC-02 preserves its own schema/asset and actual parameters.
+    QVERIFY(call("dcApplied"));
+    QTRY_VERIFY(primary->property("source").toUrl().fileName().contains(QStringLiteral("DC-02")));
+    QCOMPARE(badge->property("text").toString(),QStringLiteral("APPLIED INTERVENTION"));
+    QTRY_VERIFY(parameters->property("text").toString().contains(QStringLiteral("stored_offset=0.25 FS")));
+    QVERIFY(!parameters->property("text").toString().contains(QStringLiteral("dc_mean")));
+    QVERIFY(verify());
+    // Review veto/restore states are never shown as a new applied repair.
+    QVERIFY(call("dcReviewState"));
+    QTRY_COMPARE(badge->property("text").toString(),QStringLiteral("REVIEW VETOED"));
+    QVERIFY(!badge->property("text").toString().contains(QStringLiteral("APPLIED")));
+    QVERIFY(verify());
+    // Stale, owner/revision mismatch and revoked withdrawal withhold all data.
+    QVERIFY(call("dcApplied"));
+    QVERIFY(window->setProperty("expectedOwnerKey",QStringLiteral("7:4")));
+    QTRY_VERIFY(!primary->isVisible()&&unavailable->isVisible());
+    QVERIFY(window->setProperty("expectedOwnerKey",QStringLiteral("")));
+    QTRY_VERIFY(primary->isVisible());
+    QVERIFY(window->setProperty("expectedRevisionKey",QStringLiteral("9")));
+    QTRY_VERIFY(!primary->isVisible()&&unavailable->isVisible());
+    QVERIFY(window->setProperty("expectedRevisionKey",QStringLiteral("")));
+    QTRY_VERIFY(primary->isVisible());
+    QVERIFY(call("staleReady"));
+    QTRY_VERIFY(!primary->isVisible()&&unavailable->isVisible());
+    QTRY_VERIFY(badge->property("text").toString().contains(QStringLiteral("STALE")));
+    QVERIFY(verify());
+    QVERIFY(call("revokedNull"));
+    QTRY_VERIFY(!primary->isVisible()&&unavailable->isVisible());
+    QTRY_VERIFY(badge->property("text").toString().contains(QStringLiteral("REVOKED")));
+    QVERIFY(verify());
+    // New request after revocation is accepted as current.
+    QVERIFY(call("newRequestB"));
+    QTRY_VERIFY(primary->isVisible()
+        &&primary->property("source").toUrl().fileName()==QStringLiteral("DC-01.svg"));
+    QTRY_VERIFY(parameters->property("text").toString().contains(QStringLiteral("dc_mean=0.75 FS")));
+    QVERIFY(verify());
     window->close();
 }
 

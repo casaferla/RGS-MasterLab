@@ -64,16 +64,70 @@ Rectangle {
     // O1's causal ambiguity is a contextual interpretation limit,
     // not a second executed step, a detected defect or a repair.
     readonly property bool showDcContext: insightKey === "DC-01" && insightState === 2
+    function positiveDecimalText(value) {
+        if (typeof value !== "string" || value.length === 0) return false
+        let nonzero = false
+        for (let i = 0; i < value.length; ++i) {
+            const c = value.charCodeAt(i)
+            if (c < 48 || c > 57) return false
+            if (c !== 48) nonzero = true
+        }
+        return nonzero
+    }
+    function validProjectionOwner(value) {
+        if (typeof value !== "string") return false
+        const parts = value.split(":")
+        return parts.length === 2 && positiveDecimalText(parts[0])
+            && positiveDecimalText(parts[1])
+    }
+    function validNativeObservation(map, schema, stateCode) {
+        if (!map || typeof map !== "object" || map.schemaId !== schema) return false
+        if (map.stale === true || map.revoked === true || map.repairApplied === true) return false
+        if (stateCode === 1 && map.state !== "observation_pending") return false
+        if (stateCode === 2 && map.state !== "observation_ready") return false
+        if ((map.interventionCode !== undefined && map.interventionCode !== "")
+                || map.diagramId !== schema)
+            return false
+        return validProjectionOwner(map.ownerKey)
+            && positiveDecimalText(map.instanceKey)
+            && positiveDecimalText(map.revisionKey)
+    }
+    function validAppliedDcProjection(map) {
+        if (!map || typeof map !== "object" || map.schemaId !== "DC-02") return false
+        if (map.stale === true || map.revoked === true || map.state !== "applied"
+                || map.stage !== "applied" || map.repairApplied !== true
+                || map.diagramId !== "DC-02" || map.interventionCode !== "stored-dc"
+                || map.visualKey !== "dc-stored-offset-v2" || map.displayCode !== "DSP")
+            return false
+        if (reviewOwnerKey.length > 0 && map.ownerKey !== reviewOwnerKey) return false
+        if (!validProjectionOwner(map.ownerKey) || !positiveDecimalText(map.instanceKey)
+                || !positiveDecimalText(map.revisionKey)) return false
+        return Array.isArray(map.parameters) && map.parameters.length > 0
+    }
     // Native validated snapshot for the currently selected owner; empty
-    // maps or ownership conflicts withhold rather than invent a mapping.
+    // maps, state mismatches or ownership conflicts withhold rather than
+    // invent a mapping or fall back to legacy revoked diagrams.
     readonly property var activeInsightProjection: {
+        if (nativeDcReviewSnapshot && validAppliedDcProjection(nativeDcReviewSnapshot))
+            return nativeDcReviewSnapshot
         if (insightKey === "DH-01" && h1Model && h1Model.insightSnapshot
-                && h1Model.insightSnapshot.schemaId === "DH-01")
+                && validNativeObservation(h1Model.insightSnapshot, "DH-01", editor.humInsight))
             return h1Model.insightSnapshot
         if (insightKey === "DC-01" && dcModel && dcModel.insightSnapshot
-                && dcModel.insightSnapshot.schemaId === "DC-01")
+                && validNativeObservation(dcModel.insightSnapshot, "DC-01", editor.dcInsight))
             return dcModel.insightSnapshot
         return null
+    }
+    readonly property bool hasNativeModels: !!dcModel || !!h1Model
+    readonly property string selectedInsightKey: activeInsightProjection
+        && typeof activeInsightProjection.schemaId === "string"
+        && activeInsightProjection.schemaId.length > 0
+        ? activeInsightProjection.schemaId : insightKey
+    readonly property string appliedDcSummary: {
+        if (!nativeRibbon.nativeDcCurrent || !nativeDcReviewSnapshot) return ""
+        const text = nativeDcReviewSnapshot.parametersText
+        return typeof text === "string" && text.length > 0
+            ? " · DC-02 · " + text : " · DC-02"
     }
     // Same editor shell, fixed header and utility slots as Mastering.
     // The top rule and dock icon use the Restore workspace accent.
@@ -325,9 +379,10 @@ Rectangle {
                             anchors.fill: parent
                             visible: !nativeRibbon.visible && !editor.offlineRosterVisible
                             breath: editor.breath
-                            primaryKey: editor.insightKey
+                            primaryKey: editor.selectedInsightKey
                             contextAvailable: editor.showDcContext
                             projection: editor.activeInsightProjection
+                            nativeRequired: editor.hasNativeModels
                             accent: editor.accent
                             secondary: editor.secondary
                         }
@@ -357,14 +412,28 @@ Rectangle {
                                 width: Math.max(116,observationRibbon.width*0.68)
                                 height: observationRibbon.height
                                 radius: 4
+                                clip: true
                                 color: ListView.isCurrentItem ? "#1A324A" : "#101D27"
                                 border.color: ListView.isCurrentItem ? editor.accent : editor.borderColor
                                 Column {
                                     anchors.fill: parent
                                     anchors.margins: 5
                                     spacing: 3
+                                    Image {
+                                        objectName: "autoHealOfflineInsightAsset"
+                                        width: parent.width
+                                        visible: typeof modelData.insightAsset === "string"
+                                            && modelData.insightAsset.length > 0
+                                        height: visible ? Math.min(140, Math.max(20,
+                                            Math.min(width*168/413, Math.max(20, observationRibbon.height*0.42)))) : 0
+                                        source: visible ? modelData.insightAsset : ""
+                                        fillMode: Image.PreserveAspectFit
+                                        clip: true
+                                        Accessible.name: visible
+                                            ? (modelData.insightSchemaId + " observation diagram") : ""
+                                    }
                                     Text { width: parent.width; text: modelData.family + " · " + modelData.draft; color: editor.accent; elide: Text.ElideRight; font.pixelSize: 11 }
-                                    Text { width: parent.width; text: modelData.detail; color: editor.foreground; wrapMode: Text.Wrap; font.pixelSize: 10 }
+                                    Text { width: parent.width; text: modelData.detail; color: editor.foreground; wrapMode: Text.Wrap; maximumLineCount: 6; elide: Text.ElideRight; font.pixelSize: 10 }
                                 }
                                 MouseArea {
                                     anchors.fill: parent
@@ -416,10 +485,13 @@ Rectangle {
                 : pairedSelector.valid ? "INTERVENTION A/B · MAIN TRANSPORT"
                 : privateOfflineRoster.visible ? (privateOfflineRoster.observationOnly
                     ? "OFFLINE NUMERICAL OBSERVATIONS · NO REPAIR" : "OFFLINE INTERVENTION DRAFTS · LAB ONLY")
-                : nativeRibbon.nativeDcCurrent ? "VERIFIED APPLIED INTERVENTION · DC"
+                : nativeRibbon.nativeDcCurrent
+                    ? "VERIFIED APPLIED INTERVENTION" + editor.appliedDcSummary
                 : "No verified intervention regions to display"
+            objectName: "autoHealAppliedSummary"
             color: editor.secondary
             font.pixelSize: 10
+            elide: Text.ElideRight
             Layout.fillWidth: true
         }
         Rectangle {

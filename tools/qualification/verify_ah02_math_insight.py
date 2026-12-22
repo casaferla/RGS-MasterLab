@@ -12,13 +12,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from import_ah_visual_v2 import verify, require  # noqa: E402
 
 EXPECTED_COUNTS = {
-    'VERIFIED': 3, 'IMPLEMENTABLE': 62, 'BLOCKED': 4, 'NOT_APPLICABLE': 11,
+    'VERIFIED': 5, 'IMPLEMENTABLE': 60, 'BLOCKED': 4, 'NOT_APPLICABLE': 11,
 }
 REQUIRED_NONEMPTY = [
     'id','family','module','phase','meaning','limit','detector','native_operation',
     'observation_repair_state','parameter_source_file_symbol','selection_conditions',
     'asset_compact','asset_compact_sha256','asset_extended','asset_extended_sha256',
-    'classification','rationale','schema_test',
+    'classification','rationale','schema_test','seven_module_scope','runtime_availability',
+    'runtime_source_file_symbol','runtime_parameters_units','runtime_state','runtime_asset',
+    'runtime_test','residual_impediment_category_and_prerequisite',
 ]
 
 
@@ -70,21 +72,67 @@ def main():
     tape = (root / 'ui/qml/MathInsightTape.qml').read_text(encoding='utf-8')
     for token in ('autoHealMathInsightMeta', 'autoHealMathInsightStateBadge',
                   'autoHealMathInsightParameters', 'projectionParametersValid',
-                  'Invalid native parameter', 'No measured value', 'clip: true'):
+                  'invalid native parameter', 'No measured value', 'clip: true',
+                  'nativeRequired', 'projectionSeen', 'projectionProblem',
+                  'validOwnerKey', 'isPositiveDecimal', 'STALE · WITHHELD',
+                  'REVOKED · WITHHELD', 'DC-02', 'CL-01', 'IM-01',
+                  'Layout.preferredHeight: visible ? 18 : 0'):
         require(token in tape, 'MathInsightTape token ' + token)
     highlight = (root / 'ui/qml/AutoHealOverviewHighlight.qml').read_text(encoding='utf-8')
     for token in ('extendedSpan', 'autoHealOverviewAffectedRegion',
                   'autoHealOverviewBoundaryStart', 'autoHealOverviewBoundaryEnd', 'showInteriorFill'):
         require(token in highlight, 'OverviewHighlight token ' + token)
     editor = (root / 'ui/qml/AutoHealEditor.qml').read_text(encoding='utf-8')
-    require('activeInsightProjection' in editor and 'projection: editor.activeInsightProjection' in editor,
-            'AutoHealEditor projection binding')
+    for token in ('activeInsightProjection', 'projection: editor.activeInsightProjection',
+                  'nativeRequired: editor.hasNativeModels', 'validNativeObservation',
+                  'validAppliedDcProjection', 'appliedDcSummary',
+                  'autoHealOfflineInsightAsset'):
+        require(token in editor, 'AutoHealEditor token ' + token)
+    ribbon = (root / 'ui/qml/AutoHealEventRibbon.qml').read_text(encoding='utf-8')
+    for token in ('schemaId==="DC-02"', 'nativeDcSnapshot.state==="applied"',
+                  'nativeDcSnapshot.repairApplied===true', 'validNativeDcParameters',
+                  'validOwnerValue'):
+        require(token in ribbon, 'AutoHealEventRibbon token ' + token)
+    # Runtime observation projection adapters and DC-02 summary identity.
+    presentation = (root / 'app/src/internal/ah_math_insight_presentation.hpp').read_text(encoding='utf-8')
+    for token in ('make_declip_plateau_observation', 'make_impulse_curvature_observation',
+                  'ShapePlateauObservationInput', 'ShapeCurvatureObservationInput',
+                  'RpRawShapeObservation::equal_runs', 'RpRawShapeObservation::curvature_peaks',
+                  'out.diagram_asset = snapshot.schema_id'):
+        require(token in presentation, 'presentation token ' + token)
+    for source in ('app/src/rp_offline_scan_view_model.hpp',
+                   'app/src/internal/rp_dc_applied_review_projection.hpp',
+                   'app/src/internal/rp_offline_diagnostic_scan.hpp'):
+        text = (root / source).read_text(encoding='utf-8')
+        if source.endswith('rp_offline_scan_view_model.hpp'):
+            for token in ('row_insight_projection', 'insightSchemaId', 'insightProjection', 'insightAsset'):
+                require(token in text, source + ' token ' + token)
+        if source.endswith('rp_dc_applied_review_projection.hpp'):
+            for token in ('insight_snapshot', 'DC-02', 'committedRepair'):
+                require(token in text, source + ' token ' + token)
+        if source.endswith('rp_offline_diagnostic_scan.hpp'):
+            require('observation_request()' in text, source + ' observation_request')
+    # Saved v2 reference plates for CL-01/IM-01 must be byte-identical archive members.
+    import zipfile
+    with zipfile.ZipFile(archive) as z:
+        for key, size in (('CL-01','413x168'),('CL-01','511x326'),('IM-01','413x168'),('IM-01','511x326')):
+            entry = man[key]['assets'][size]
+            saved = root / 'ui/resources/autoheal/v2' / f'{key}_{size}.svg'
+            require(saved.exists() and saved.read_bytes() == z.read(entry['static']),
+                    f'{key}_{size} immutable runtime reference asset')
+            require(hashlib.sha256(saved.read_bytes()).hexdigest() == entry['static_sha256'],
+                    f'{key}_{size} asset sha')
+    cmake_ui = (root / 'ui/CMakeLists.txt').read_text(encoding='utf-8')
+    for token in ('CL-01_413x168.svg', 'CL-01_511x326.svg', 'IM-01_413x168.svg',
+                  'IM-01_511x326.svg', 'rgsml_ah_v2_insight'):
+        require(token in cmake_ui, 'ui/CMakeLists.txt token ' + token)
     # Verify the pure C++ test source includes required boundary/negative cases.
     test = (root / 'tests/unit/app/test_ah_math_insight_registry.cpp').read_text(encoding='utf-8')
     for token in ('inventory_and_classification', 'dc01_observation_association',
                   'dh01_observation_association', 'dc02_applied_association',
-                  'blocked_mappings_rejected', 'stage_mapping_and_selection',
-                  'projection_review_distinction', 'summary_has_no_fake_data'):
+                  'shape_observation_associations', 'blocked_mappings_rejected',
+                  'stage_mapping_and_selection', 'projection_review_distinction',
+                  'summary_has_no_fake_data'):
         require(token in test, 'registry test token ' + token)
     print('AH02_VERIFY=PASS schemas=80 uniques=80 '
           f"verified={counts['VERIFIED']} implementable={counts['IMPLEMENTABLE']} "

@@ -14343,6 +14343,18 @@ void ProjectSessionTest::rpOrdinaryProjectCommitRetiresPreviewWithOneEpoch()
     QCOMPARE(marker.value(QStringLiteral("visualKey")).toString(),QStringLiteral("dc-stored-offset-v2"));
     QCOMPARE(marker.value(QStringLiteral("displayCode")).toString(),QStringLiteral("DSP"));
     QCOMPARE(marker.value(QStringLiteral("stage")).toString(),QStringLiteral("applied"));
+    QCOMPARE(marker.value(QStringLiteral("schemaId")).toString(),QStringLiteral("DC-02"));
+    QCOMPARE(marker.value(QStringLiteral("state")).toString(),QStringLiteral("applied"));
+    QVERIFY(marker.value(QStringLiteral("repairApplied")).toBool());
+    QVERIFY(marker.value(QStringLiteral("committedRepair")).toBool());
+    QCOMPARE(marker.value(QStringLiteral("diagramAsset")).toString(),QStringLiteral("DC-02"));
+    QVERIFY(marker.value(QStringLiteral("parametersText")).toString().contains(QStringLiteral("stored_offset")));
+    const auto structured=seeded->insight_snapshot();
+    QVERIFY(structured.has_value());
+    QCOMPARE(QString::fromStdString(structured->schema_id),QStringLiteral("DC-02"));
+    QVERIFY(structured->repair_applied);
+    QCOMPARE(QString::fromStdString(app::ah_insight::summarize_snapshot(*structured).diagram_asset),
+        QStringLiteral("DC-02"));
     QVERIFY(marker.value(QStringLiteral("first")).toDouble()>0.0);
     QVERIFY(marker.value(QStringLiteral("end")).toDouble()<1.0);
     QVERIFY(seeded->matches(seeded->owner_key(),seeded->revision_key(),seeded->instance_key()));
@@ -15454,6 +15466,36 @@ void ProjectSessionTest::rpDehumSerialProjectPreflight()
         QCOMPARE(unified->sample_rate_hz(),std::uint64_t{48000});
         const auto initialReport=scanVm.diagnostic_report(initialRevision);
         QVERIFY(!initialReport.isEmpty());
+        // Preserved RAW shape observations expose read-only CL-01/IM-01
+        // projections with actual parameters/assets; unrelated raw groups
+        // (noise/hiss/crackle) carry no fabricated schema association.
+        bool sawCl01=false,sawIm01=false,sawUnmappedRaw=false;
+        for(const auto& entry:scanVm.rows()){
+            const auto row=entry.toMap();
+            const auto schema=row.value(QStringLiteral("insightSchemaId")).toString();
+            const auto projection=row.value(QStringLiteral("insightProjection")).toMap();
+            if(schema==QStringLiteral("CL-01")){
+                sawCl01=projection.value(QStringLiteral("schemaId")).toString()==schema&&
+                    projection.value(QStringLiteral("state")).toString()==QStringLiteral("observation_ready")&&
+                    !projection.value(QStringLiteral("repairApplied")).toBool()&&
+                    projection.value(QStringLiteral("parameters")).toList().size()==2&&
+                    row.value(QStringLiteral("insightAsset")).toString()==
+                        QStringLiteral("qrc:/rgsml/autoheal/v2/CL-01_413x168.svg");
+            }else if(schema==QStringLiteral("IM-01")){
+                sawIm01=projection.value(QStringLiteral("schemaId")).toString()==schema&&
+                    projection.value(QStringLiteral("state")).toString()==QStringLiteral("observation_ready")&&
+                    !projection.value(QStringLiteral("repairApplied")).toBool()&&
+                    projection.value(QStringLiteral("parameters")).toList().size()==1&&
+                    row.value(QStringLiteral("insightAsset")).toString()==
+                        QStringLiteral("qrc:/rgsml/autoheal/v2/IM-01_413x168.svg");
+            }else{
+                const auto group=row.value(QStringLiteral("family")).toString();
+                if((group==QStringLiteral("Noise")||group==QStringLiteral("Hiss")||
+                    group==QStringLiteral("Crackle"))&&schema.isEmpty()&&projection.isEmpty())
+                    sawUnmappedRaw=true;
+            }
+        }
+        QVERIFY(sawCl01&&sawIm01&&sawUnmappedRaw);
         const auto initialJson=QJsonDocument::fromJson(initialReport.toUtf8()).object();
         QCOMPARE(initialJson.value(QStringLiteral("schema")).toString(),QStringLiteral("rgs.autoheal.observation.v1"));
         QVERIFY(initialJson.value(QStringLiteral("observation_only")).toBool()&&

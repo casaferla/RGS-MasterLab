@@ -49,6 +49,14 @@ public:
     [[nodiscard]] const RpOfflineObservationReview* current_review()const {
         return current_shape()&&may_run()&&review_?&*review_:nullptr;
     }
+    // Read-only captured RAW observation identity for presentation adapters.
+    // Only available for the complete observed review; never for a cancelling
+    // or stale owner and never an intervention authority.
+    [[nodiscard]] std::optional<Job::Request> observation_request()const {
+        if(!owner()||state_!=State::observed||!current_owner()||
+           !dc_.current_measurement()||!dc_.current_shape())return {};
+        return dc_.current_request();
+    }
     [[nodiscard]] const RpOfflineObservationReview* presentation_review()const {
         if(const auto* completed=current_review())return completed;
         return owner()&&state_==State::hum_running&&current_owner()&&may_run()&&

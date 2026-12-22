@@ -18,13 +18,47 @@ Item {
     // event operations remain independent; no catalog-driven seeding.
     property bool useNativeDcSnapshot: false
     property var nativeDcSnapshot: null
+    function positiveDecimalValue(value) {
+        if (typeof value !== "string" || value.length === 0) return false
+        let nonzero = false
+        for (let i = 0; i < value.length; ++i) {
+            const c = value.charCodeAt(i)
+            if (c < 48 || c > 57) return false
+            if (c !== 48) nonzero = true
+        }
+        return nonzero
+    }
+    function validOwnerValue(value) {
+        if (typeof value !== "string") return false
+        const parts = value.split(":")
+        return parts.length === 2 && positiveDecimalValue(parts[0])
+            && positiveDecimalValue(parts[1])
+    }
+    function validNativeDcParameters(snapshot) {
+        if (!snapshot || !Array.isArray(snapshot.parameters) || snapshot.parameters.length === 0)
+            return false
+        for (let i = 0; i < snapshot.parameters.length; ++i) {
+            const row = snapshot.parameters[i]
+            if (!row || row.name !== "stored_offset" || row.unit !== "FS"
+                    || typeof row.value !== "number" || !Number.isFinite(row.value)
+                    || row.value === 0 || row.finite === false
+                    || ["C", "L", "R"].indexOf(row.channel) < 0) return false
+        }
+        return true
+    }
     readonly property bool nativeDcCurrent: useNativeDcSnapshot && !!nativeDcSnapshot
-        && auditionOwnerKey.length>0 && nativeDcSnapshot.ownerKey===auditionOwnerKey
-        && typeof nativeDcSnapshot.revisionKey==="string" && nativeDcSnapshot.revisionKey.length>0
-        && typeof nativeDcSnapshot.instanceKey==="string" && nativeDcSnapshot.instanceKey.length>0
-        && nativeDcSnapshot.stage==="applied" && nativeDcSnapshot.diagramId==="DC-02"
+        && validOwnerValue(auditionOwnerKey) && nativeDcSnapshot.ownerKey===auditionOwnerKey
+        && positiveDecimalValue(nativeDcSnapshot.revisionKey)
+        && positiveDecimalValue(nativeDcSnapshot.instanceKey)
+        && nativeDcSnapshot.schemaId==="DC-02"
+        && nativeDcSnapshot.stage==="applied" && nativeDcSnapshot.state==="applied"
+        && nativeDcSnapshot.repairApplied===true && nativeDcSnapshot.stale!==true
+        && nativeDcSnapshot.revoked!==true
+        && nativeDcSnapshot.diagramId==="DC-02"
         && nativeDcSnapshot.interventionCode==="stored-dc"
-        && nativeDcSnapshot.visualKey==="dc-stored-offset-v2" && nativeDcSnapshot.displayCode==="DSP"
+        && nativeDcSnapshot.visualKey==="dc-stored-offset-v2"
+        && nativeDcSnapshot.displayCode==="DSP"
+        && validNativeDcParameters(nativeDcSnapshot)
     property string nativePresentedKey: ""
     function reconcileNativeDc() {
         if (!initialized || !useNativeDcSnapshot) return

@@ -149,6 +149,28 @@ struct InsightSnapshot final {
         p.unit != ParameterUnit::none;
 }
 
+[[nodiscard]] inline bool parameter_matches_schema(
+    std::string_view schema, const InsightParameter& p) noexcept
+{
+    if (p.channel.empty()) return false;
+    if (schema == "DC-01")
+        return p.name == "dc_mean" && p.unit == ParameterUnit::normalized_fs;
+    if (schema == "DC-02")
+        return p.name == "stored_offset" && p.unit == ParameterUnit::normalized_fs;
+    if (schema == "DH-01") {
+        if (p.name == "requested_hz" || p.name == "measured_bin_hz")
+            return p.unit == ParameterUnit::hertz;
+        return p.name == "one_sided_psd" && p.unit == ParameterUnit::fs2_per_hz;
+    }
+    if (schema == "CL-01") {
+        if (p.name == "plateau_value") return p.unit == ParameterUnit::normalized_fs;
+        return p.name == "plateau_frames" && p.unit == ParameterUnit::frames;
+    }
+    if (schema == "IM-01")
+        return p.name == "curvature_peak" && p.unit == ParameterUnit::dimensionless;
+    return false;
+}
+
 // Verified association definitions. These are the only runtime bindings
 // admitted by this presentation layer in AH-02; the remaining schemas stay
 // classified and are explicitly refused as live event mappings.
@@ -161,14 +183,21 @@ struct VerifiedBinding final {
     bool applied;
 };
 
-inline constexpr std::array<VerifiedBinding, 3> kVerifiedBindings{{
+inline constexpr std::array<VerifiedBinding, 5> kVerifiedBindings{{
     {"DC-01", {"DC-01", ""}, "dsp::observe_dc_mean / RpRestorationObservation::from_dc",
         ParameterUnit::normalized_fs, true, false},
     {"DC-02", {"DC-02", "stored-dc"},
         "dsp::materialize_stored_dc_window_cancellable / RpOrdinaryProjectCommit::AppliedDcReceipt",
         ParameterUnit::normalized_fs, false, true},
     {"DH-01", {"DH-01", ""}, "analysis::observe_dehum_h1 / RpDehumH1Projection",
-        ParameterUnit::fs2_per_hz, true, false}
+        ParameterUnit::fs2_per_hz, true, false},
+    // Read-only descriptive runtime observations of already available RAW
+    // shape results. These do NOT execute or claim the private CE1/CE2 or
+    // IO1/IO2 reference mathematics; they are observation-only bindings.
+    {"CL-01", {"CL-01", ""}, "RpRawShapeObservation::equal_runs",
+        ParameterUnit::normalized_fs, true, false},
+    {"IM-01", {"IM-01", ""}, "RpRawShapeObservation::curvature_peaks",
+        ParameterUnit::dimensionless, true, false}
 }};
 
 [[nodiscard]] inline const VerifiedBinding* verified_binding(std::string_view id) noexcept {
@@ -227,27 +256,39 @@ inline constexpr std::array<VerifiedBinding, 3> kVerifiedBindings{{
     if (snapshot.parameters.empty()) return "missing_parameters";
     for (const auto& parameter : snapshot.parameters) {
         if (!finite_parameter(parameter)) return "invalid_parameter";
-        if (parameter.unit != binding->primary_unit &&
-            !(snapshot.schema_id == "DH-01" &&
-              (parameter.unit == ParameterUnit::hertz ||
-               parameter.unit == ParameterUnit::fs2_per_hz)))
+        if (!parameter_matches_schema(snapshot.schema_id, parameter))
             return "parameter_unit_mismatch";
-        if (snapshot.schema_id == "DC-01" || snapshot.schema_id == "DC-02") {
-            if (parameter.channel.empty()) return "missing_channel";
-        }
     }
-    // Channel mask and per-channel evidence must agree for the two DC
-    // associations. H1 uses the same mask for every channel row.
-    if (snapshot.schema_id == "DC-01" || snapshot.schema_id == "DC-02") {
-        Id seen = 0;
-        for (const auto& parameter : snapshot.parameters) {
-            if (parameter.channel == "C") seen |= Id{1};
-            else if (parameter.channel == "L") seen |= Id{1};
-            else if (parameter.channel == "R") seen |= Id{2};
-            else return "invalid_channel";
+    // Actual channel evidence must agree with the half-open interval mask
+    // for every verified association. Channel labels are derived from the
+    // native channel count, never arbitrary UI strings.
+    Id seen = 0;
+    for (const auto& parameter : snapshot.parameters) {
+        if (parameter.channel == "C") seen |= Id{1};
+        else if (parameter.channel == "L") seen |= Id{1};
+        else if (parameter.channel == "R") seen |= Id{2};
+        else return "invalid_channel";
+    }
+    if (seen == 0 || seen != snapshot.interval->channel_mask)
+        return "channel_mask_mismatch";
+    // Required parameter names/units per mapping (including both values for
+    // an observed plateau and no fabricated values in pending/unavailable).
+    if (snapshot.schema_id == "CL-01") {
+        bool value = false, frames = false;
+        for (const auto& p : snapshot.parameters) {
+            if (p.name == "plateau_value") value = true;
+            if (p.name == "plateau_frames") frames = true;
         }
-        if (seen == 0 || seen != snapshot.interval->channel_mask)
-            return "channel_mask_mismatch";
+        if (!value || !frames) return "missing_parameters";
+    }
+    if (snapshot.schema_id == "DH-01") {
+        bool requested = false, measured = false, psd = false;
+        for (const auto& p : snapshot.parameters) {
+            if (p.name == "requested_hz") requested = true;
+            if (p.name == "measured_bin_hz") measured = true;
+            if (p.name == "one_sided_psd") psd = true;
+        }
+        if (!requested || !measured || !psd) return "missing_parameters";
     }
     return {};
 }
@@ -399,6 +440,102 @@ struct DcAppliedInput final {
     bool actual_committed_receipt{};
     bool stale{};
 };
+// Read-only CL-01 observation adapter over the actual RAW equal-run result
+// (RpRawShapeObservation::equal_runs). This is not CE1/CE2 conditional rail
+// evidence and never claims strict clipping, detection or repair.
+struct ShapePlateauObservationInput final {
+    RunKey owner{};
+    Id instance{};
+    Id revision{};
+    std::size_t channel_count{};
+    std::size_t channel{};
+    Id first{};
+    Id end{}; // half-open source frames
+    double plateau_value_fs{};
+    bool stale{};
+};
+[[nodiscard]] inline std::optional<InsightSnapshot> make_declip_plateau_observation(
+    const ShapePlateauObservationInput& input)
+{
+    constexpr Id max_exact_frames = Id{9007199254740992ULL}; // binary64 integer
+    if (input.owner.generation == 0 || input.owner.run == 0 ||
+        input.instance == 0 || input.revision == 0 ||
+        (input.channel_count != 1 && input.channel_count != 2) ||
+        input.channel >= input.channel_count)
+        return std::nullopt;
+    if (input.first >= input.end) return std::nullopt;
+    const auto length = input.end - input.first;
+    if (length < 2 || length > max_exact_frames) return std::nullopt;
+    if (!std::isfinite(input.plateau_value_fs) || input.plateau_value_fs == 0.0)
+        return std::nullopt;
+    const auto label = channel_label(input.channel, input.channel_count);
+    if (label.empty()) return std::nullopt;
+    InsightSnapshot snapshot;
+    snapshot.schema_id = "CL-01";
+    snapshot.mapping = {"CL-01", ""};
+    snapshot.owner = input.owner;
+    snapshot.instance = input.instance;
+    snapshot.revision = input.revision;
+    snapshot.state = InsightState::observation_ready;
+    snapshot.stale = input.stale;
+    snapshot.interval = InsightInterval{input.first, input.end, Id{1} << input.channel};
+    snapshot.parameters = {
+        {"plateau_value", label, input.plateau_value_fs, ParameterUnit::normalized_fs, true},
+        {"plateau_frames", label, static_cast<double>(length), ParameterUnit::frames, true}
+    };
+    snapshot.source_symbol = "RpRawShapeObservation::equal_runs";
+    snapshot.status = "Observed equal-run plateau only - not strict clipping, rail evidence or repair";
+    return validate_snapshot(snapshot).empty()
+        ? std::optional<InsightSnapshot>{std::move(snapshot)} : std::nullopt;
+}
+
+// Read-only IM-01 observation adapter over the actual normalized curvature
+// peak result (RpRawShapeObservation::curvature_peaks). The score is the
+// peak-normalized second difference (chord residual) observation only; no
+// IO2 compatibility bound, defect mask, causal inference or repair.
+struct ShapeCurvatureObservationInput final {
+    RunKey owner{};
+    Id instance{};
+    Id revision{};
+    std::size_t channel_count{};
+    std::size_t channel{};
+    Id frame{};
+    double curvature_peak{};
+    bool stale{};
+};
+[[nodiscard]] inline std::optional<InsightSnapshot> make_impulse_curvature_observation(
+    const ShapeCurvatureObservationInput& input)
+{
+    if (input.owner.generation == 0 || input.owner.run == 0 ||
+        input.instance == 0 || input.revision == 0 ||
+        (input.channel_count != 1 && input.channel_count != 2) ||
+        input.channel >= input.channel_count)
+        return std::nullopt;
+    if (input.frame >= (std::numeric_limits<Id>::max)()) return std::nullopt;
+    if (!std::isfinite(input.curvature_peak) || input.curvature_peak <= 0.0 ||
+        input.curvature_peak > 4.0)
+        return std::nullopt;
+    const auto label = channel_label(input.channel, input.channel_count);
+    if (label.empty()) return std::nullopt;
+    InsightSnapshot snapshot;
+    snapshot.schema_id = "IM-01";
+    snapshot.mapping = {"IM-01", ""};
+    snapshot.owner = input.owner;
+    snapshot.instance = input.instance;
+    snapshot.revision = input.revision;
+    snapshot.state = InsightState::observation_ready;
+    snapshot.stale = input.stale;
+    snapshot.interval = InsightInterval{input.frame, input.frame + 1,
+        Id{1} << input.channel};
+    snapshot.parameters = {
+        {"curvature_peak", label, input.curvature_peak, ParameterUnit::dimensionless, true}
+    };
+    snapshot.source_symbol = "RpRawShapeObservation::curvature_peaks";
+    snapshot.status = "Normalized chord-residual curvature observation only - no IO2 bound, defect mask or repair";
+    return validate_snapshot(snapshot).empty()
+        ? std::optional<InsightSnapshot>{std::move(snapshot)} : std::nullopt;
+}
+
 [[nodiscard]] inline std::optional<InsightSnapshot> make_dc_applied(
     const DcAppliedInput& input)
 {
@@ -472,18 +609,26 @@ public:
         return true;
     }
     [[nodiscard]] bool update(InsightSnapshot snapshot) {
-        if (!current_ || snapshot.owner != current_->owner ||
-            snapshot.schema_id != current_->schema_id)
-            return select(std::move(snapshot));
         if (!validate_snapshot(snapshot).empty()) return false;
+        if (!current_) return select(std::move(snapshot));
+        // An update cannot switch owner or schema implicitly. Selection
+        // changes use explicit select(); foreign updates neither replace nor
+        // revoke the current snapshot.
+        if (snapshot.owner != current_->owner ||
+            snapshot.schema_id != current_->schema_id)
+            return false;
+        // Out-of-order revisions, including a stale older revision, must not
+        // replace or revoke a newer retained snapshot.
+        if (snapshot.revision < current_->revision) return false;
         if (snapshot.stale) {
             current_.reset();
             revoked_ = true;
             return false;
         }
-        // Keep stale revisions from replacing a newer snapshot.
-        if (snapshot.revision < current_->revision) return false;
+        if (snapshot.revision == current_->revision && !(snapshot == *current_))
+            return false;
         current_ = std::move(snapshot);
+        revoked_ = false;
         return true;
     }
     void revoke(RunKey owner) noexcept {
@@ -535,18 +680,14 @@ struct DisplaySummary final {
     out.state = insight_state_name(snapshot.state);
     out.stale = snapshot.stale;
     out.repair_claimed = snapshot.repair_applied;
-    if (snapshot.schema_id == "DC-01" || snapshot.schema_id == "DC-02")
-        out.diagram_asset = "DC-01"; // approved fallback only; DC-02 uses DC-02 body elsewhere
-    else if (snapshot.schema_id == "DH-01")
-        out.diagram_asset = "DH-01";
-    out.diagram_available = !out.diagram_asset.empty() && snapshot.state != InsightState::unavailable;
+    if (snapshot.schema_id == "DC-01" || snapshot.schema_id == "DC-02" ||
+        snapshot.schema_id == "DH-01" || snapshot.schema_id == "CL-01" ||
+        snapshot.schema_id == "IM-01")
+        out.diagram_asset = snapshot.schema_id; // exact identity, never DC-02 -> DC-01
+    out.diagram_available = !out.diagram_asset.empty() && !snapshot.stale &&
+        snapshot.state != InsightState::unavailable;
     if (snapshot.state == InsightState::unavailable) {
         out.headline = "Unavailable";
-        return out;
-    }
-    if (snapshot.state == InsightState::observation_pending) {
-        out.headline = "Pending · no data";
-        out.parameters_text = "No measured value";
         return out;
     }
     if (snapshot.stale) {
@@ -554,8 +695,25 @@ struct DisplaySummary final {
         out.parameters_text = "No longer current";
         return out;
     }
-    out.headline = snapshot.state == InsightState::applied
-        ? "Applied intervention" : "Observation only";
+    if (snapshot.state == InsightState::observation_pending) {
+        out.headline = "Pending · no data";
+        out.parameters_text = "No measured value";
+        return out;
+    }
+    switch (snapshot.state) {
+    case InsightState::applied: out.headline = "Applied intervention"; break;
+    case InsightState::review_only: out.headline = "Review only"; break;
+    case InsightState::bypassed: out.headline = "Bypassed"; break;
+    case InsightState::historical: out.headline = "Historical"; break;
+    case InsightState::review_vetoed: out.headline = "Review vetoed"; break;
+    case InsightState::review_restored: out.headline = "Review restored · not re-executed"; break;
+    case InsightState::rejected: out.headline = "Rejected"; break;
+    case InsightState::abstained: out.headline = "Safety hold"; break;
+    case InsightState::detected: out.headline = "Detected"; break;
+    case InsightState::proposed: out.headline = "Proposed"; break;
+    case InsightState::verification: out.headline = "Verification"; break;
+    default: out.headline = "Observation only"; break;
+    }
     for (std::size_t i = 0; i < snapshot.parameters.size(); ++i) {
         if (i) out.parameters_text += " | ";
         const auto& p = snapshot.parameters[i];

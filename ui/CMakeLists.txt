@@ -103,6 +103,24 @@ qt_add_resources(rgsml_ui "rgsml_ah_dc02"
     FILES ${ah_dc02_body_files}
 )
 
+# Immutable v2.0 reference plates for the two actual preserved RAW-shape
+# observation mappings. Bytes are exact archive members (SHA verified by
+# tools/qualification/verify_ah02_math_insight.py); no header/art edit.
+set(rgsml_ui_ah_v2_insight_files
+    resources/autoheal/v2/CL-01_413x168.svg
+    resources/autoheal/v2/CL-01_511x326.svg
+    resources/autoheal/v2/IM-01_413x168.svg
+    resources/autoheal/v2/IM-01_511x326.svg
+)
+foreach(file IN LISTS rgsml_ui_ah_v2_insight_files)
+    get_filename_component(name "${file}" NAME)
+    set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${name}")
+endforeach()
+qt_add_resources(rgsml_ui "rgsml_ah_v2_insight"
+    PREFIX "/rgsml/autoheal/v2"
+    FILES ${rgsml_ui_ah_v2_insight_files}
+)
+
 target_include_directories(rgsml_ui
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/src
