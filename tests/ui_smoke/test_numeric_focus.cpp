@@ -12,6 +12,7 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QScopedPointer>
+#include <QSet>
 #include <QStyleHints>
 #include <QStringList>
 #include <QTest>
@@ -46,6 +47,7 @@ private slots:
     void autoHealEventRibbonConfirmedRemoval();
     void autoHealDiagramResponsiveReviewBoundary();
     void autoHealDc02NativeReceiptScene();
+    void autoHealV2DynamicSceneCoversAll80SchemasAndRealEvents();
     void permanentAuditionSlotsProjectSignalRoles();
     void sharedEditorPopupGeometryAndClose();
     void vectorMatchIdentityDoesNotImplyActivity();
@@ -2930,6 +2932,293 @@ Window {
     QTRY_VERIFY(!ahFace->property("breathingArcActive").toBool());
     QVERIFY(ahFace->property("identityGlowVisible").toBool());
     window->close();
+}
+
+void NumericFocusTest::autoHealV2DynamicSceneCoversAll80SchemasAndRealEvents()
+{
+    const auto findItem=[](auto&& self,QQuickItem* parent,const QString& name)->QQuickItem* {
+        if(parent->objectName()==name)return parent;
+        for(auto* child:parent->childItems())
+            if(auto* found=self(self,child,name))return found;
+        return nullptr;
+    };
+    QQmlEngine engine;
+    engine.addImportPath(QLibraryInfo::path(QLibraryInfo::QmlImportsPath));
+    QQmlComponent component{&engine};
+    component.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: fixture
+    width: 393; height: 118; visible: false
+    property string schemaId: "DC-09"
+    property bool sceneActive: false
+    property bool sceneReduced: false
+    property real sceneGlow: 0.5
+    property int lookupIndex: 0
+    property string lookupId: "DC-09"
+    AutoHealV2Scene {
+        id: scene
+        objectName: "v2SceneFixture"
+        anchors.fill: parent
+        schemaId: fixture.schemaId
+        active: fixture.sceneActive
+        reducedMotion: fixture.sceneReduced
+        glowOpacity: fixture.sceneGlow
+    }
+    function schemaCount() { return scene.schemaCount() }
+    function schemaAtLookup() { return scene.schemaAt(fixture.lookupIndex) }
+    function metadata() { return scene.schemaMetadata(fixture.lookupId) }
+    function verify() { return scene.verifyScene() }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/ah03r-gfx-v2-scene.qml")));
+    QScopedPointer<QObject> owner{component.create()};
+    QVERIFY2(owner,qPrintable(component.errorString()));
+    auto* window=qobject_cast<QQuickWindow*>(owner.data());
+    QVERIFY(window);
+    auto* scene=window->findChild<QQuickItem*>(QStringLiteral("v2SceneFixture"));
+    QVERIFY(scene);
+    const auto call=[&](const char* name) {
+        QVariant result;
+        return QMetaObject::invokeMethod(window,name,Q_RETURN_ARG(QVariant,result))
+            ? result : QVariant{};
+    };
+    window->show();
+    QTRY_VERIFY(call("verify").toBool());
+    QCOMPARE(call("schemaCount").toInt(),80);
+    QSet<QString> ids;
+    for(int i=0;i<80;++i) {
+        QVERIFY(window->setProperty("lookupIndex",i));
+        const auto key=call("schemaAtLookup").toString();
+        QVERIFY(!key.isEmpty()&&!ids.contains(key));
+        ids.insert(key);
+        QVERIFY(window->setProperty("schemaId",key));
+        QTRY_VERIFY(call("verify").toBool());
+        QVERIFY(window->setProperty("lookupId",key));
+        const auto meta=call("metadata").toString();
+        QVERIFY(meta.startsWith(key+QStringLiteral("|")));
+        QCOMPARE(meta.split(QLatin1Char('|')).size(),5);
+        QCOMPARE(scene->property("weakElementCount").toInt(),2);
+        QCOMPARE(scene->property("glowBElementCount").toInt(),6);
+        QVERIFY(scene->property("layerCount").toInt()>0);
+        QVERIFY(!scene->property("titleText").toString().isEmpty());
+        QVERIFY(scene->property("codeText").toString().startsWith(key+QStringLiteral(" · ")));
+        QVERIFY(scene->property("weakVisible").toBool());
+        QVERIFY(!scene->property("glowBVisible").toBool());
+        QVERIFY(scene->property("glowStrokeSpec").toList().size()==6);
+    }
+    QCOMPARE(ids.size(),80);
+    QVERIFY(window->setProperty("schemaId",QStringLiteral("DC-09")));
+    QVERIFY(window->setProperty("sceneActive",true));
+    QVERIFY(window->setProperty("sceneGlow",0.5));
+    QTRY_VERIFY(call("verify").toBool());
+    QVERIFY(scene->property("glowBVisible").toBool());
+    QVERIFY(!scene->property("weakVisible").toBool());
+    QVERIFY(qAbs(scene->property("effectiveGlowOpacity").toDouble()-0.5)<0.0001);
+    auto* glowCanvas=findItem(findItem,scene,QStringLiteral("autoHealV2GlowB"));
+    auto* weakCanvas=findItem(findItem,scene,QStringLiteral("autoHealV2Weak"));
+    QVERIFY(glowCanvas&&weakCanvas);
+    QVERIFY(glowCanvas->isVisible()&&!weakCanvas->isVisible());
+    QVERIFY(qAbs(glowCanvas->opacity()-0.5)<0.0001);
+    QVERIFY(window->setProperty("sceneReduced",true));
+    QTRY_VERIFY(qAbs(scene->property("effectiveGlowOpacity").toDouble()-0.12)<0.0001);
+    QVERIFY(qAbs(glowCanvas->opacity()-0.12)<0.0001);
+    QVERIFY(window->setProperty("sceneReduced",false));
+    QVERIFY(window->setProperty("sceneActive",false));
+    QTRY_VERIFY(call("verify").toBool());
+    QVERIFY(scene->property("weakVisible").toBool());
+    QVERIFY(!scene->property("glowBVisible").toBool());
+    window->resize(491,276);
+    QVERIFY(window->setProperty("schemaId",QStringLiteral("DH-10")));
+    QTRY_VERIFY(call("verify").toBool());
+    QCOMPARE(scene->property("variantName").toString(),QStringLiteral("511x326"));
+    QVERIFY(scene->property("layerCount").toInt()>0);
+    window->close();
+
+    // Shared shell, ribbon active event and Math Insight tape integration.
+    QQmlComponent integration{&engine};
+    integration.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: shellFixture
+    width: 413; height: 168; visible: false
+    property bool working: false
+    property bool reduced: false
+    property real breath: 0.83
+    AutoHealDiagram {
+        id: diagram
+        objectName: "v2ShellDiagram"
+        anchors.fill: parent
+        instanceId: "1"
+        diagramId: "DC-09"
+        titleText: "Scope boundary impact"
+        breath: shellFixture.breath
+        dynamicActive: shellFixture.working
+        reducedMotion: shellFixture.reduced
+    }
+    function verifyGeometry() { return diagram.verifyGeometry() }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/ah03r-gfx-shell.qml")));
+    QScopedPointer<QObject> shellOwner{integration.create()};
+    QVERIFY2(shellOwner,qPrintable(integration.errorString()));
+    auto* shellWindow=qobject_cast<QQuickWindow*>(shellOwner.data());
+    QVERIFY(shellWindow);
+    auto* diagram=shellWindow->findChild<QQuickItem*>(QStringLiteral("v2ShellDiagram"));
+    QVERIFY(diagram);
+    shellWindow->show();
+    QTRY_VERIFY(diagram->property("hasDynamicV2Scene").toBool());
+    QVariant geometryResult;
+    QVERIFY(QMetaObject::invokeMethod(shellWindow,"verifyGeometry",
+        Q_RETURN_ARG(QVariant,geometryResult))&&geometryResult.toBool());
+    auto* shellScene=findItem(findItem,diagram,QStringLiteral("autoHealDiagramV2Scene"));
+    QVERIFY(shellScene);
+    QCOMPARE(shellScene->property("schemaId").toString(),QStringLiteral("DC-09"));
+    QVERIFY(!shellScene->property("active").toBool());
+    QVERIFY(shellScene->property("weakVisible").toBool());
+    QVERIFY(shellWindow->setProperty("working",true));
+    QTRY_VERIFY(shellScene->property("glowBVisible").toBool());
+    QVERIFY(qAbs(shellScene->property("effectiveGlowOpacity").toDouble()
+        -(0.12+0.88*((0.83-0.45)/0.50)))<0.0001);
+    QVERIFY(shellWindow->setProperty("reduced",true));
+    QTRY_VERIFY(qAbs(shellScene->property("effectiveGlowOpacity").toDouble()-0.12)<0.0001);
+    QVERIFY(shellWindow->setProperty("reduced",false));
+    QVERIFY(shellWindow->setProperty("working",false));
+    QTRY_VERIFY(shellScene->property("weakVisible").toBool());
+    shellWindow->resize(511,326);
+    QTRY_VERIFY(QMetaObject::invokeMethod(shellWindow,"verifyGeometry",
+        Q_RETURN_ARG(QVariant,geometryResult))&&geometryResult.toBool());
+    QCOMPARE(shellScene->property("variantName").toString(),QStringLiteral("511x326"));
+    shellWindow->close();
+
+    QQmlComponent ribbonComponent{&engine};
+    ribbonComponent.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: ribbonFixture
+    width: 413; height: 194; visible: false
+    AutoHealEventRibbon {
+        id: ribbon
+        objectName: "eventRibbonFixture"
+        anchors.fill: parent
+    }
+    function seed() {
+        return ribbon.appendEntry("9007199254740993","DC-09","Scope boundary impact",true)
+    }
+    function complete() { return ribbon.completeEntry("9007199254740993") }
+    function expel() { return ribbon.expelConfirmed("9007199254740993") }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/ah03r-gfx-ribbon.qml")));
+    QScopedPointer<QObject> ribbonOwner{ribbonComponent.create()};
+    QVERIFY2(ribbonOwner,qPrintable(ribbonComponent.errorString()));
+    auto* ribbonWindow=qobject_cast<QQuickWindow*>(ribbonOwner.data());
+    QVERIFY(ribbonWindow);
+    auto* ribbon=ribbonWindow->findChild<QQuickItem*>(QStringLiteral("eventRibbonFixture"));
+    if(!ribbon) ribbon=ribbonWindow->findChild<QQuickItem*>();
+    QVERIFY(ribbon);
+    ribbonWindow->show();
+    QVariant ribbonResult;
+    QVERIFY(QMetaObject::invokeMethod(ribbonWindow,"seed",Q_RETURN_ARG(QVariant,ribbonResult))
+        &&ribbonResult.toBool());
+    QTRY_VERIFY(findItem(findItem,ribbonWindow,QStringLiteral("autoHealDiagramV2Scene"))!=nullptr);
+    auto* ribbonScene=findItem(findItem,ribbonWindow,QStringLiteral("autoHealDiagramV2Scene"));
+    QVERIFY(ribbonScene);
+    QCOMPARE(ribbonScene->property("schemaId").toString(),QStringLiteral("DC-09"));
+    QTRY_VERIFY(ribbonScene->property("active").toBool());
+    QTRY_VERIFY(ribbonScene->property("glowBVisible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(ribbonWindow,"complete",Q_RETURN_ARG(QVariant,ribbonResult))
+        &&ribbonResult.toBool());
+    QTRY_VERIFY(!ribbonScene->property("active").toBool());
+    QTRY_VERIFY(ribbonScene->property("weakVisible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(ribbonWindow,"expel",Q_RETURN_ARG(QVariant,ribbonResult))
+        &&ribbonResult.toBool());
+    QTRY_VERIFY(findItem(findItem,ribbonWindow,QStringLiteral("autoHealV2Weak"))==nullptr);
+    ribbonWindow->close();
+
+    QQmlComponent tapeComponent{&engine};
+    tapeComponent.setData(R"qml(
+import QtQuick
+import QtQuick.Window
+import Rgsml.Ui 1.0
+Window {
+    id: tapeFixture
+    width: 413; height: 194; visible: false
+    property var projection: ({schemaId:"DC-09", state:"diagnostic_simulation",
+        diagramId:"DC-09", interventionCode:"", repairApplied:false, stale:false,
+        ownerKey:"7:3", instanceKey:"4", revisionKey:"2", diagramAsset:"DC-09",
+        parameters:[
+            {name:"edit_peak", channel:"L", value:0.25, unit:"FS", finite:true},
+            {name:"edit_mean_square", channel:"L", value:0.5, unit:"2^-2148", finite:true}],
+        interval:{first:0,end:10,channelMask:1}})
+    property bool activity: true
+    property real breath: 0.83
+    property bool reduced: false
+    property string primaryKey: "DC-09"
+    MathInsightTape {
+        id: tape
+        anchors.fill: parent
+        primaryKey: tapeFixture.primaryKey
+        projection: tapeFixture.projection
+        dynamicActive: tapeFixture.activity
+        breath: tapeFixture.breath
+        reducedMotion: tapeFixture.reduced
+    }
+    function verifyLayout() { return tape.verifyLayout() }
+    function setContextual() {
+        tapeFixture.primaryKey = "CA-05"
+        tapeFixture.projection = ({schemaId:"CA-05", state:"contextual",
+            diagramId:"CA-05", interventionCode:"", repairApplied:false, stale:false,
+            ownerKey:"7:3", instanceKey:"5", revisionKey:"3", diagramAsset:"CA-05",
+            parameters:[], interval:{first:0,end:10,channelMask:1}})
+        return true
+    }
+}
+)qml",QUrl(QStringLiteral("qrc:/rgsml/tests/ah03r-gfx-tape.qml")));
+    QScopedPointer<QObject> tapeOwner{tapeComponent.create()};
+    QVERIFY2(tapeOwner,qPrintable(tapeComponent.errorString()));
+    auto* tapeWindow=qobject_cast<QQuickWindow*>(tapeOwner.data());
+    QVERIFY(tapeWindow);
+    tapeWindow->show();
+    QTRY_VERIFY(findItem(findItem,tapeWindow,QStringLiteral("autoHealMathInsightDiagram"))!=nullptr);
+    auto* primary=tapeWindow->findChild<QQuickItem*>(QStringLiteral("autoHealMathInsightDiagram"));
+    QVERIFY(primary);
+    QTRY_VERIFY(primary->isVisible());
+    QCOMPARE(primary->property("source").toUrl().fileName(),
+        QStringLiteral("DC-09_413x168.svg"));
+    auto* legacy=findItem(findItem,primary,QStringLiteral("autoHealMathInsightLegacyImage"));
+    auto* dynamicDiagram=findItem(findItem,primary,QStringLiteral("autoHealMathInsightDynamicDiagram"));
+    QVERIFY(legacy&&dynamicDiagram);
+    QVERIFY(!legacy->isVisible());
+    QVERIFY(dynamicDiagram->isVisible());
+    auto* tapeScene=findItem(findItem,dynamicDiagram,QStringLiteral("autoHealDiagramV2Scene"));
+    QVERIFY(tapeScene);
+    QCOMPARE(tapeScene->property("schemaId").toString(),QStringLiteral("DC-09"));
+    QVERIFY(tapeScene->property("glowBVisible").toBool());
+    QVERIFY(qAbs(tapeScene->property("effectiveGlowOpacity").toDouble()
+        -(0.12+0.88*((0.83-0.45)/0.50)))<0.0001);
+    QVariant layoutResult;
+    QVERIFY(QMetaObject::invokeMethod(tapeWindow,"verifyLayout",
+        Q_RETURN_ARG(QVariant,layoutResult))&&layoutResult.toBool());
+    QVERIFY(tapeWindow->setProperty("activity",false));
+    QTRY_VERIFY(tapeScene->property("weakVisible").toBool());
+    QVERIFY(tapeWindow->setProperty("reduced",true));
+    QVERIFY(tapeWindow->setProperty("activity",true));
+    QTRY_VERIFY(tapeScene->property("glowBVisible").toBool());
+    QTRY_VERIFY(qAbs(tapeScene->property("effectiveGlowOpacity").toDouble()-0.12)<0.0001);
+    QVERIFY(tapeWindow->setProperty("reduced",false));
+    QVERIFY(QMetaObject::invokeMethod(tapeWindow,"setContextual",
+        Q_RETURN_ARG(QVariant,layoutResult))&&layoutResult.toBool());
+    QTRY_COMPARE(tapeScene->property("schemaId").toString(),QStringLiteral("CA-05"));
+    QTRY_VERIFY(primary->isVisible());
+    QCOMPARE(primary->property("source").toUrl().fileName(),
+        QStringLiteral("CA-05_413x168.svg"));
+    QVERIFY(QMetaObject::invokeMethod(tapeWindow,"verifyLayout",
+        Q_RETURN_ARG(QVariant,layoutResult))&&layoutResult.toBool());
+    tapeWindow->close();
 }
 
 int main(int argc,char** argv)

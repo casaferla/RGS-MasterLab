@@ -8,6 +8,8 @@ qt_add_qml_module(rgsml_ui
         qml/AuditionSourceSelector.qml
         qml/AutoHealEditor.qml
         qml/MathInsightTape.qml
+        qml/AutoHealV2Scene.qml
+        qml/AutoHealV2SceneData.js
         qml/AutoHealEventRibbon.qml
         qml/AutoHealReviewTrash.qml
         qml/AutoHealBulkReviewConfirmation.qml

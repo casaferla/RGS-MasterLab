@@ -365,6 +365,7 @@ Item {
                         accent: root.accent
                         breath: root.breath
                         dynamicActive: parent.dynamicActive
+                        diagramState: parent.working ? "proposed" : ""
                         // No production eligibility or asset mapping in this lot.
                         reviewEligible: false
                     }

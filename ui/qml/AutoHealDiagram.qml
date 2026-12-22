@@ -1,20 +1,26 @@
 import QtQuick
 import QtQuick.Controls
+import "AutoHealV2SceneData.js" as SceneData
 
-// Shared presentation shell. The eventual reviewed registry supplies the
-// mathematical scene; this shell owns layout and the sole shared phase.
+// Shared presentation shell. The reviewed v2 registry supplies the dynamic
+// layered scene; this shell owns layout, plate chrome and the sole shared phase.
 Item {
     id: root
     property string instanceId: ""
     property string diagramId: ""
     property string interventionCode: ""
     property string titleText: ""
+    property string codeText: ""
+    property string diagramState: ""
     // Native presentation capability, never inferred from diagramId alone.
     property string visualKey: ""
     property string displayCode: ""
     readonly property bool appliedDc02: visualKey==="dc-stored-offset-v2"
         && diagramId==="DC-02" && interventionCode==="stored-dc" && displayCode==="DSP" && instanceId.length>0
     readonly property bool approvedBodyReady: appliedDc02 && sceneLoader.item!==null && sceneLoader.item.ready===true
+    readonly property bool hasDynamicV2Scene: SceneData.has(diagramId)
+        && sceneLoader.item !== null && sceneLoader.item.hasSchema === true
+    readonly property var sceneItem: sceneLoader.item
     property color accent: "#F4A340"
     property color foreground: "#E5EDF5"
     // Semantic colors are independent of module identity and authority.
@@ -57,6 +63,20 @@ Item {
             && title.font.pixelSize===16 && code.font.pixelSize===10
     }
     clip: true
+    // Fixed v2.0 plate chrome: immutable gradient, border and header divider.
+    // The body remains a separate dynamic vector scene without duplicate frame.
+    Rectangle {
+        id: plateBackground
+        objectName: "autoHealDiagramBackground"
+        anchors.fill: parent
+        radius: 7
+        border.color: "#354653"
+        border.width: 1
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "#17232D" }
+            GradientStop { position: 1.0; color: "#0C131B" }
+        }
+    }
     Item {
         id: header
         width: parent.width
@@ -83,8 +103,11 @@ Item {
             anchors.rightMargin: 36
             y: 21-baselineOffset
             width: Math.min(implicitWidth,Math.max(1,parent.width*0.40))
-            text: root.diagramId+(root.appliedDc02 ? " · "+root.displayCode
-                : root.interventionCode ? " · "+root.interventionCode : "")
+            text: root.codeText.length > 0 ? root.codeText
+                : root.appliedDc02 ? root.diagramId + " · " + root.displayCode
+                : root.interventionCode ? root.diagramId + " · " + root.interventionCode
+                : SceneData.has(root.diagramId) ? SceneData.schema(root.diagramId).code
+                : root.diagramId
             elide: Text.ElideRight
             font.family: "Segoe UI"
             font.pixelSize: 10
@@ -105,6 +128,14 @@ Item {
             Accessible.name: "Reject this intervention instance"
             onClicked: root.requestReview()
         }
+        Rectangle {
+            objectName: "autoHealDiagramDivider"
+            x: 12
+            y: 30
+            width: Math.max(0, parent.width - 24)
+            height: 1
+            color: "#354653"
+        }
     }
     Item {
         id: scene
@@ -122,7 +153,9 @@ Item {
         Loader {
             id: sceneLoader
             anchors.fill: parent
-            sourceComponent: root.diagramScene ? root.diagramScene : root.appliedDc02 ? dc02Scene : null
+            sourceComponent: root.diagramScene ? root.diagramScene
+                : root.appliedDc02 ? dc02Scene
+                : SceneData.has(root.diagramId) ? v2Scene : null
             readonly property real protagonistPhase: root.protagonistPhase
             readonly property bool compactLayout: root.compact
             readonly property real focusGlowOpacity: root.glowOpacity
@@ -130,5 +163,18 @@ Item {
         // Already applied DC is a static historical scene; do not
         // animate a committed correction or assert an executing worker.
         Component { id: dc02Scene; AutoHealDc02Scene {} }
+        // All 80 reviewed v2 schemas render dynamically from their verified
+        // vector layers. Glow B opens only for a real active visible entry.
+        Component {
+            id: v2Scene
+            AutoHealV2Scene {
+                objectName: "autoHealDiagramV2Scene"
+                schemaId: root.diagramId
+                diagramState: root.diagramState
+                active: root.dynamicActive && root.visible
+                reducedMotion: root.reducedMotion
+                glowOpacity: root.glowOpacity
+            }
+        }
     }
 }

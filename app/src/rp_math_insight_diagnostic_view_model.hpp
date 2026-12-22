@@ -35,6 +35,10 @@ class RpMathInsightDiagnosticViewModel final : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool canCancel READ can_cancel NOTIFY changed)
     Q_PROPERTY(bool observationOnly READ observation_only CONSTANT)
+    // Read-only native typed projection of real diagnostic observation work.
+    // It uses the existing reducer (strict owner/sequence/transition guards)
+    // and never carries repair, applied, consent or PCM authority.
+    Q_PROPERTY(QVariantMap diagnosticProjection READ diagnostic_projection NOTIFY changed)
 public:
     using SourceCaptureProvider = std::function<std::optional<
         ah_insight::diagnostic::ProductDiagnosticCapture>(
@@ -152,6 +156,51 @@ public:
         if (!message_.isEmpty()) return message_;
         return QStringLiteral("Diagnostic %1: no published result").arg(selected_);
     }
+    [[nodiscard]] QVariantMap diagnostic_projection() const {
+        QVariantMap out;
+        if (QThread::currentThread() != thread()) return out;
+        out.insert(QStringLiteral("live"), projectionLive_);
+        if (!projectionOwned_) return out;
+        out.insert(QStringLiteral("schemaId"),
+            QString::fromStdString(projectionMapping_.diagram));
+        out.insert(QStringLiteral("ownerKey"),
+            QString::number(static_cast<qulonglong>(projectionOwner_.generation)) +
+            QStringLiteral(":") +
+            QString::number(static_cast<qulonglong>(projectionOwner_.run)));
+        out.insert(QStringLiteral("revisionKey"),
+            QString::number(static_cast<qulonglong>(projectionSequence_)));
+        const auto appendEntry = [](const ah_insight::Entry& entry) {
+            QVariantMap row;
+            row.insert(QStringLiteral("instanceKey"),
+                QString::number(static_cast<qulonglong>(entry.event.instance)));
+            row.insert(QStringLiteral("sequenceKey"),
+                QString::number(static_cast<qulonglong>(entry.event.sequence)));
+            row.insert(QStringLiteral("schemaId"),
+                QString::fromStdString(entry.event.mapping.diagram));
+            row.insert(QStringLiteral("interventionCode"),
+                QString::fromStdString(entry.event.mapping.intervention));
+            row.insert(QStringLiteral("stage"),
+                QString::fromLatin1(stage_name(entry.event.stage)));
+            row.insert(QStringLiteral("active"),
+                ah_insight::starts(entry.event.stage));
+            return row;
+        };
+        QVariantList entries;
+        for (const auto& entry : projection_.visible()) entries.push_back(appendEntry(entry));
+        out.insert(QStringLiteral("entries"), entries);
+        QVariantList trace;
+        for (const auto& event : projection_.trace()) {
+            QVariantMap row;
+            row.insert(QStringLiteral("instanceKey"),
+                QString::number(static_cast<qulonglong>(event.instance)));
+            row.insert(QStringLiteral("sequenceKey"),
+                QString::number(static_cast<qulonglong>(event.sequence)));
+            row.insert(QStringLiteral("stage"), QString::fromLatin1(stage_name(event.stage)));
+            trace.push_back(row);
+        }
+        out.insert(QStringLiteral("trace"), trace);
+        return out;
+    }
 
     // Selects only a schema already in the typed catalog; cancels any prior
     // worker token, invalidates owner/instance and clears the old projection.
@@ -216,12 +265,14 @@ public:
             snapshot.owner != owner_ || snapshot.instance != instance_ ||
             !revision_ || snapshot.revision != *revision_ ||
             (token_ && token_->load(std::memory_order_acquire)) || cancelled_) {
+            discardProjectionInstance(snapshot.revision);
             busy_ = false;
             cancelled_ = true;
             emit changed();
             return false;
         }
         const bool accepted = selection_.select(snapshot);
+        completeProjectionObservation(accepted);
         busy_ = false;
         cancelled_ = !accepted;
         state_ = accepted ? snapshot.state : ah_insight::InsightState::unavailable;
@@ -306,6 +357,8 @@ public:
         owner_key_ = true;
         const ah_insight::Id instance = capture->request_revision;
         if (!beginWorker(instance, instance)) return false;
+        beginProjectionObservation(ah_insight::RunKey{capture->source_generation,
+            capture->request_revision}, instance, selected_);
         productCapture_ = *capture;
         message_.clear();
         cancelled_ = false;
@@ -333,6 +386,7 @@ public:
                     }, Qt::QueuedConnection);
             });
         if (!started) {
+            completeProjectionObservation(false);
             cancel_worker();
             selection_.clear();
             revision_.reset();
@@ -368,7 +422,60 @@ signals:
     void changed();
 
 private:
+    static const char* stage_name(ah_insight::Stage stage) noexcept {
+        using ah_insight::Stage;
+        switch (stage) {
+        case Stage::observation_started: return "observation_started";
+        case Stage::observation_significant: return "observation_significant";
+        case Stage::observation_discarded: return "observation_discarded";
+        case Stage::candidate_started: return "candidate_started";
+        case Stage::candidate_rejected: return "candidate_rejected";
+        case Stage::intervention_applied: return "intervention_applied";
+        case Stage::verification_started: return "verification_started";
+        case Stage::verification_significant: return "verification_significant";
+        case Stage::verification_discarded: return "verification_discarded";
+        case Stage::safety_suspended: return "safety_suspended";
+        case Stage::review_veto_committed: return "review_veto_committed";
+        case Stage::review_restore_committed: return "review_restore_committed";
+        }
+        return "unknown";
+    }
+    void beginProjectionObservation(ah_insight::RunKey owner,
+        ah_insight::Id instance, const QString& schema) {
+        projectionLive_ = false;
+        projectionOwned_ = false;
+        projectionMapping_ = ah_insight::Mapping{schema.toStdString(), {}};
+        projectionOwner_ = owner;
+        projectionInstance_ = instance;
+        projectionSequence_ = 0;
+        if (owner.generation == 0 || owner.run == 0 || instance == 0
+                || schema.isEmpty())
+            return;
+        if (!projection_.begin(owner, {projectionMapping_})) return;
+        const ah_insight::Event started{owner, 1, instance, projectionMapping_,
+            ah_insight::Stage::observation_started, std::nullopt};
+        if (!projection_.ingest(started)) return;
+        projectionOwned_ = true;
+        projectionLive_ = true;
+        projectionSequence_ = 1;
+    }
+    void completeProjectionObservation(bool significant) {
+        if (!projectionLive_) return;
+        const ah_insight::Event finished{projectionOwner_, projectionSequence_ + 1,
+            projectionInstance_, projectionMapping_,
+            significant ? ah_insight::Stage::observation_significant
+                        : ah_insight::Stage::observation_discarded,
+            std::nullopt};
+        if (projection_.ingest(finished))
+            projectionSequence_ += 1;
+        projectionLive_ = false;
+    }
+    void discardProjectionInstance(ah_insight::Id instance) {
+        if (projectionLive_ && projectionInstance_ == instance)
+            completeProjectionObservation(false);
+    }
     void cancel_worker() {
+        if (projectionLive_) completeProjectionObservation(false);
         if (token_) token_->store(true, std::memory_order_release);
         token_.reset();
         busy_ = false;
@@ -386,6 +493,7 @@ private:
             // A completion from an old cancelled/superseded job must not
             // disturb a newer active owner job or its selected schema.
             if (busy_ && token_ && !cancelled_) return;
+            discardProjectionInstance(instance);
             token_.reset();
             busy_ = false;
             cancelled_ = true;
@@ -400,6 +508,7 @@ private:
         const bool sourceCurrent = productCapture_ && currentChecker_ &&
             currentChecker_(*productCapture_);
         if (!sourceCurrent) {
+            discardProjectionInstance(instance);
             token_.reset();
             busy_ = false;
             cancelled_ = true;
@@ -424,6 +533,7 @@ private:
             emit changed();
             return;
         }
+        discardProjectionInstance(instance);
         token_.reset();
         busy_ = false;
         cancelled_ = false;
@@ -450,6 +560,13 @@ private:
     std::optional<ah_insight::diagnostic::ProductDiagnosticCapture> productCapture_;
     ah_insight::diagnostic::DiagnosticJobRunner runner_;
     ah_insight::Id productRevision_{};
+    ah_insight::Projection projection_;
+    ah_insight::Mapping projectionMapping_{};
+    ah_insight::RunKey projectionOwner_{};
+    ah_insight::Id projectionInstance_{};
+    ah_insight::Id projectionSequence_{};
+    bool projectionOwned_{};
+    bool projectionLive_{};
 };
 
 } // namespace rgsml::app

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "AutoHealV2SceneData.js" as SceneData
 
 Rectangle {
     id: editor
@@ -48,6 +49,18 @@ Rectangle {
     // AH-03R read-only diagnostic/context model wired to the ordinary Product
     // by Main.qml. No repair/applied authority; no PCM or project mutation.
     property var diagnosticModel: null
+    readonly property var diagnosticProjection: diagnosticModel
+        && diagnosticModel.diagnosticProjection ? diagnosticModel.diagnosticProjection : null
+    readonly property bool diagnosticProjectionLive: {
+        const p = diagnosticProjection
+        if (!p || p.live !== true || !Array.isArray(p.entries)) return false
+        for (let i = 0; i < p.entries.length; ++i) {
+            const row = p.entries[i]
+            if (row && row.schemaId === editor.selectedInsightKey
+                    && row.stage === "observation_started") return true
+        }
+        return false
+    }
     readonly property var diagnosticSchemaIds: {
         if (!diagnosticModel || !Array.isArray(diagnosticModel.diagnosticCatalog))
             return []
@@ -476,6 +489,11 @@ Rectangle {
                             contextAvailable: editor.showDcContext
                             projection: editor.activeInsightProjection
                             nativeRequired: editor.hasNativeModels
+                            // Real running diagnostic worker drives the sole
+                            // shared phase; historical results stay static.
+                            dynamicActive: editor.diagnosticProjectionLive
+                                || (!!editor.diagnosticModel
+                                    && editor.diagnosticModel.busy === true)
                             accent: editor.accent
                             secondary: editor.secondary
                         }
@@ -512,18 +530,41 @@ Rectangle {
                                     anchors.fill: parent
                                     anchors.margins: 5
                                     spacing: 3
-                                    Image {
+                                    Item {
+                                        id: offlineInsightAsset
                                         objectName: "autoHealOfflineInsightAsset"
-                                        width: parent.width
-                                        visible: typeof modelData.insightAsset === "string"
+                                        readonly property bool hasDynamicSchema: SceneData.has(modelData.insightSchemaId)
+                                        readonly property bool hasLegacyAsset: typeof modelData.insightAsset === "string"
                                             && modelData.insightAsset.length > 0
+                                        readonly property var schemaRecord: SceneData.schema(modelData.insightSchemaId)
+                                        width: parent.width
+                                        visible: hasDynamicSchema || hasLegacyAsset
                                         height: visible ? Math.min(140, Math.max(20,
                                             Math.min(width*168/413, Math.max(20, observationRibbon.height*0.42)))) : 0
-                                        source: visible ? modelData.insightAsset : ""
-                                        fillMode: Image.PreserveAspectFit
                                         clip: true
                                         Accessible.name: visible
                                             ? (modelData.insightSchemaId + " observation diagram") : ""
+                                        AutoHealDiagram {
+                                            anchors.fill: parent
+                                            visible: offlineInsightAsset.hasDynamicSchema
+                                            diagramId: modelData.insightSchemaId
+                                            titleText: offlineInsightAsset.schemaRecord
+                                                ? offlineInsightAsset.schemaRecord.title : ""
+                                            codeText: offlineInsightAsset.schemaRecord
+                                                ? offlineInsightAsset.schemaRecord.code : ""
+                                            breath: editor.breath
+                                            dynamicActive: false
+                                            reducedMotion: false
+                                            reviewEligible: false
+                                        }
+                                        Image {
+                                            anchors.fill: parent
+                                            visible: !offlineInsightAsset.hasDynamicSchema
+                                                && offlineInsightAsset.hasLegacyAsset
+                                            source: visible ? modelData.insightAsset : ""
+                                            fillMode: Image.PreserveAspectFit
+                                            clip: true
+                                        }
                                     }
                                     Text { width: parent.width; text: modelData.family + " · " + modelData.draft; color: editor.accent; elide: Text.ElideRight; font.pixelSize: 11 }
                                     Text { width: parent.width; text: modelData.detail; color: editor.foreground; wrapMode: Text.Wrap; maximumLineCount: 6; elide: Text.ElideRight; font.pixelSize: 10 }

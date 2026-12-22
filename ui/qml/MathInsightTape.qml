@@ -1,10 +1,15 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "AutoHealV2SceneData.js" as SceneData
 
 Item {
     id: root
     property real breath: 0.45
+    // Real native activity flag (for example the diagnostic worker busy
+    // state). Only an on-screen active entry may open selective Glow B.
+    property bool dynamicActive: false
+    property bool reducedMotion: false
     // Actual layout readout; projected alternative uses the same fixed
     // navigation allocation, not an invented observation or motor event.
     function viewportMetrics() {
@@ -272,6 +277,18 @@ Item {
         && projectedState !== "unavailable"
     readonly property bool projectionPending: projectedState === "observation_pending"
     readonly property bool useExtendedAsset: width >= 500 && height >= 250
+    // Legacy v1.5 plates remain unchanged for DC-01/DH-01 verified paths;
+    // every other admitted schema uses the dynamic layered v2 renderer.
+    readonly property string dynamicSchemaKey: hasProjection ? projectedSchemaId
+        : legacyAllowed ? primaryKey : ""
+    readonly property bool dynamicV2Schema: SceneData.has(dynamicSchemaKey)
+        && dynamicSchemaKey !== "DC-01" && dynamicSchemaKey !== "DH-01"
+    readonly property var dynamicSchemaRecord: SceneData.schema(dynamicSchemaKey)
+    readonly property string dynamicTitle: dynamicSchemaRecord
+        ? dynamicSchemaRecord.title : ""
+    readonly property string dynamicCode: dynamicSchemaRecord
+        ? dynamicSchemaRecord.code : ""
+    readonly property bool primaryOnScreen: currentPage === (contextRequested ? 1 : 0)
     function assetFor(schema) {
         if (schema === "DH-01") return "../resources/autoheal/v1.5/DH-01.svg"
         if (schema === "DC-01") return "../resources/autoheal/v1.5/DC-01.svg"
@@ -473,10 +490,18 @@ Item {
             }
             // Stable native witness object names. A new interpretation enters
             // from the left; the existing measurement slides to the right.
-            Image {
+            // The legacy v1.5 Image remains only for preserved DC-01/DH-01
+            // paths. All other admitted schemas render dynamically through the
+            // shared AutoHealDiagram shell and layered vector scene.
+            Item {
                 id: primary
                 objectName: "autoHealMathInsightDiagram"
+                property url source: root.primaryAsset
                 property real slot: root.contextRequested ? 1 : 0
+                readonly property bool legacyReady: legacyImage.status === Image.Ready
+                readonly property bool ready: root.dynamicV2Schema
+                    ? root.diagramExpected && root.dynamicSchemaRecord !== null
+                    : legacyReady
                 Behavior on slot {
                     enabled: root.initialized && root.contextRequested
                     NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
@@ -486,16 +511,41 @@ Item {
                 width: flick.width
                 height: flick.height
                 clip: true
-                fillMode: Image.PreserveAspectFit
-                sourceSize.width: Math.max(1, Math.ceil(width))
-                sourceSize.height: Math.max(1, Math.ceil(height))
-                source: root.primaryAsset
-                visible: root.diagramExpected && status === Image.Ready
+                visible: root.diagramExpected && ready
                 Accessible.name: root.hasProjection
                     ? (root.projectedKey + " " + root.projectionBadge)
                     : (root.primaryKey === "DH-01"
                         ? "Conceptual Hann-weighted diagnostic projection"
                         : "Conceptual arithmetic mean per channel")
+                Image {
+                    id: legacyImage
+                    objectName: "autoHealMathInsightLegacyImage"
+                    anchors.fill: parent
+                    visible: !root.dynamicV2Schema && status === Image.Ready
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize.width: Math.max(1, Math.ceil(width))
+                    sourceSize.height: Math.max(1, Math.ceil(height))
+                    source: root.dynamicV2Schema ? "" : root.primaryAsset
+                }
+                AutoHealDiagram {
+                    id: dynamicDiagram
+                    objectName: "autoHealMathInsightDynamicDiagram"
+                    anchors.fill: parent
+                    visible: root.dynamicV2Schema && root.diagramExpected
+                    diagramId: root.dynamicSchemaKey
+                    titleText: root.dynamicTitle
+                    codeText: root.dynamicCode
+                    diagramState: root.projectedState
+                    interventionCode: root.projectedState === "applied"
+                        && typeof root.projection.interventionCode === "string"
+                        ? root.projection.interventionCode : ""
+                    breath: root.breath
+                    dynamicActive: root.dynamicActive && root.visible
+                        && root.primaryOnScreen
+                    reducedMotion: root.reducedMotion
+                    accent: root.accent
+                    reviewEligible: false
+                }
             }
             Item {
                 id: context

@@ -105,6 +105,7 @@ ApplicationWindow {
         && ((!!appRpDcModel && appRpDcModel.insightState === 1)
             || (!!appRpH1Readout && appRpH1Readout.insightState === 1)
             || (!!appRpOfflineScan && appRpOfflineScan.busy)
+            || (!!appRpMathInsightDiagnostic && appRpMathInsightDiagnostic.busy)
             || (!!appOvertoneModel && appOvertoneModel.busy))
     property real autoHealBreath: 0.12
     SequentialAnimation on autoHealBreath {

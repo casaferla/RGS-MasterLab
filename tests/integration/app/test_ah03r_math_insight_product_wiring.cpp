@@ -96,6 +96,25 @@ private slots:
             }
         }
         QVERIFY(meanFound);
+        // The existing typed reducer receives real observation worker events.
+        const auto projection = model.diagnosticProjection();
+        QCOMPARE(projection.value(QStringLiteral("schemaId")).toString(),
+            QStringLiteral("DC-04"));
+        QVERIFY(!projection.value(QStringLiteral("live")).toBool());
+        const auto entries = projection.value(QStringLiteral("entries")).toList();
+        QCOMPARE(entries.size(), 1);
+        const auto entry = entries.front().toMap();
+        QCOMPARE(entry.value(QStringLiteral("schemaId")).toString(),
+            QStringLiteral("DC-04"));
+        QCOMPARE(entry.value(QStringLiteral("stage")).toString(),
+            QStringLiteral("observation_significant"));
+        QVERIFY(entry.value(QStringLiteral("interventionCode")).toString().isEmpty());
+        QVERIFY(!entry.value(QStringLiteral("active")).toBool());
+        QVERIFY(!projection.value(QStringLiteral("trace")).toList().isEmpty());
+        QCOMPARE(projection.value(QStringLiteral("trace")).toList().size(), 2);
+        QCOMPARE(projection.value(QStringLiteral("trace")).toList().front()
+                .toMap().value(QStringLiteral("stage")).toString(),
+            QStringLiteral("observation_started"));
 
         // Contextual carrier uses the real source owner/interval, zero fake values.
         QVERIFY(model.selectSchema(QStringLiteral("CA-03")));
@@ -148,6 +167,13 @@ private slots:
         model.refreshOwner();
         QTRY_VERIFY_WITH_TIMEOUT(!model.busy(), 5000);
         QVERIFY(model.diagnostic_snapshot().isEmpty());
+        const auto discardedProjection = model.diagnosticProjection();
+        QVERIFY(!discardedProjection.value(QStringLiteral("live")).toBool());
+        QVERIFY(discardedProjection.value(QStringLiteral("entries")).toList().isEmpty());
+        const auto discardedTrace = discardedProjection.value(QStringLiteral("trace")).toList();
+        QVERIFY(!discardedTrace.isEmpty());
+        QCOMPARE(discardedTrace.back().toMap().value(QStringLiteral("stage")).toString(),
+            QStringLiteral("observation_discarded"));
         QVERIFY(model.statusText().contains(QStringLiteral("invalidated")) ||
             model.statusText().contains(QStringLiteral("discarded")) ||
             model.statusText().contains(QStringLiteral("stale")));
