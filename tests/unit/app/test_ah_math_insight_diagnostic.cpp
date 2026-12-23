@@ -4,7 +4,10 @@
 #include "../../../app/src/internal/ah_math_insight_diagnostic_runtime.hpp"
 #include "../../../app/src/internal/ah_math_insight_diagnostic_runner.hpp"
 
+#include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -57,6 +60,16 @@ Planes make_stereo(std::size_t n) {
     Planes p = make_mono(n, 0.1);
     p.push_back(make_mono(n, 0.2)[0]);
     return p;
+}
+
+template <std::size_t N>
+std::array<std::uint32_t, N> limbs32(std::uint64_t value) {
+    std::array<std::uint32_t, N> out{};
+    for (std::size_t i = 0; i < N; ++i) {
+        out[i] = static_cast<std::uint32_t>(value);
+        value >>= 32;
+    }
+    return out;
 }
 
 std::map<std::string, InsightSnapshot> build_all_positive() {
@@ -551,7 +564,15 @@ void validate_all_and_negatives(const std::map<std::string, InsightSnapshot>& po
 // arithmetic above and from the published schema formulas, not by merely
 // asking the builder for a carrier.
 void independent_expected_checks(const std::map<std::string, InsightSnapshot>& p) {
-    auto get = [&](const char* id) -> const InsightSnapshot& { return p.at(id); };
+    auto get = [&](const char* id) -> const InsightSnapshot& {
+        const auto it = p.find(id);
+        if (it == p.end()) {
+            static const InsightSnapshot missing{};
+            check(false, (std::string("independent expected carrier missing: ") + id).c_str());
+            return missing;
+        }
+        return it->second;
+    };
     // DC-04/05/06 exact mean 0.125.
     {
         double sum = 0.0;
@@ -1050,6 +1071,122 @@ void cancellation_and_off_ui_boundary() {
     }
     check(published.load(), "runner publishes generation/run identity");
 }
+
+void exact_ratio_regressions() {
+    const auto bits = [](double value) {
+        return std::bit_cast<std::uint64_t>(value);
+    };
+    // Subnormal ties-to-even: 3 * 2^-1074 / 2 = 1.5 * min_subnormal -> 2 units.
+    const auto sub_tie_up = exact_ratio_units_to_double(
+        limbs32<4>(3), false, 2, -1074);
+    check(sub_tie_up && bits(*sub_tie_up) == 0x2ULL,
+        "exact ratio 3*2^-1074/2 ties to even 2*2^-1074");
+    const auto sub_tie_up_negative = exact_ratio_units_to_double(
+        limbs32<4>(3), true, 2, -1074);
+    check(sub_tie_up_negative && bits(*sub_tie_up_negative) == 0x8000000000000002ULL,
+        "exact ratio negative subnormal tie preserves sign");
+    // 1 * 2^-1074 / 2 = 0.5 * min_subnormal -> even zero.
+    const auto sub_tie_down = exact_ratio_units_to_double(
+        limbs32<4>(1), false, 2, -1074);
+    check(sub_tie_down && bits(*sub_tie_down) == 0x0ULL,
+        "exact ratio half-min-subnormal ties to even zero");
+    const auto sub_tie_down_negative = exact_ratio_units_to_double(
+        limbs32<4>(1), true, 2, -1074);
+    check(sub_tie_down_negative && bits(*sub_tie_down_negative) == 0x8000000000000000ULL,
+        "exact ratio negative underflow preserves negative zero");
+    // Exact minimum subnormal, positive and negative.
+    const auto min_sub = exact_ratio_units_to_double(
+        limbs32<4>(1), false, 1, -1074);
+    check(min_sub && bits(*min_sub) == 0x1ULL,
+        "exact ratio minimum subnormal");
+    const auto min_sub_negative = exact_ratio_units_to_double(
+        limbs32<4>(1), true, 1, -1074);
+    check(min_sub_negative && bits(*min_sub_negative) == 0x8000000000000001ULL,
+        "exact ratio negative minimum subnormal");
+    // Max subnormal + half ULP rounds to minimum normal (tie-to-even upward).
+    const auto max_sub_tie = exact_ratio_units_to_double(
+        limbs32<4>((1ULL << 53) - 1), false, 2, -1074);
+    check(max_sub_tie && bits(*max_sub_tie) == 0x0010000000000000ULL,
+        "exact ratio max subnormal tie rounds to min normal");
+    // Negative zero and denominator zero.
+    const auto negative_zero = exact_ratio_units_to_double(
+        limbs32<4>(0), true, 1, -1074);
+    check(negative_zero && bits(*negative_zero) == 0x8000000000000000ULL,
+        "exact ratio negative zero preserves sign");
+    check(!exact_ratio_units_to_double(
+        limbs32<4>(1), false, 0, -1074).has_value(),
+        "exact ratio zero denominator refused");
+
+    // Normal/fractional normalization and ties-to-even.
+    const auto one = exact_ratio_units_to_double(
+        limbs32<4>(1), false, 1, 0);
+    check(one && bits(*one) == 0x3ff0000000000000ULL,
+        "exact ratio integral normalization 1.0");
+    const auto half = exact_ratio_units_to_double(
+        limbs32<4>(1), false, 2, 0);
+    check(half && bits(*half) == 0x3fe0000000000000ULL,
+        "exact ratio fractional normalization 0.5");
+    const auto negative_one_half = exact_ratio_units_to_double(
+        limbs32<4>(3), true, 2, 0);
+    check(negative_one_half && bits(*negative_one_half) == 0xbff8000000000000ULL,
+        "exact ratio negative normal sign -1.5");
+    // 1 + 2^-53 is exactly halfway; lower 1.0 is even -> round down.
+    const auto normal_tie_down = exact_ratio_units_to_double(
+        limbs32<4>((1ULL << 53) + 1), false, 1ULL << 53, 0);
+    check(normal_tie_down && bits(*normal_tie_down) == 0x3ff0000000000000ULL,
+        "exact ratio normal tie-to-even down");
+    // 1 + 3*2^-53 ties between odd and even significands -> round to even +2.
+    const auto normal_tie_up = exact_ratio_units_to_double(
+        limbs32<4>((1ULL << 53) + 3), false, 1ULL << 53, 0);
+    check(normal_tie_up && bits(*normal_tie_up) == 0x3ff0000000000002ULL,
+        "exact ratio normal tie-to-even up");
+
+    // Overflow refusal, max finite, and rounding-overflow at the tie.
+    check(!exact_ratio_units_to_double(
+        limbs32<4>(1), false, 1, 1024).has_value(),
+        "exact ratio overflow refused");
+    const auto max_finite = exact_ratio_units_to_double(
+        limbs32<4>((1ULL << 53) - 1), false, 1, 971);
+    check(max_finite && bits(*max_finite) == 0x7fefffffffffffffULL,
+        "exact ratio maximum finite");
+    check(!exact_ratio_units_to_double(
+        limbs32<4>((1ULL << 54) - 1), false, 1, 970).has_value(),
+        "exact ratio rounding overflow refused");
+
+    // Direct 34-limb ratio: raw numerator 2^1075 exceeds binary64 range,
+    // but 2^1075 / 2^62 * 2^-1074 = 2^-61 remains finite.
+    std::array<std::uint64_t, 34> huge{};
+    huge[16] = std::uint64_t{1} << 51;
+    const auto huge_ratio = exact_ratio_units_to_double(
+        huge, false, std::uint64_t{1} << 62, -1074);
+    check(huge_ratio && bits(*huge_ratio) == bits(std::ldexp(1.0, -61)),
+        "exact ratio direct 34-limb avoids intermediate overflow");
+    const auto huge_ratio_negative = exact_ratio_units_to_double(
+        huge, true, std::uint64_t{1} << 62, -1074);
+    check(huge_ratio_negative && bits(*huge_ratio_negative) ==
+        bits(-std::ldexp(1.0, -61)),
+        "exact ratio direct 34-limb negative avoids intermediate overflow");
+
+    // DC-05/DC-06 direct exact-ratio bounds (0.125 +/- 0.01).
+    {
+        DcDiagnosticInput in;
+        in.owner = kOwner; in.instance = kInstance; in.revision = kRevision;
+        in.channel_count = 1; in.channel = 0; in.first = 0; in.end = 64;
+        in.pcm = Planes{std::vector<double>(64, 0.125)};
+        in.fs = 48000;
+        in.residual_lower = -0.01; in.residual_upper = 0.01;
+        in.bias_premises = {true, true, true, true};
+        const auto dc05 = make_dc05_diagnostic(in);
+        const auto dc06 = make_dc06_diagnostic(in);
+        check(dc05 && near(param_value(*dc05, "bias_lower"), 0.115, 1e-12) &&
+            near(param_value(*dc05, "bias_upper"), 0.135, 1e-12),
+            "DC-05 direct exact ratio bounds 0.115/0.135");
+        check(dc06 && near(param_value(*dc06, "bias_lower"), 0.115, 1e-12) &&
+            near(param_value(*dc06, "bias_upper"), 0.135, 1e-12) &&
+            param_value(*dc06, "zero_compatible") == 0.0,
+            "DC-06 direct exact ratio bounds/state");
+    }
+}
 } // namespace
 
 int main() {
@@ -1059,6 +1196,7 @@ int main() {
     dc09_and_dh13_independent_contracts();
     recovery_and_context_contracts(positives);
     cancellation_and_off_ui_boundary();
+    exact_ratio_regressions();
     if (failed) {
         std::fprintf(stderr, "AH03R_DIAGNOSTIC_TESTS=FAIL checks=%d\n", checks);
         return EXIT_FAILURE;

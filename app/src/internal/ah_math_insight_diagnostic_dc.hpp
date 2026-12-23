@@ -74,16 +74,17 @@ struct DcDiagnosticInput final {
     const auto bias = dspi::dc_reference_bias_interval(measured->observations,
         bounds, in.channel, in.bias_premises, cancel);
     if (!bias || !bias->lower || !bias->upper) return std::nullopt;
-    const auto lower = signed_units_to_double(bias->lower->numerator.magnitude.data(),
-        bias->lower->numerator.magnitude.size(), bias->lower->numerator.negative) /
-        static_cast<double>(bias->lower->count);
-    const auto upper = signed_units_to_double(bias->upper->numerator.magnitude.data(),
-        bias->upper->numerator.magnitude.size(), bias->upper->numerator.negative) /
-        static_cast<double>(bias->upper->count);
+    const auto lower = exact_ratio_units_to_double(
+        bias->lower->numerator.magnitude, bias->lower->numerator.negative,
+        bias->lower->count, -1074);
+    const auto upper = exact_ratio_units_to_double(
+        bias->upper->numerator.magnitude, bias->upper->numerator.negative,
+        bias->upper->count, -1074);
+    if (!lower || !upper) return std::nullopt;
     return build_single_channel("DC-05", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
-        {param("bias_lower", lower, ParameterUnit::normalized_fs),
-         param("bias_upper", upper, ParameterUnit::normalized_fs)},
+        {param("bias_lower", *lower, ParameterUnit::normalized_fs),
+         param("bias_upper", *upper, ParameterUnit::normalized_fs)},
         "DM2 conditional interval only - independently supplied residual bounds", in.stale);
 }
 
@@ -105,16 +106,17 @@ struct DcDiagnosticInput final {
     const auto bias = dspi::dc_reference_bias_interval(measured->observations,
         bounds, in.channel, in.bias_premises, cancel);
     if (!bias || !bias->lower || !bias->upper) return std::nullopt;
-    const auto lower = signed_units_to_double(bias->lower->numerator.magnitude.data(),
-        bias->lower->numerator.magnitude.size(), bias->lower->numerator.negative) /
-        static_cast<double>(bias->lower->count);
-    const auto upper = signed_units_to_double(bias->upper->numerator.magnitude.data(),
-        bias->upper->numerator.magnitude.size(), bias->upper->numerator.negative) /
-        static_cast<double>(bias->upper->count);
+    const auto lower = exact_ratio_units_to_double(
+        bias->lower->numerator.magnitude, bias->lower->numerator.negative,
+        bias->lower->count, -1074);
+    const auto upper = exact_ratio_units_to_double(
+        bias->upper->numerator.magnitude, bias->upper->numerator.negative,
+        bias->upper->count, -1074);
+    if (!lower || !upper) return std::nullopt;
     return build_single_channel("DC-06", in.owner, in.instance, in.revision,
         in.channel_count, in.channel, in.first, in.end,
-        {param("bias_lower", lower, ParameterUnit::normalized_fs),
-         param("bias_upper", upper, ParameterUnit::normalized_fs),
+        {param("bias_lower", *lower, ParameterUnit::normalized_fs),
+         param("bias_upper", *upper, ParameterUnit::normalized_fs),
          param("zero_compatible", bias->state == dspi::DcReferenceBiasState::zero_compatible ? 1.0 : 0.0,
              ParameterUnit::flag)},
         std::string("DM2 conditional state: ") +
