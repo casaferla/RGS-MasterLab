@@ -558,7 +558,7 @@ private:
     SourceCaptureProvider captureProvider_;
     SourceCurrentChecker currentChecker_;
     std::optional<ah_insight::diagnostic::ProductDiagnosticCapture> productCapture_;
-    ah_insight::diagnostic::DiagnosticJobRunner runner_;
+    ah_insight::DiagnosticJobRunner runner_;
     ah_insight::Id productRevision_{};
     ah_insight::Projection projection_;
     ah_insight::Mapping projectionMapping_{};
