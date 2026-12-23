@@ -3396,16 +3396,17 @@ Window {
         property bool canCancel: false
     }
     AutoHealEditor {
+        id: editorUnderTest
         objectName: "cppVariantEditor"
         anchors.fill: parent
         reviewOwnerKey: "9007199254740997:101"
         diagnosticModel: model
         nativeDcReviewSnapshot: win.snapshot
     }
-    function schemaCount() { return diagnosticSchemaIds.length }
-    function firstSchema() { return diagnosticSchemaIds[0] }
-    function projectionLive() { return diagnosticProjectionLive }
-    function activeSchema() { return activeInsightProjection ? activeInsightProjection.schemaId : "" }
+    function schemaCount() { return editorUnderTest.diagnosticSchemaIds.length }
+    function firstSchema() { return editorUnderTest.diagnosticSchemaIds[0] }
+    function projectionLive() { return editorUnderTest.diagnosticProjectionLive }
+    function activeSchema() { return editorUnderTest.activeInsightProjection ? editorUnderTest.activeInsightProjection.schemaId : "" }
 }
 )qml",QUrl(QStringLiteral("qrc:/rgsml/tests/ah-cpp-variantlist-editor.qml")));
     QScopedPointer<QObject> editorOwner{editorComponent.create()};
@@ -3484,7 +3485,7 @@ Window {
         objectName: "cppVariantTrash"
         anchors.fill: parent
     }
-    function seed() { return trash.setSnapshot("12:1", rows) }
+    function seed() { return trash.setSnapshot("12:1", win.rows) }
     function count() { return trash.entryCount }
 }
 )qml",QUrl(QStringLiteral("qrc:/rgsml/tests/ah-cpp-variantlist-trash.qml")));
