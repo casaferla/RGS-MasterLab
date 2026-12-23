@@ -3,14 +3,14 @@
 // Isolated private impulse reference primitives only; no production
 // detector, candidate publication, write mask or repair authority.
 #include "ah_math_insight_diagnostic_common.hpp"
-#include "dsp/src/internal/impulse_reference_hypotheses.hpp"
-#include "dsp/src/internal/impulse_reference_alternatives.hpp"
-#include "dsp/src/internal/impulse_reference_adapter.hpp"
-#include "dsp/src/internal/impulse_reference_kernel.hpp"
-#include "dsp/src/internal/impulse_reference_ls.hpp"
-#include "dsp/src/internal/impulse_reference_geometry.hpp"
-#include "dsp/src/internal/impulse_reference_score.hpp"
-#include "dsp/src/internal/impulse_reference_selector.hpp"
+#include "../../../dsp/src/internal/impulse_reference_hypotheses.hpp"
+#include "../../../dsp/src/internal/impulse_reference_alternatives.hpp"
+#include "../../../dsp/src/internal/impulse_reference_adapter.hpp"
+#include "../../../dsp/src/internal/impulse_reference_kernel.hpp"
+#include "../../../dsp/src/internal/impulse_reference_ls.hpp"
+#include "../../../dsp/src/internal/impulse_reference_geometry.hpp"
+#include "../../../dsp/src/internal/impulse_reference_score.hpp"
+#include "../../../dsp/src/internal/impulse_reference_selector.hpp"
 
 #include <array>
 #include <bit>

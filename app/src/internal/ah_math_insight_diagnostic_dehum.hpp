@@ -2,17 +2,17 @@
 // AH-03 Dehum diagnostic carriers (DH-02..DH-18). Isolated private
 // reference primitives on immutable/private PCM copies only.
 #include "ah_math_insight_diagnostic_common.hpp"
-#include "dsp/src/internal/dehum_reference_spectral_peaks.hpp"
-#include "dsp/src/internal/dehum_reference_frequency.hpp"
-#include "dsp/src/internal/dehum_reference_plan.hpp"
-#include "dsp/src/internal/dehum_reference_kernel.hpp"
-#include "dsp/src/internal/dehum_reference_transfer.hpp"
-#include "dsp/src/internal/dehum_reference_impact_geometry.hpp"
-#include "dsp/src/internal/dehum_reference_impact.hpp"
-#include "dsp/src/internal/dehum_reference_orchestration.hpp"
-#include "dsp/src/internal/dehum_reference_qo_search.hpp"
-#include "dsp/src/internal/dehum_reference_qo_bound.hpp"
-#include "dsp/src/internal/dehum_reference_search_budget.hpp"
+#include "../../../dsp/src/internal/dehum_reference_spectral_peaks.hpp"
+#include "../../../dsp/src/internal/dehum_reference_frequency.hpp"
+#include "../../../dsp/src/internal/dehum_reference_plan.hpp"
+#include "../../../dsp/src/internal/dehum_reference_kernel.hpp"
+#include "../../../dsp/src/internal/dehum_reference_transfer.hpp"
+#include "../../../dsp/src/internal/dehum_reference_impact_geometry.hpp"
+#include "../../../dsp/src/internal/dehum_reference_impact.hpp"
+#include "../../../dsp/src/internal/dehum_reference_orchestration.hpp"
+#include "../../../dsp/src/internal/dehum_reference_qo_search.hpp"
+#include "../../../dsp/src/internal/dehum_reference_qo_bound.hpp"
+#include "../../../dsp/src/internal/dehum_reference_search_budget.hpp"
 
 #include <array>
 #include <cstdint>

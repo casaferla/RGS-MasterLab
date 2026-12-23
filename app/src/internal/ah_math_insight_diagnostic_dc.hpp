@@ -2,9 +2,9 @@
 // AH-03 DC Offset diagnostic carriers (DC-04..DC-09). Private reference
 // mathematics executed on immutable/private copy; never O1 O2 authority.
 #include "ah_math_insight_diagnostic_common.hpp"
-#include "dsp/src/internal/dc_reference_measure.hpp"
-#include "dsp/src/internal/dc_reference_bias_interval.hpp"
-#include "dsp/src/internal/dc_reference_ds.hpp"
+#include "../../../dsp/src/internal/dc_reference_measure.hpp"
+#include "../../../dsp/src/internal/dc_reference_bias_interval.hpp"
+#include "../../../dsp/src/internal/dc_reference_ds.hpp"
 
 #include <array>
 #include <span>

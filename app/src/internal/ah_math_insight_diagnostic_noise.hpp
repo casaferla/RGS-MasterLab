@@ -3,14 +3,14 @@
 // Isolated private reference primitives only; no profile extraction policy,
 // production threshold, candidate publication or PCM mutation.
 #include "ah_math_insight_diagnostic_common.hpp"
-#include "dsp/src/internal/noise_reference_grid.hpp"
-#include "dsp/src/internal/noise_reference_bank.hpp"
-#include "dsp/src/internal/noise_reference_gain.hpp"
-#include "dsp/src/internal/noise_reference_kernel.hpp"
-#include "dsp/src/internal/noise_reference_transfer.hpp"
-#include "dsp/src/internal/noise_reference_selection.hpp"
-#include "dsp/src/internal/noise_reference_selector.hpp"
-#include "dsp/src/internal/noise_reference_impact.hpp"
+#include "../../../dsp/src/internal/noise_reference_grid.hpp"
+#include "../../../dsp/src/internal/noise_reference_bank.hpp"
+#include "../../../dsp/src/internal/noise_reference_gain.hpp"
+#include "../../../dsp/src/internal/noise_reference_kernel.hpp"
+#include "../../../dsp/src/internal/noise_reference_transfer.hpp"
+#include "../../../dsp/src/internal/noise_reference_selection.hpp"
+#include "../../../dsp/src/internal/noise_reference_selector.hpp"
+#include "../../../dsp/src/internal/noise_reference_impact.hpp"
 
 #include <bit>
 #include <cmath>

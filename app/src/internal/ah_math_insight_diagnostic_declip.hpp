@@ -4,10 +4,10 @@
 // repair authorization, candidate publication or PCM mutation.
 #include "ah_math_insight_diagnostic_common.hpp"
 #include <rgsml/dsp/declip_h10_geometry.hpp>
-#include "dsp/src/internal/declip_evidence_reference.hpp"
-#include "dsp/src/internal/declip_context_reference.hpp"
-#include "dsp/src/internal/declip_burg_reference.hpp"
-#include "dsp/src/internal/declip_postfit_reference.hpp"
+#include "../../../dsp/src/internal/declip_evidence_reference.hpp"
+#include "../../../dsp/src/internal/declip_context_reference.hpp"
+#include "../../../dsp/src/internal/declip_burg_reference.hpp"
+#include "../../../dsp/src/internal/declip_postfit_reference.hpp"
 
 #include <array>
 #include <cmath>

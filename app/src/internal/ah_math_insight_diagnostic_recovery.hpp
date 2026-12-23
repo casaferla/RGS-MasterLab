@@ -5,8 +5,8 @@
 // private copy. No O2-P1 activation, no consent, no playback/listening,
 // no productive receipt, no PCM/project mutation or repair admission.
 #include "ah_math_insight_diagnostic_common.hpp"
-#include "dsp/src/internal/dc_reference_dr_pair.hpp"
-#include "dsp/src/internal/declip_context_reference.hpp"
+#include "../../../dsp/src/internal/dc_reference_dr_pair.hpp"
+#include "../../../dsp/src/internal/declip_context_reference.hpp"
 #include <rgsml/core/checked_integer.hpp>
 
 #include <algorithm>
